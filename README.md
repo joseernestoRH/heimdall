@@ -4,14 +4,15 @@
 
 > **Status: Planning / specification.** Heimdall is not yet a runnable monitoring service. The contracts and diagrams below describe planned functionality, not deployed features.
 
-Heimdall is an open-source monitoring and observability platform named after the guardian of the Bifröst in Norse mythology. Its first release will check HTTP(S) endpoints, track latency and availability, detect incidents, and deliver webhook notifications.
+Heimdall is an open-source, infrastructure-agnostic monitoring and observability platform named after the guardian of the Bifröst in Norse mythology. Its first release will check HTTP(S) endpoints, track latency and availability, detect incidents, and deliver webhook notifications.
 
 ## Architectural decisions
 
-- **Hexagonal architecture (Ports & Adapters)**: domain logic and use cases stay independent of HTTP, AWS SDKs, and persistence technology.
-- **NoSQL**: Amazon DynamoDB is the primary durable datastore, with DynamoDB Local for development and integration tests.
-- **AWS deployment target**: containerized Go application on Amazon ECS Fargate, images in Amazon ECR, frontend on S3/CloudFront, CloudWatch for logs/metrics, with infrastructure described as code.
-- **Modular monolith first**: the Go API, scheduler and workers may start in one deployable; hexagonal architecture does not require microservices.
+- **Hexagonal architecture (Ports & Adapters)**: domain logic and use cases stay independent of HTTP, AWS SDKs, NoSQL driver details, and orchestration platforms.
+- **NoSQL**: Amazon DynamoDB is the first production data adapter, with DynamoDB Local for development and integration tests. Other production NoSQL adapters may be added where required, but require separate consistency/contract validation.
+- **AWS as first hosting target, not a requirement**: Go on ECS Fargate, frontend on S3/CloudFront, with portable OCI images and environment-independent core.
+- **OpenShift compatibility**: Heimdall should monitor services hosted on OpenShift without depending on OpenShift; optional private probe agents or cluster packaging can be added after an authorized customer pilot.
+- **Modular monolith first**: Go API, scheduler, and workers can initially share one deployable; ports/adapters isolate integrations.
 
 ## Planned MVP
 
@@ -28,19 +29,21 @@ Heimdall is an open-source monitoring and observability platform named after the
 | --- | --- |
 | Core | Go, domain entities and application use cases |
 | Inbound adapters | HTTP/REST API, internal scheduler |
-| Outbound adapters | AWS SDK for Go v2 (DynamoDB), HTTP probe, webhook sender |
-| Data store | Amazon DynamoDB / DynamoDB Local |
+| Outbound adapters | DynamoDB, safe HTTP probe, webhook sender |
+| First data backend | Amazon DynamoDB / DynamoDB Local (dev only) |
 | Web | React + TypeScript |
 | Local development | Docker Compose + DynamoDB Local |
-| AWS deployment | ECS Fargate, ECR, ALB, S3, CloudFront, IAM, CloudWatch |
-| CI/CD | GitHub Actions; AWS OIDC role assumption (planned) |
-| Later | Distributed agents, SQS, Redis, Prometheus, WebSockets |
+| First hosted target | AWS ECS Fargate, ECR, ALB, S3, CloudFront, IAM, CloudWatch |
+| Packaging | OCI container; optional Kubernetes/OpenShift deployment manifests later |
+| CI/CD | GitHub Actions; AWS OIDC role assumption for AWS deployment |
+| Later | Private probe agent, SQS, distributed coordination, additional NoSQL adapter, WebSockets |
 
 ## Documentation
 
 - [Product vision](docs/product/vision.md)
 - [Monitoring specification](specs/001-http-monitoring/spec.md)
 - [Hexagonal architecture](docs/architecture/overview.md)
+- [Deployment portability and OpenShift integration](docs/architecture/deployment-portability.md)
 - [DynamoDB access patterns](docs/architecture/dynamodb-data-model.md)
 - [AWS deployment blueprint](docs/architecture/aws-deployment.md)
 - [ADR-0001: modular monolith](docs/adr/0001-modular-monolith.md)
@@ -53,9 +56,9 @@ Heimdall is an open-source monitoring and observability platform named after the
 
 ## Security
 
-Untrusted monitor URLs and webhook destinations create SSRF risks. Hosted operation **must not** become an unrestricted URL-fetch proxy. Restrict egress, DNS/IP resolution, redirects, timeouts, payload sizes, and per-account usage before exposure.
+Untrusted monitor URLs and webhook destinations create SSRF risks. Hosted operation **must not** become an unrestricted URL-fetch proxy. Restrict egress, DNS/IP resolution, redirects, timeouts, payload sizes, and per-account usage before exposure. Integrating customer services requires their explicit authorization; no customer endpoints, secrets or code belong in this public repository.
 
-No AWS account, infrastructure, or application has been provisioned by this documentation PR. No application tests have run yet.
+No cloud resources or customer environment have been provisioned by this documentation PR. No application tests have run yet.
 
 ## License
 

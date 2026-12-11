@@ -1,75 +1,72 @@
 # Architecture — Hexagonal Go application
 
-**Decision:** Ports & Adapters (hexagonal), a modular monolith at first, DynamoDB for durable state, and AWS as the production deployment target. Design only; implementation has not begun.
+**Decision:** Ports & Adapters (hexagonal), modular monolith at first, DynamoDB as the first production persistence adapter, AWS as the first hosted target, and platform-independent domain/application code. Design only; implementation has not begun.
 
 ## Dependency rule
 
-**Dependencies point inward.** Domain entities and application use cases never import Gin, AWS SDKs, DynamoDB attribute definitions, or HTTP transport DTOs. Adapters implement interfaces defined by the application/domain boundary.
+**Dependencies point inward.** Domain and application never import HTTP frameworks, AWS SDKs, Kubernetes/OpenShift SDKs, database driver types or deployment manifests.
 
 ```mermaid
 flowchart TD
-  WEB[React + TypeScript] --> REST[Inbound adapter: HTTP REST]
-  TICK[Inbound adapter: scheduler] --> UC[Application use cases]
+  WEB[React + TypeScript] --> REST[Inbound REST adapter]
+  SCHED[Inbound scheduler] --> UC[Application use cases]
   REST --> UC
-  UC --> DOM[Domain: Monitor / Check / Incident]
-  UC --> PORTS[Outbound ports: MonitorRepository / CheckRepository / IncidentRepository / AlertPublisher / ProbeClient / Clock]
-  PORTS --> DDB[Outbound adapter: DynamoDB]
-  PORTS --> PROBE[Outbound adapter: safe HTTP probe]
-  PORTS --> HOOK[Outbound adapter: webhook delivery]
-  DDB --> DB[(Amazon DynamoDB)]
-  PROBE --> TARGET[Approved HTTP(S) endpoints]
+  UC --> DOM[Domain: Monitors / Checks / Incidents]
+  UC --> PORTS[Outbound ports]
+  PORTS --> DDB[NoSQL adapter: DynamoDB]
+  PORTS --> PROBE[HTTP probe adapter]
+  PORTS --> ALERT[Webhook adapter]
+  DDB --> DB[(DynamoDB)]
+  PROBE --> TARGET[Authorized targets: AWS, OpenShift or elsewhere]
 ```
 
-## Suggested Go structure
+## Suggested package structure
 
 ```text
 backend/
-  cmd/heimdall/main.go             # composition root
+  cmd/heimdall/main.go                  # composition root
   internal/
-    domain/
-      monitor/                     # entities, invariants, state
-      incident/
-      check/
-    application/
-      ports/                       # interfaces, no AWS imports
-      usecases/                    # create monitor, run check, transition incident
+    domain/{monitor,incident,check}/
+    application/{ports,usecases}/
     adapters/
-      inbound/http/                # REST handlers and DTOs
-      inbound/scheduler/           # tick dispatch, worker pool
-      outbound/dynamodb/           # repository implementations and key mapping
-      outbound/httpprobe/          # hardened HTTP client
-      outbound/webhook/            # delivery adapter
-    platform/config/               # environment/config validation
+      inbound/{http,scheduler}/
+      outbound/{dynamodb,httpprobe,webhook}/
+    platform/config/
 frontend/
 infrastructure/
-  aws/                             # future Terraform/IaC modules
+  aws/                                  # AWS IaC adapter (planned)
+  kubernetes/                           # optional packaging, not an MVP dependency
 docs/
 ```
 
-### Application contracts
+## Application contracts
 
 - `MonitorRepository`: create/update/get/list by owner; conditional version update.
-- `CheckRepository`: append one outcome idempotently and query recent history by monitor and time.
-- `IncidentRepository`: atomically transition monitor health and record event with a uniqueness key.
-- `ProbeClient`: execute bounded, cancellable HTTP checks.
-- `NotificationPort`: publish or deliver retriable incident notifications.
-- `Clock` and `IDGenerator`: injectable for deterministic testing.
+- `CheckRepository`: append idempotent outcomes, paginated recent history.
+- `IncidentRepository`: conditional incident transition and notification event atomicity.
+- `ProbeClient`: bounded checks against explicitly authorized targets.
+- `NotificationPort`: retriable outbound notifications.
+- `Clock`, `IDGenerator`: deterministic testing.
 
-Go interfaces should be small and located near their consumers. The AWS SDK remains inside DynamoDB adapters.
+Keep ports narrow and document consistency guarantees, rather than pretending all NoSQL providers are interchangeable.
 
-## Runtime / scaling
+## Runtime and deployment boundaries
 
-For the first single-instance MVP, a Go process hosts the REST API, scheduler and bounded workers; coordination between multiple scheduler instances is **not supported**. In AWS, start with **one replica** until a distributed scheduling design is implemented. Later split API and workers and use DynamoDB conditional leases and SQS for reliable dispatch.
+The first AWS deployment can host API, scheduler and workers within one Go task on ECS Fargate; run **one scheduler** until distributed coordination is designed. The same core could run as an OCI container elsewhere when compatible production storage and networking are provided.
+
+The current customer's services are hosted on **OpenShift**, but Heimdall **does not depend on OpenShift**. Public endpoints can be monitored remotely if authorized and reachable; internal endpoints require customer-approved network connectivity or a future probe agent running inside the trusted environment. Do not expose internal services solely to enable monitoring.
+
+See [deployment portability](deployment-portability.md) and [AWS blueprint](aws-deployment.md).
 
 ## Consistency
 
-DynamoDB does not provide relational joins. Data is modeled around explicit access patterns. Use conditional writes and `TransactWriteItems` for related incident state and outbox events where atomicity is necessary; enforce idempotency via stable event/check keys. TTL on historical results is eventual cleanup, not an exact deletion schedule. See [data model](dynamodb-data-model.md).
+The DynamoDB adapter uses access-pattern-specific keys, conditional updates and `TransactWriteItems` for linked state/outbox transitions. TTL is eventual cleanup. Alternative NoSQL adapters require equivalent contract testing and explicit tradeoff documentation.
 
-## Production safety
+## Security/operations
 
-- Harden DNS resolution, redirect handling and egress policies for monitor and webhook traffic; private network access must be an explicit deployment choice.
-- Bounded concurrency, connection pools, deadlines, shutdown and job recovery.
-- Least-privilege IAM and no static AWS credentials in Git.
-- Explicit retention/cost budgets, DynamoDB capacity mode decision and CloudWatch alerts.
+- Treat monitor and webhook URLs as untrusted; validate DNS/IP/redirects and enforce egress boundaries.
+- Use least-privilege, credentials isolation, resource budgets and audited customer approvals.
+- Bound worker concurrency, propagate context deadlines and support graceful shutdown.
+- Document storage retention, operational alerting and cloud costs.
 
-Deployment topology: [AWS blueprint](aws-deployment.md). ADRs: [0001](../adr/0001-modular-monolith.md), [0002](../adr/0002-dynamodb-primary-store.md), [0003](../adr/0003-aws-deployment.md).
+Related ADRs: [0001](../adr/0001-modular-monolith.md), [0002](../adr/0002-dynamodb-primary-store.md), [0003](../adr/0003-aws-deployment.md).
