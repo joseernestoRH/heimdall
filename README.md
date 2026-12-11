@@ -2,7 +2,7 @@
 
 **The guardian that never sleeps.**
 
-> **Status: Planning / specification.** Heimdall is not yet a runnable monitoring service. The contracts and diagrams below describe planned functionality, not deployed features.
+> **Status: Backend skeleton.** A Go hexagonal process can start locally and expose health endpoints. Monitoring, persistence adapters, probes, and the dashboard are not implemented yet.
 
 Heimdall is an open-source, infrastructure-agnostic monitoring and observability platform named after the guardian of the Bifröst in Norse mythology. Its first release will check HTTP(S) endpoints, track latency and availability, detect incidents, and deliver webhook notifications.
 
@@ -38,6 +38,28 @@ Heimdall is an open-source, infrastructure-agnostic monitoring and observability
 | CI/CD | GitHub Actions; AWS OIDC role assumption for AWS deployment |
 | Later | Private probe agent, SQS, distributed coordination, additional NoSQL adapter, WebSockets |
 
+## Local backend commands
+
+The Go module lives in `backend/`. These commands compile and test the T001 skeleton; they do not start probes or talk to customer endpoints.
+
+```bash
+cd backend
+go build ./...
+go vet ./...
+go test ./...
+go test -race ./...
+go run ./cmd/heimdall
+```
+
+The process listens on `:8080` by default. Override with `HEIMDALL_HTTP_ADDR`. Log level is `HEIMDALL_LOG_LEVEL` (`debug`, `info`, `warn`, `error`). Graceful shutdown timeout is `HEIMDALL_SHUTDOWN_TIMEOUT` (default `10s`).
+
+```bash
+curl -sS http://127.0.0.1:8080/health/live
+curl -sS http://127.0.0.1:8080/health/ready
+```
+
+Send `SIGTERM` or `SIGINT` to stop accepting new work and shut down.
+
 ## Documentation
 
 - [Product vision](docs/product/vision.md)
@@ -58,7 +80,7 @@ Heimdall is an open-source, infrastructure-agnostic monitoring and observability
 
 Untrusted monitor URLs and webhook destinations create SSRF risks. Hosted operation **must not** become an unrestricted URL-fetch proxy. Restrict egress, DNS/IP resolution, redirects, timeouts, payload sizes, and per-account usage before exposure. Integrating customer services requires their explicit authorization; no customer endpoints, secrets or code belong in this public repository.
 
-No cloud resources or customer environment have been provisioned by this documentation PR. No application tests have run yet.
+No cloud resources or customer environment have been provisioned. The T001 skeleton includes unit tests for domain validation, the CreateMonitor use case, the in-memory repository, and health/shutdown behavior.
 
 ## License
 
