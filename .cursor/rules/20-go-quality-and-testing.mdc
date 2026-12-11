@@ -1,0 +1,17 @@
+---
+description: Go backend conventions, concurrency safety, observability and test practices
+globs: "backend/**/*.go,backend/**/go.mod,backend/**/go.sum,.github/workflows/**/*.yml,.github/workflows/**/*.yaml"
+alwaysApply: false
+---
+
+# Go implementation and quality requirements
+
+- Follow idiomatic Go: `gofmt`, `go vet`, `errors.Is/As`, meaningful error wrapping, context-aware I/O, small packages, no unnecessary abstractions or magic globals.
+- Pass `context.Context` through inbound -> use case -> outbound I/O; timeouts and cancellation must propagate; bound concurrency and queues; make goroutine ownership and shutdown explicit.
+- Prefer the standard `net/http`; Chi is optional at the inbound HTTP adapter, never a domain dependency. Use `log/slog` for structured, secret-safe logs.
+- Use typed domain validation and stable error semantics; keep transport DTOs separate from domain models.
+- Write table-driven unit tests for domain invariants and application use cases using fakes. Use `httptest` for inbound/outbound HTTP. Use DynamoDB Local for actual repository adapter integration tests; test pagination, conflict writes and error cases.
+- Validate concurrent workflows using `go test -race ./...` and deterministic clocks where possible. Benchmark only when scoped; report measurements with commands and machine/context, not aspirational numbers.
+- Once `backend/go.mod` exists, run from the module directory: `go test ./...`, `go test -race ./...`, `go vet ./...`, `go build ./...`. Do not claim these commands work before Go code exists.
+- Handle graceful SIGTERM shutdown; avoid unbounded request bodies, channels, retries, connection pools or background loops.
+- Do not add libraries solely to decorate the portfolio. Prefer minimal production-worthy dependencies.

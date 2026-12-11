@@ -1,0 +1,15 @@
+---
+description: SSRF, secrets, customer confidentiality, DynamoDB and portable AWS/OCI deployment safeguards
+alwaysApply: true
+---
+
+# Security and deployment constraints
+
+- Treat all configured monitor URLs and notification destinations as **untrusted**. Design against SSRF: unsafe schemes, blocked ports, DNS rebinding, redirect changes, IP/private/loopback/link-local/metadata ranges, proxy escapes and unsafe outbound egress.
+- Do not execute network probes against external/customer targets without an approved test scope and authorization; use local synthetic fixtures for development. Never open private services to the internet merely to enable monitoring.
+- Enforce bounded timeouts, response sizes, retries, worker limits, quotas and logging redaction. No credentials in code, logs, issues, tests, commits or example config.
+- Avoid bypassing TLS verification or disabling auth as a silent convenience. Any development-only bypass must be explicitly gated, documented and safe by default.
+- Use IAM least privilege, short-lived AWS identities (OIDC where supported), reviewable IaC and budgets when deployment work is **specifically approved**. Never run `terraform apply` or deploy without explicit José approval.
+- OCI portability: configuration via environment, stdout logs, non-root containers, readiness/liveness and graceful shutdown. No OpenShift SDK or operators are mandatory for Heimdall core.
+- DynamoDB Local is not a production-grade self-hosted database; a non-AWS production deployment needs a compatible real datastore/adapter and verified consistency tests.
+- Before production exposure require threat-model review, auth/authorization, tenant isolation where relevant, TLS, monitoring and tested incident recovery. Be explicit about unimplemented safeguards.

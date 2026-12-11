@@ -1,0 +1,17 @@
+---
+description: Hexagonal architecture, Ports and Adapters, Go domain isolation and integration boundaries
+globs: "backend/**/*.go,backend/**/go.mod,docs/architecture/**/*.md,specs/**/*.md"
+alwaysApply: false
+---
+
+# Hexagonal architecture requirements
+
+- **Dependency rule:** `domain` is pure Go and knows nothing about framework, persistence, AWS, Kubernetes or HTTP; `application` orchestrates use cases and depends on narrow ports/interfaces; adapters depend inward and translate external DTOs and errors.
+- Separate domain entities/value objects and invariants from application use cases; avoid placing business rules in handlers, persistence mappers or the composition root.
+- Prefer small, consumer-oriented interfaces (`MonitorRepository`, `ProbeClient`, `Clock`, `IDGenerator`, `NotificationPort`) over shared God interfaces.
+- Keep AWS SDK v2 and DynamoDB item/key/schema definitions only under outbound DynamoDB adapter. DynamoDB is the first production NoSQL backend; DynamoDB Local is **development/testing only**.
+- Keep the first runtime a modular Go monolith; do not create microservices or a distributed scheduler without an approved ADR and explicit requirements.
+- `cmd/heimdall` is the composition root: wire infrastructure/adapters there, inject dependencies into use cases, never use global mutable service locators.
+- The app must **monitor** authorized OpenShift-hosted workloads without importing OpenShift/Kubernetes SDKs into core. AWS ECS Fargate is a first deployment target, not required for local development.
+- When persistence semantics matter, specify DynamoDB conditional writes, idempotency and transaction boundaries; do not promise relational or exact-once behavior.
+- When changing a significant contract or deployment assumption, propose an ADR before implementing.
