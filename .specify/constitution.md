@@ -1,17 +1,15 @@
 # Heimdall Engineering Constitution
 
-**Version:** 0.1.0 (initial draft)
+**Version:** 0.2.0 (project-specific draft; Spec-Kit tooling not yet installed)
 
-1. **Specifications before implementation.** Features start with user scenarios, acceptance criteria, and explicit out-of-scope decisions.
-2. **Security by design.** HTTP(S) targets and webhook destinations are potentially hostile. Validate URLs and outbound connections, limit resource use, keep secrets out of logs, and document trust assumptions.
-3. **Operational truthfulness.** Clearly distinguish implemented functionality, planned features, measured benchmarks, and aspirational goals.
-4. **Modularity before distribution.** Favor small, testable modules and stable contracts over premature microservices.
-5. **Deterministic verification.** Use automated unit tests, integration tests for persistence, race detection for concurrent Go code, and reproducible benchmarks.
-6. **Explicit reliability semantics.** Define timeout, retries, backoff, deduplication, state transition thresholds, and shutdown behavior.
-7. **Readable APIs and documentation.** Version APIs, document breaking changes, maintain ADRs, and provide English-language project instructions.
-8. **Small reviewable changes.** Use feature branches, pull requests, CI checks, and release notes. Don't bypass checks solely to publish a demo.
+1. **Specification-first:** document behavior, acceptance criteria, risks and out-of-scope items before implementation.
+2. **Hexagonal architecture:** domain and use cases have no imports from web frameworks, database SDKs or AWS infrastructure. Infrastructure adapters depend on internal ports.
+3. **NoSQL access-pattern discipline:** model DynamoDB around queries, consistency, capacity, idempotency, TTL and recovery; avoid table scans on hot paths.
+4. **Cloud security by design:** IAM least privilege, no static credentials, secure egress, protection against SSRF, rate limits and reviewed cost controls.
+5. **Operational truthfulness:** label plans, implemented functionality, measurements and deployments accurately.
+6. **Reliability semantics:** document retries, backoff, deduplication, transactions, eventual consistency and graceful shutdown.
+7. **Deterministic tests:** use fakes/mocks for core logic, DynamoDB Local for adapter tests, Go race detector for concurrent workers.
+8. **Small reviewable changes:** feature branches, pull requests, CI, ADRs and clear release notes.
+9. **Modularity before distribution:** one deployable can satisfy hexagonal boundaries; add remote services only after evidence.
 
-## Review process
-When a feature conflicts with these principles, document the decision in an ADR and describe the trade-offs in its pull request.
-
-This is a project-specific constitution draft, not a claim that the GitHub Spec-Kit tooling has been installed.
+When changing a principle or infrastructure choice, update the corresponding ADR and notify reviewers.

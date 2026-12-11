@@ -2,57 +2,63 @@
 
 **The guardian that never sleeps.**
 
-> **Status: Planning / specification.** Heimdall is not yet a runnable monitoring service. The API contract, architecture and milestones below are design artifacts, not implemented features.
+> **Status: Planning / specification.** Heimdall is not yet a runnable monitoring service. The contracts and diagrams below describe planned functionality, not deployed features.
 
-Heimdall is a planned open-source, cloud-native monitoring and observability platform inspired by the vigilant guardian of the Bifröst in Norse mythology. Its initial purpose is simple: continuously check HTTP(S) services, capture meaningful health signals, detect incidents and notify operators.
+Heimdall is an open-source monitoring and observability platform named after the guardian of the Bifröst in Norse mythology. Its first release will check HTTP(S) endpoints, track latency and availability, detect incidents, and deliver webhook notifications.
 
-## What we're building
+## Architectural decisions
 
-- Configurable HTTP(S) availability checks with bounded concurrency.
-- Response time history, uptime statistics and incident tracking.
-- A React + TypeScript dashboard for monitoring and incident review.
-- Webhook notifications on state transitions.
-- Self-hostable local development and reproducible automated tests.
+- **Hexagonal architecture (Ports & Adapters)**: domain logic and use cases stay independent of HTTP, AWS SDKs, and persistence technology.
+- **NoSQL**: Amazon DynamoDB is the primary durable datastore, with DynamoDB Local for development and integration tests.
+- **AWS deployment target**: containerized Go application on Amazon ECS Fargate, images in Amazon ECR, frontend on S3/CloudFront, CloudWatch for logs/metrics, with infrastructure described as code.
+- **Modular monolith first**: the Go API, scheduler and workers may start in one deployable; hexagonal architecture does not require microservices.
 
-These are **MVP goals**, not current functionality.
+## Planned MVP
 
-## Proposed stack
+- Register, update, pause and remove HTTP(S) monitors.
+- Run bounded-concurrency scheduled probes with timeouts and SSRF defenses.
+- Save check history, calculate uptime and show latency trends.
+- Detect incidents on consecutive failures/recoveries.
+- Send durable, deduplicated webhook alerts with retries.
+- Display history and incidents in a React/TypeScript dashboard.
 
-| Area | Technology |
+## Planned technology stack
+
+| Layer | Technology |
 | --- | --- |
-| Backend | Go (modular HTTP API, scheduler and worker pool) |
-| Frontend | React, TypeScript |
-| Database | PostgreSQL |
-| Containers | Docker Compose |
-| Testing | Go tests, React/TypeScript tests, PostgreSQL integration tests |
-| Delivery | GitHub Actions (planned) |
-| Later extensions | Redis, Prometheus, WebSockets, distributed agents |
-
-We will start with a modular monolith and introduce distributed infrastructure only when justified by measured needs.
+| Core | Go, domain entities and application use cases |
+| Inbound adapters | HTTP/REST API, internal scheduler |
+| Outbound adapters | AWS SDK for Go v2 (DynamoDB), HTTP probe, webhook sender |
+| Data store | Amazon DynamoDB / DynamoDB Local |
+| Web | React + TypeScript |
+| Local development | Docker Compose + DynamoDB Local |
+| AWS deployment | ECS Fargate, ECR, ALB, S3, CloudFront, IAM, CloudWatch |
+| CI/CD | GitHub Actions; AWS OIDC role assumption (planned) |
+| Later | Distributed agents, SQS, Redis, Prometheus, WebSockets |
 
 ## Documentation
 
 - [Product vision](docs/product/vision.md)
-- [MVP specification and acceptance criteria](specs/001-http-monitoring/spec.md)
-- [Architecture overview](docs/architecture/overview.md)
+- [Monitoring specification](specs/001-http-monitoring/spec.md)
+- [Hexagonal architecture](docs/architecture/overview.md)
+- [DynamoDB access patterns](docs/architecture/dynamodb-data-model.md)
+- [AWS deployment blueprint](docs/architecture/aws-deployment.md)
 - [ADR-0001: modular monolith](docs/adr/0001-modular-monolith.md)
-- [Draft API contract](docs/api/openapi.yaml)
+- [ADR-0002: DynamoDB](docs/adr/0002-dynamodb-primary-store.md)
+- [ADR-0003: AWS ECS Fargate](docs/adr/0003-aws-deployment.md)
+- [Draft OpenAPI specification](docs/api/openapi.yaml)
 - [Engineering constitution](.specify/constitution.md)
 - [Roadmap](docs/roadmap.md)
-- [Contribution guide](CONTRIBUTING.md)
+- [Contributing](CONTRIBUTING.md)
 
-## Current milestone
+## Security
 
-**Sprint 0 — Foundation:** finalize threat model, API contract, schema and initial buildable Go/React skeleton. Track progress in [the roadmap](docs/roadmap.md).
+Untrusted monitor URLs and webhook destinations create SSRF risks. Hosted operation **must not** become an unrestricted URL-fetch proxy. Restrict egress, DNS/IP resolution, redirects, timeouts, payload sizes, and per-account usage before exposure.
 
-## Security note
-
-Checking arbitrary URLs introduces server-side request forgery (SSRF) risks. Heimdall must not be publicly exposed as an unrestricted URL-fetch service. Outbound destination restrictions, DNS/IP validation, redirect handling, network egress controls and webhook policies are required before hosted deployment.
+No AWS account, infrastructure, or application has been provisioned by this documentation PR. No application tests have run yet.
 
 ## License
 
-[Apache License 2.0](LICENSE).
+[Apache 2.0](LICENSE).
 
----
-
-Created and maintained by [José Rodríguez](https://github.com/joseernestoRH).
+Maintained by [José Rodríguez](https://github.com/joseernestoRH).
