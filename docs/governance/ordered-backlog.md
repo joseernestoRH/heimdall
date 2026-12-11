@@ -28,6 +28,7 @@ Every implementation issue must include:
 5. Unit/integration/contract/negative testing and evidence to include in PR.
 6. Expected modules/files, explicit out-of-scope and Definition of Done.
 7. A Cursor-ready suggested branch name, plus links to specs and ADRs.
+8. **Mini-tutorial obligatorio de aprendizaje:** motivo técnico y de negocio de cada decisión, alternativas y trade-offs, conceptos clave que José debe estudiar, ejemplo breve de código/diseño, ejercicio práctico y 1–3 referencias fiables. Explicar especialmente por qué esta solución es adecuada para Heimdall, y no solo cómo implementarla.
 
 The issue body is a directly executable task spec; longer cross-cutting specifications live under `specs/`, `docs/security/` or `docs/architecture/`. A large feature should be split into smaller numbered implementation tasks rather than bundling unrelated work. Add new tasks after existing sequence or insert with a documented versioned replan; never silently renumber existing tickets once development starts.
 
