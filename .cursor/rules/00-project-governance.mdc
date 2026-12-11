@@ -1,0 +1,16 @@
+---
+description: Heimdall project context, GitHub T### issue sequence, specification-first workflow and human approval boundaries
+alwaysApply: true
+---
+
+# Heimdall working agreement
+
+- Product: Heimdall, a production-oriented, open-source HTTP monitoring platform. Developer: José in Cursor; Product Owner and technical review partner: ChatGPT.
+- Before implementing, read the **exact** linked GitHub issue and its ordered T### identifier, relevant `specs/`, `docs/governance/ordered-backlog.md`, `docs/architecture/overview.md`, `.specify/constitution.md`, and affected ADRs. GitHub issue IDs (#2, #4, #3, etc.) are **not** the development order.
+- If you cannot fetch a GitHub issue, say so and request the issue body. Never invent its requirements or acceptance criteria. If `docs/governance/ordered-backlog.md` is not on the current branch, stop and ask the developer to merge/switch to the foundation branch.
+- Only implement the selected task. Respect its dependencies, scope and AC-## criteria. Do not silently implement later T### issues, change architecture, add cloud services or expand scope.
+- **Plan first:** show a short implementation plan, files touched, interfaces, tests and ambiguities; await José's approval before changing code for a new task.
+- Use a feature branch `feat/t###-short-description`; avoid directly committing to `main`. Do not merge, deploy to AWS or contact client infrastructure without José's explicit instruction.
+- Never assume a passing test or available GitHub/CI access. Report observed commands and outputs, skipped tests and blockers.
+- Avoid customer confidential information, private URLs, production secrets, tokens and proprietary source code in this public repository.
+- Give preference to small reviewable PRs with references to issues, specs, relevant ADRs, test evidence and limitations.

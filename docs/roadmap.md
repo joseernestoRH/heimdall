@@ -1,41 +1,30 @@
 # Heimdall Roadmap
 
-**Planning only.** Completed checkmarks below refer to design decisions, not implemented features.
+**Planning only.** All T### items below are open GitHub issues; they are **not implemented**. For authoritative detailed acceptance criteria and tests, open each linked issue. Follow the T-code rather than GitHub issue number.
 
-## Sprint 0 — Architecture foundation
-- [x] Select Heimdall and public repository.
-- [x] Draft HTTP monitoring acceptance criteria.
-- [x] Adopt hexagonal architecture and Go modular monolith.
-- [x] Select DynamoDB as first NoSQL backend and AWS as first hosted target.
-- [x] Establish platform portability: OpenShift is a monitored environment, not an application dependency.
-- [ ] Review SSRF threat model, authorized destination policies and customer network boundaries.
-- [ ] Validate DynamoDB keys/indexes, scheduling semantics and conditional incident writes.
-- [ ] Bootstrap compilable Go application with ports/adapters and automated tests.
-- [ ] Bootstrap React + TypeScript UI and CI.
+## Ordered MVP execution
 
-## Sprint 1 — Monitoring engine
-- [ ] Monitor CRUD and validation.
-- [ ] DynamoDB adapter, query pagination, conditional updates and integration tests.
-- [ ] Safe HTTP probes with timeout, cancellation and failure classification.
-- [ ] Single scheduler and bounded workers with recovery behavior.
+1. **T001** — [#2 Go hexagonal backend foundation](https://github.com/joseernestoRH/heimdall/issues/2)
+2. **T002** — [#4 SSRF threat model and HTTP probe contract](https://github.com/joseernestoRH/heimdall/issues/4)
+3. **T003** — [#3 DynamoDB NoSQL persistence adapter](https://github.com/joseernestoRH/heimdall/issues/3)
+4. **T004** — [#5 Monitor CRUD API](https://github.com/joseernestoRH/heimdall/issues/5)
+5. **T005** — [#6 Hardened HTTP probe](https://github.com/joseernestoRH/heimdall/issues/6)
+6. **T006** — [#7 Single-instance scheduler / bounded worker pool](https://github.com/joseernestoRH/heimdall/issues/7)
+7. **T007** — [#8 Monitoring history, metrics and uptime](https://github.com/joseernestoRH/heimdall/issues/8)
+8. **T008** — [#9 Incident state machine and durable alert outbox](https://github.com/joseernestoRH/heimdall/issues/9)
+9. **T009** — [#10 React/TypeScript dashboard](https://github.com/joseernestoRH/heimdall/issues/10)
+10. **T010** — [#11 AWS deployment, operational hardening and release gates](https://github.com/joseernestoRH/heimdall/issues/11)
 
-## Sprint 2 — Visibility
-- [ ] History/status APIs, uptime and latency measures.
-- [ ] React dashboard and monitor detail.
-- [ ] Alert/incident state machine and durable outbox.
+See [ordered backlog and issue standard](governance/ordered-backlog.md).
 
-## Sprint 3 — Production candidate on AWS
-- [ ] Authentication/authorization, rate/quota policy, audit trail.
-- [ ] Webhook delivery, retry semantics and idempotency.
-- [ ] OCI image, Terraform AWS environment, least-privilege IAM and CI deployment.
-- [ ] Load/security testing, demo, runbook and release.
+## Confirmed architecture
 
-## Future — Authorized customer integration
-- [ ] Identify externally reachable endpoints and permitted probes.
-- [ ] Design optional private probe agent for OpenShift-hosted or other internal services, with outbound authenticated communication.
-- [ ] If needed, add portable Kubernetes manifests without binding the core to OpenShift APIs.
-- [ ] Evaluate additional production-grade NoSQL adapters for non-AWS self-hosting.
-- [ ] Design multi-scheduler coordination, SQS/DLQ and multi-region agents.
+- Hexagonal Ports & Adapters in Go, modular-monolith runtime initially.
+- DynamoDB is the first production NoSQL adapter; DynamoDB Local for tests.
+- AWS is the first hosted deployment target; OpenShift is a monitored environment **not** a required platform.
+- Customer integration requires explicit authorization and private-network controls.
+- No implementation, tests or AWS resources are yet present as a result of the foundation documentation PR.
 
-## Future product
-Public status pages, SLO reports, notifications and SaaS features.
+## Subsequent phases
+
+Private OpenShift-compatible probe agents (without coupling to OpenShift), other NoSQL storage adapters when needed for non-AWS self-hosting, multi-scheduler coordination, SQS/DLQ, advanced metrics, status pages and SaaS productization. New work must receive sequential numbered tasks and clear specs before Cursor implementation.
