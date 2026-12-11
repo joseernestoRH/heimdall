@@ -33,7 +33,9 @@ type fakeRepo struct {
 	mu        sync.Mutex
 	items     map[string]monitor.Monitor
 	createErr error
+	getErr    error
 	creates   int
+	gets      int
 }
 
 func newFakeRepo() *fakeRepo {
@@ -57,6 +59,10 @@ func (r *fakeRepo) Create(_ context.Context, m monitor.Monitor) error {
 func (r *fakeRepo) GetByID(_ context.Context, id string) (monitor.Monitor, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.gets++
+	if r.getErr != nil {
+		return monitor.Monitor{}, r.getErr
+	}
 	m, ok := r.items[id]
 	if !ok {
 		return monitor.Monitor{}, ports.ErrNotFound
@@ -105,6 +111,43 @@ func TestCreateMonitorPersistsNormalizedConfiguration(t *testing.T) {
 	stored, err := repo.GetByID(context.Background(), "stable-id")
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
+	}
+	if stored != got {
+		t.Fatalf("stored monitor %#v != returned %#v", stored, got)
+	}
+	if repo.gets != 1 {
+		t.Fatalf("GetByID calls = %d, want 1 from the test assertion only", repo.gets)
+	}
+}
+
+func TestCreateMonitorReturnsCreatedEntityWhenGetByIDWouldFail(t *testing.T) {
+	repo := newFakeRepo()
+	repo.getErr = errors.New("eventual consistency miss")
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "stable-id"})
+
+	got, err := uc.Execute(context.Background(), CreateMonitorInput{
+		OwnerID:  "owner-1",
+		Name:     "API",
+		URL:      "https://example.com",
+		Interval: 30 * time.Second,
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if got.ID != "stable-id" {
+		t.Fatalf("ID = %q, want stable-id", got.ID)
+	}
+	if repo.creates != 1 {
+		t.Fatalf("Create calls = %d, want 1", repo.creates)
+	}
+	if repo.gets != 0 {
+		t.Fatalf("GetByID calls = %d, want 0 after successful Create", repo.gets)
+	}
+
+	stored, ok := repo.items["stable-id"]
+	if !ok {
+		t.Fatal("expected monitor to be persisted")
 	}
 	if stored != got {
 		t.Fatalf("stored monitor %#v != returned %#v", stored, got)

@@ -16,6 +16,8 @@ var (
 )
 
 // MonitorRepository persists monitor definitions.
+// Create succeeding means the write was accepted. Callers must not require a
+// subsequent GetByID to observe that write; adapters may be eventually consistent.
 type MonitorRepository interface {
 	Create(ctx context.Context, m monitor.Monitor) error
 	GetByID(ctx context.Context, id string) (monitor.Monitor, error)

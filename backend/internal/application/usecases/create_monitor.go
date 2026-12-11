@@ -62,9 +62,7 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 		return monitor.Monitor{}, fmt.Errorf("persist monitor: %w", err)
 	}
 
-	stored, err := uc.repo.GetByID(ctx, created.ID)
-	if err != nil {
-		return monitor.Monitor{}, fmt.Errorf("load created monitor: %w", err)
-	}
-	return stored, nil
+	// Return the validated entity that was written. A follow-up GetByID is not
+	// required for success and could fail after the write committed.
+	return created, nil
 }
