@@ -1,0 +1,218 @@
+package usecases
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+)
+
+type fakeClock struct {
+	now time.Time
+}
+
+func (c fakeClock) Now() time.Time { return c.now }
+
+type fakeIDs struct {
+	id  string
+	err error
+}
+
+func (f fakeIDs) NewID() (string, error) {
+	if f.err != nil {
+		return "", f.err
+	}
+	return f.id, nil
+}
+
+type fakeRepo struct {
+	mu        sync.Mutex
+	items     map[string]monitor.Monitor
+	createErr error
+	getErr    error
+	creates   int
+	gets      int
+}
+
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{items: make(map[string]monitor.Monitor)}
+}
+
+func (r *fakeRepo) Create(_ context.Context, m monitor.Monitor) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.creates++
+	if r.createErr != nil {
+		return r.createErr
+	}
+	if _, exists := r.items[m.ID]; exists {
+		return ports.ErrConflict
+	}
+	r.items[m.ID] = m
+	return nil
+}
+
+func (r *fakeRepo) GetByID(_ context.Context, id string) (monitor.Monitor, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gets++
+	if r.getErr != nil {
+		return monitor.Monitor{}, r.getErr
+	}
+	m, ok := r.items[id]
+	if !ok {
+		return monitor.Monitor{}, ports.ErrNotFound
+	}
+	return m, nil
+}
+
+func TestCreateMonitorPersistsNormalizedConfiguration(t *testing.T) {
+	repo := newFakeRepo()
+	now := time.Date(2026, 12, 10, 15, 4, 5, 0, time.FixedZone("EST", -5*3600))
+	uc := NewCreateMonitor(repo, fakeClock{now: now}, fakeIDs{id: "stable-id"})
+
+	got, err := uc.Execute(context.Background(), CreateMonitorInput{
+		OwnerID:  " owner-1 ",
+		Name:     "  Payments API ",
+		URL:      "HTTPS://Example.COM/ready",
+		Interval: 45 * time.Second,
+		Timeout:  10 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if got.ID != "stable-id" {
+		t.Fatalf("ID = %q, want stable-id", got.ID)
+	}
+	if got.Name != "Payments API" {
+		t.Fatalf("Name = %q", got.Name)
+	}
+	if got.URL != "https://example.com/ready" {
+		t.Fatalf("URL = %q", got.URL)
+	}
+	if got.OwnerID != "owner-1" {
+		t.Fatalf("OwnerID = %q", got.OwnerID)
+	}
+	if !got.Enabled {
+		t.Fatal("expected enabled monitor")
+	}
+	if got.Version != 1 {
+		t.Fatalf("Version = %d, want 1", got.Version)
+	}
+	wantTime := now.UTC()
+	if !got.CreatedAt.Equal(wantTime) || !got.UpdatedAt.Equal(wantTime) {
+		t.Fatalf("timestamps = %v/%v, want %v", got.CreatedAt, got.UpdatedAt, wantTime)
+	}
+
+	stored, err := repo.GetByID(context.Background(), "stable-id")
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if stored != got {
+		t.Fatalf("stored monitor %#v != returned %#v", stored, got)
+	}
+	if repo.gets != 1 {
+		t.Fatalf("GetByID calls = %d, want 1 from the test assertion only", repo.gets)
+	}
+}
+
+func TestCreateMonitorReturnsCreatedEntityWhenGetByIDWouldFail(t *testing.T) {
+	repo := newFakeRepo()
+	repo.getErr = errors.New("eventual consistency miss")
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "stable-id"})
+
+	got, err := uc.Execute(context.Background(), CreateMonitorInput{
+		OwnerID:  "owner-1",
+		Name:     "API",
+		URL:      "https://example.com",
+		Interval: 30 * time.Second,
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if got.ID != "stable-id" {
+		t.Fatalf("ID = %q, want stable-id", got.ID)
+	}
+	if repo.creates != 1 {
+		t.Fatalf("Create calls = %d, want 1", repo.creates)
+	}
+	if repo.gets != 0 {
+		t.Fatalf("GetByID calls = %d, want 0 after successful Create", repo.gets)
+	}
+
+	stored, ok := repo.items["stable-id"]
+	if !ok {
+		t.Fatal("expected monitor to be persisted")
+	}
+	if stored != got {
+		t.Fatalf("stored monitor %#v != returned %#v", stored, got)
+	}
+}
+
+func TestCreateMonitorRejectsInvalidInputWithoutPersisting(t *testing.T) {
+	repo := newFakeRepo()
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"})
+
+	_, err := uc.Execute(context.Background(), CreateMonitorInput{
+		OwnerID:  "owner-1",
+		Name:     "",
+		URL:      "https://example.com",
+		Interval: 30 * time.Second,
+		Timeout:  5 * time.Second,
+	})
+	if err == nil {
+		t.Fatal("expected validation error")
+	}
+	if !errors.Is(err, monitor.ErrValidation) {
+		t.Fatalf("error %v is not a validation error", err)
+	}
+	if repo.creates != 0 {
+		t.Fatalf("repository Create called %d times, want 0", repo.creates)
+	}
+}
+
+func TestCreateMonitorPropagatesRepositoryError(t *testing.T) {
+	repo := newFakeRepo()
+	repo.createErr = errors.New("disk full")
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"})
+
+	_, err := uc.Execute(context.Background(), CreateMonitorInput{
+		OwnerID:  "owner-1",
+		Name:     "API",
+		URL:      "https://example.com",
+		Interval: 30 * time.Second,
+		Timeout:  5 * time.Second,
+	})
+	if err == nil {
+		t.Fatal("expected repository error")
+	}
+	if !errors.Is(err, repo.createErr) {
+		t.Fatalf("error %v does not wrap repository failure", err)
+	}
+}
+
+func TestCreateMonitorHonorsCanceledContext(t *testing.T) {
+	repo := newFakeRepo()
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := uc.Execute(ctx, CreateMonitorInput{
+		OwnerID:  "owner-1",
+		Name:     "API",
+		URL:      "https://example.com",
+		Interval: 30 * time.Second,
+		Timeout:  5 * time.Second,
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if repo.creates != 0 {
+		t.Fatal("canceled context should not persist")
+	}
+}

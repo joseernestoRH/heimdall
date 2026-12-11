@@ -29,6 +29,10 @@ go.work.sum
 # env file
 .env
 
+# Local Go binaries
+/backend/heimdall
+/backend/bin/
+
 # Editor/IDE
 # .idea/
 # .vscode/
