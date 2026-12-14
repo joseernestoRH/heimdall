@@ -34,7 +34,8 @@ func (uc *GetMonitor) Execute(ctx context.Context, in GetMonitorInput) (monitor.
 		return monitor.Monitor{}, err
 	}
 	if m.OwnerID != in.OwnerID {
-		return monitor.Monitor{}, ErrForbidden
+		// Identical to unknown ID to avoid cross-owner existence leaks.
+		return monitor.Monitor{}, ports.ErrNotFound
 	}
 	return m, nil
 }

@@ -33,26 +33,31 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if !cfg.DevOwnerAuth {
-		return fmt.Errorf("HEIMDALL_DEV_OWNER_AUTH=true is required to expose the monitor API (local/dev owner stub only; never enable in hosted production)")
+	if err := cfg.ValidateDevOwnerAuthBinding(); err != nil {
+		return err
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(logger)
 
-	repo, err := newMonitorRepository(context.Background(), cfg, logger)
-	if err != nil {
-		return err
-	}
-
-	clk := clock.System{}
-	ids := idgen.UUID{}
-	monitors := &httpserver.MonitorAPI{
-		Create: usecases.NewCreateMonitor(repo, clk, ids),
-		Get:    usecases.NewGetMonitor(repo),
-		List:   usecases.NewListMonitors(repo),
-		Update: usecases.NewUpdateMonitor(repo, clk),
-		Delete: usecases.NewDeleteMonitor(repo),
+	var monitors *httpserver.MonitorAPI
+	if cfg.DevOwnerAuth {
+		repo, err := newMonitorRepository(context.Background(), cfg, logger)
+		if err != nil {
+			return err
+		}
+		clk := clock.System{}
+		ids := idgen.UUID{}
+		monitors = &httpserver.MonitorAPI{
+			Create: usecases.NewCreateMonitor(repo, clk, ids),
+			Get:    usecases.NewGetMonitor(repo),
+			List:   usecases.NewListMonitors(repo),
+			Update: usecases.NewUpdateMonitor(repo, clk),
+			Delete: usecases.NewDeleteMonitor(repo),
+		}
+		logger.Info("monitor API enabled", "devOwnerAuth", true, "addr", cfg.HTTPAddr)
+	} else {
+		logger.Info("monitor API disabled; health endpoints only", "devOwnerAuth", false)
 	}
 
 	srv := httpserver.NewServer(cfg.HTTPAddr, logger, monitors)
@@ -64,7 +69,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("http server starting", "addr", ln.Addr().String(), "devOwnerAuth", true)
+		logger.Info("http server starting", "addr", ln.Addr().String(), "devOwnerAuth", cfg.DevOwnerAuth)
 		errCh <- srv.Serve(ln)
 	}()
 

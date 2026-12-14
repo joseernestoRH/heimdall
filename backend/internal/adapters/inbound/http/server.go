@@ -18,7 +18,7 @@ const (
 	maxHeaderBytes    = 1 << 16
 )
 
-// Server is the inbound HTTP adapter for process health and monitor APIs.
+// Server is the inbound HTTP adapter for process health and optional monitor APIs.
 type Server struct {
 	httpServer *stdhttp.Server
 	ready      atomic.Bool
@@ -31,13 +31,10 @@ type statusResponse struct {
 }
 
 // NewServer constructs an HTTP server bound to addr.
-// monitors must be non-nil; composition root gates exposure with HEIMDALL_DEV_OWNER_AUTH.
+// When monitors is nil, only health endpoints are registered.
 func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI) *Server {
 	if logger == nil {
 		logger = slog.Default()
-	}
-	if monitors == nil {
-		panic("http.NewServer: monitors API is required")
 	}
 
 	s := &Server{logger: logger, monitors: monitors}
@@ -46,8 +43,10 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI) *Server {
 	mux := stdhttp.NewServeMux()
 	mux.HandleFunc("/health/live", s.handleLive)
 	mux.HandleFunc("/health/ready", s.handleReady)
-	mux.Handle("/api/v1/monitors", requireOwner(stdhttp.HandlerFunc(s.handleMonitorsCollection)))
-	mux.Handle("/api/v1/monitors/{monitorId}", requireOwner(stdhttp.HandlerFunc(s.handleMonitorItem)))
+	if monitors != nil {
+		mux.Handle("/api/v1/monitors", requireOwner(stdhttp.HandlerFunc(s.handleMonitorsCollection)))
+		mux.Handle("/api/v1/monitors/{monitorId}", requireOwner(stdhttp.HandlerFunc(s.handleMonitorItem)))
+	}
 
 	s.httpServer = &stdhttp.Server{
 		Addr:              addr,

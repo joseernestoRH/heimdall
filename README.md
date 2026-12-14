@@ -48,13 +48,14 @@ go build ./...
 go vet ./...
 go test ./...
 go test -race ./...
-export HEIMDALL_DEV_OWNER_AUTH=true
-go run ./cmd/heimdall
+go run ./cmd/heimdall   # health endpoints only
 ```
 
 The process listens on `:8080` by default. Override with `HEIMDALL_HTTP_ADDR`. Log level is `HEIMDALL_LOG_LEVEL` (`debug`, `info`, `warn`, `error`). Graceful shutdown timeout is `HEIMDALL_SHUTDOWN_TIMEOUT` (default `10s`).
 
-**Dev owner stub (required for monitor API):** set `HEIMDALL_DEV_OWNER_AUTH=true` or the process refuses to start. Every `/api/v1/*` request must send `X-Heimdall-Owner-Id`. This is local/dev only — never enable in hosted production. See [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
+Without `HEIMDALL_DEV_OWNER_AUTH`, only `/health/*` is served (monitor routes are not registered).
+
+**Dev owner stub (local monitor API):** set `HEIMDALL_DEV_OWNER_AUTH=true` **and** bind to loopback, e.g. `HEIMDALL_HTTP_ADDR=127.0.0.1:8080`. Non-loopback binds are rejected when the stub is enabled. Every `/api/v1/*` request must send `X-Heimdall-Owner-Id`. Never enable in hosted production. See [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
 
 Monitor persistence is selected with `HEIMDALL_MONITOR_STORE` (`memory` default, or `dynamodb`). Local/endpoint flags no longer switch the store implicitly.
 

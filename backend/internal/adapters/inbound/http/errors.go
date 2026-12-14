@@ -8,7 +8,6 @@ import (
 const (
 	codeValidation   = "validation_failed"
 	codeNotFound     = "not_found"
-	codeForbidden    = "forbidden"
 	codeConflict     = "conflict"
 	codeUnauthorized = "unauthorized"
 	codeInternal     = "internal"

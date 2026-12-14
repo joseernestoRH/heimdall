@@ -97,8 +97,23 @@ func (s *Server) handleCreateMonitor(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 
 	var req createMonitorRequest
-	if err := decodeJSONBody(r, &req); err != nil {
-		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid JSON body", nil)
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeBodyDecodeError(w, err)
+		return
+	}
+
+	interval, err := durationFromSeconds(req.IntervalSeconds, "intervalSeconds")
+	if err != nil {
+		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid monitor input", []fieldDetail{{
+			Field: "intervalSeconds", Message: err.Error(),
+		}})
+		return
+	}
+	timeout, err := durationFromSeconds(req.TimeoutSeconds, "timeoutSeconds")
+	if err != nil {
+		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid monitor input", []fieldDetail{{
+			Field: "timeoutSeconds", Message: err.Error(),
+		}})
 		return
 	}
 
@@ -106,8 +121,8 @@ func (s *Server) handleCreateMonitor(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		OwnerID:  owner,
 		Name:     req.Name,
 		URL:      req.URL,
-		Interval: time.Duration(req.IntervalSeconds) * time.Second,
-		Timeout:  time.Duration(req.TimeoutSeconds) * time.Second,
+		Interval: interval,
+		Timeout:  timeout,
 	})
 	if err != nil {
 		writeUseCaseError(w, err)
@@ -195,8 +210,8 @@ func (s *Server) handlePatchMonitor(w stdhttp.ResponseWriter, r *stdhttp.Request
 	}
 
 	var req patchMonitorRequest
-	if err := decodeJSONBody(r, &req); err != nil {
-		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid JSON body", nil)
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeBodyDecodeError(w, err)
 		return
 	}
 
@@ -209,11 +224,23 @@ func (s *Server) handlePatchMonitor(w stdhttp.ResponseWriter, r *stdhttp.Request
 		Enabled:         req.Enabled,
 	}
 	if req.IntervalSeconds != nil {
-		d := time.Duration(*req.IntervalSeconds) * time.Second
+		d, err := durationFromSeconds(*req.IntervalSeconds, "intervalSeconds")
+		if err != nil {
+			writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid monitor input", []fieldDetail{{
+				Field: "intervalSeconds", Message: err.Error(),
+			}})
+			return
+		}
 		in.Interval = &d
 	}
 	if req.TimeoutSeconds != nil {
-		d := time.Duration(*req.TimeoutSeconds) * time.Second
+		d, err := durationFromSeconds(*req.TimeoutSeconds, "timeoutSeconds")
+		if err != nil {
+			writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid monitor input", []fieldDetail{{
+				Field: "timeoutSeconds", Message: err.Error(),
+			}})
+			return
+		}
 		in.Timeout = &d
 	}
 
@@ -266,18 +293,27 @@ func toMonitorResponse(m monitor.Monitor) monitorResponse {
 	}
 }
 
-func decodeJSONBody(r *stdhttp.Request, dst any) error {
+func decodeJSONBody(w stdhttp.ResponseWriter, r *stdhttp.Request, dst any) error {
+	r.Body = stdhttp.MaxBytesReader(w, r.Body, maxMonitorBodyBytes)
 	defer r.Body.Close()
-	dec := json.NewDecoder(io.LimitReader(r.Body, maxMonitorBodyBytes))
+	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		return err
 	}
-	// Reject trailing junk.
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		return errors.New("trailing data")
 	}
 	return nil
+}
+
+func writeBodyDecodeError(w stdhttp.ResponseWriter, err error) {
+	var maxBytes *stdhttp.MaxBytesError
+	if errors.As(err, &maxBytes) {
+		writeError(w, stdhttp.StatusRequestEntityTooLarge, codeValidation, "request body too large", nil)
+		return
+	}
+	writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid JSON body", nil)
 }
 
 func parseIfMatch(raw string) (int, error) {
@@ -313,8 +349,6 @@ func writeUseCaseError(w stdhttp.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ports.ErrNotFound):
 		writeError(w, stdhttp.StatusNotFound, codeNotFound, "monitor not found", nil)
-	case errors.Is(err, usecases.ErrForbidden):
-		writeError(w, stdhttp.StatusForbidden, codeForbidden, "monitor access denied", nil)
 	case errors.Is(err, ports.ErrConflict):
 		writeError(w, stdhttp.StatusConflict, codeConflict, "monitor version conflict", nil)
 	case errors.Is(err, usecases.ErrInvalidVersion):

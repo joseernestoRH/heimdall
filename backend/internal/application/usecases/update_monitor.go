@@ -48,7 +48,7 @@ func (uc *UpdateMonitor) Execute(ctx context.Context, in UpdateMonitorInput) (mo
 		return monitor.Monitor{}, err
 	}
 	if current.OwnerID != in.OwnerID {
-		return monitor.Monitor{}, ErrForbidden
+		return monitor.Monitor{}, ports.ErrNotFound
 	}
 	if current.Version != in.ExpectedVersion {
 		return monitor.Monitor{}, ports.ErrConflict

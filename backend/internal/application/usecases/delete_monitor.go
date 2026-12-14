@@ -38,7 +38,7 @@ func (uc *DeleteMonitor) Execute(ctx context.Context, in DeleteMonitorInput) err
 		return err
 	}
 	if current.OwnerID != in.OwnerID {
-		return ErrForbidden
+		return ports.ErrNotFound
 	}
 	if current.Version != in.ExpectedVersion {
 		return ports.ErrConflict

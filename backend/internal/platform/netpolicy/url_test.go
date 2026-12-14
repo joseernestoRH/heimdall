@@ -25,6 +25,14 @@ func TestValidateMonitorURL_RegistrationMatrix(t *testing.T) {
 		{"extra-cgnat", "http://100.64.0.1/", false},
 		{"extra-ula", "http://[fd00::1]/", false},
 		{"extra-metadata-name", "http://metadata.google.internal/", false},
+		{"trailing-dot-public", "https://example.com./health", true},
+		{"trailing-dot-localhost", "http://localhost./", false},
+		{"ipv6-zone", "http://[fe80::1%25eth0]/", false},
+		{"malformed-dots", "https://exa..mple.com/", false},
+		{"doc-v4", "http://192.0.2.1/", false},
+		{"doc-v6", "http://[2001:db8::1]/", false},
+		{"unspecified-v6", "http://[::]/", false},
+		{"bad-ipv4-literal", "http://127.0.0.256/", false},
 	}
 
 	for _, tc := range cases {

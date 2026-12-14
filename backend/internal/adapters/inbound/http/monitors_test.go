@@ -109,7 +109,7 @@ func TestMonitorCreate_RejectsUnsafeURL(t *testing.T) {
 	}
 }
 
-func TestMonitorGet_CrossOwnerForbidden(t *testing.T) {
+func TestMonitorGet_CrossOwnerNotFound(t *testing.T) {
 	srv := newTestServer(t)
 	body := `{"name":"API","url":"https://example.com/a","intervalSeconds":30,"timeoutSeconds":5}`
 	req := httptest.NewRequest(stdhttp.MethodPost, "/api/v1/monitors", bytes.NewBufferString(body))
@@ -127,8 +127,8 @@ func TestMonitorGet_CrossOwnerForbidden(t *testing.T) {
 	req.Header.Set(ownerHeader, "owner-b")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
-	if rec.Code != stdhttp.StatusForbidden {
-		t.Fatalf("status = %d, want 403", rec.Code)
+	if rec.Code != stdhttp.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
 	}
 }
 

@@ -39,8 +39,9 @@ type Config struct {
 	LogLevel        slog.Level
 	ShutdownTimeout time.Duration
 
-	// DevOwnerAuth enables the local/dev owner identity stub required to expose
-	// monitor REST routes. Must never be enabled for hosted production.
+	// DevOwnerAuth enables the local/dev owner identity stub and monitor REST
+	// routes. When true, HTTPAddr must bind to loopback only. Must never be
+	// enabled for hosted production. When false, only health endpoints are served.
 	DevOwnerAuth bool
 
 	// MonitorStore selects the monitor persistence adapter: "memory" (default)

@@ -4,8 +4,10 @@ info:
   version: 0.2.0
   description: |
     Monitor CRUD REST API (T004). Production identity is out of scope.
-    Local/dev owner stub requires header X-Heimdall-Owner-Id and process flag
-    HEIMDALL_DEV_OWNER_AUTH=true. Check history endpoints are later (T007).
+    Local/dev owner stub requires header X-Heimdall-Owner-Id, process flag
+    HEIMDALL_DEV_OWNER_AUTH=true, and a loopback HEIMDALL_HTTP_ADDR.
+    Without the stub, only health endpoints are served. Check history is later (T007).
+    Unknown or inaccessible monitors both return 404.
 servers:
   - url: http://localhost:8080/api/v1
 security:
@@ -73,8 +75,6 @@ paths:
                 $ref: '#/components/schemas/Monitor'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
     patch:
@@ -99,8 +99,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -117,8 +115,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -200,7 +196,7 @@ components:
           properties:
             code:
               type: string
-              enum: [validation_failed, not_found, forbidden, conflict, unauthorized, internal]
+              enum: [validation_failed, not_found, conflict, unauthorized, internal]
             message: {type: string}
             details:
               type: array
@@ -223,14 +219,8 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    Forbidden:
-      description: Cross-owner access denied
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
     NotFound:
-      description: Unknown monitor ID
+      description: Unknown or inaccessible monitor ID
       content:
         application/json:
           schema:
