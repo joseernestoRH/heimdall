@@ -7,7 +7,7 @@
 | Task order | GitHub issue | Delivery scope | Blocking dependency |
 | --- | --- | --- | --- |
 | **T001** | [#2](https://github.com/joseernestoRH/heimdall/issues/2) | Go hexagonal backend skeleton, domain, ports, tests, CI | Merge foundation PR #1 |
-| **T002** | [#4](https://github.com/joseernestoRH/heimdall/issues/4) | SSRF threat model, outbound request security spec | T001 ports identified |
+| **T002** | [#4](https://github.com/joseernestoRH/heimdall/issues/4) | SSRF threat model, outbound request security spec (`docs/security/`, `specs/002-probe-security/`) | T001 ports identified |
 | **T003** | [#3](https://github.com/joseernestoRH/heimdall/issues/3) | DynamoDB monitor adapter, Local integration tests | T001 |
 | **T004** | [#5](https://github.com/joseernestoRH/heimdall/issues/5) | Monitor CRUD use cases and REST API | T001, T002 policy, T003 |
 | **T005** | [#6](https://github.com/joseernestoRH/heimdall/issues/6) | Hardened HTTP probe, SSRF tests | T002 |
