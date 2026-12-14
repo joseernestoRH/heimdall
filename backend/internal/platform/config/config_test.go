@@ -24,6 +24,9 @@ func TestLoadFromDefaults(t *testing.T) {
 	if cfg.MonitorStore != MonitorStoreMemory {
 		t.Fatalf("MonitorStore = %q, want %q", cfg.MonitorStore, MonitorStoreMemory)
 	}
+	if cfg.DevOwnerAuth {
+		t.Fatalf("DevOwnerAuth = true, want false")
+	}
 	if cfg.DynamoDBLocal {
 		t.Fatalf("DynamoDBLocal = true, want false")
 	}
@@ -43,6 +46,7 @@ func TestLoadFromOverrides(t *testing.T) {
 		envHTTPAddr:            "127.0.0.1:9090",
 		envLogLevel:            "debug",
 		envShutdownTimeout:     "3s",
+		envDevOwnerAuth:        "true",
 		envMonitorStore:        MonitorStoreDynamoDB,
 		envDynamoDBLocal:       "true",
 		envDynamoDBEndpoint:    "http://127.0.0.1:8000",
@@ -66,6 +70,9 @@ func TestLoadFromOverrides(t *testing.T) {
 	}
 	if cfg.MonitorStore != MonitorStoreDynamoDB {
 		t.Fatalf("MonitorStore = %q", cfg.MonitorStore)
+	}
+	if !cfg.DevOwnerAuth {
+		t.Fatalf("DevOwnerAuth = false, want true")
 	}
 	if !cfg.DynamoDBLocal {
 		t.Fatalf("DynamoDBLocal = false, want true")

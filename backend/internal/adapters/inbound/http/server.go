@@ -18,29 +18,35 @@ const (
 	maxHeaderBytes    = 1 << 16
 )
 
-// Server is the inbound HTTP adapter for process health and later APIs.
+// Server is the inbound HTTP adapter for process health and optional monitor APIs.
 type Server struct {
 	httpServer *stdhttp.Server
 	ready      atomic.Bool
 	logger     *slog.Logger
+	monitors   *MonitorAPI
 }
 
 type statusResponse struct {
 	Status string `json:"status"`
 }
 
-// NewServer constructs an HTTP server bound to addr. The process starts ready.
-func NewServer(addr string, logger *slog.Logger) *Server {
+// NewServer constructs an HTTP server bound to addr.
+// When monitors is nil, only health endpoints are registered.
+func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
-	s := &Server{logger: logger}
+	s := &Server{logger: logger, monitors: monitors}
 	s.ready.Store(true)
 
 	mux := stdhttp.NewServeMux()
 	mux.HandleFunc("/health/live", s.handleLive)
 	mux.HandleFunc("/health/ready", s.handleReady)
+	if monitors != nil {
+		mux.Handle("/api/v1/monitors", requireOwner(stdhttp.HandlerFunc(s.handleMonitorsCollection)))
+		mux.Handle("/api/v1/monitors/{monitorId}", requireOwner(stdhttp.HandlerFunc(s.handleMonitorItem)))
+	}
 
 	s.httpServer = &stdhttp.Server{
 		Addr:              addr,
@@ -90,7 +96,7 @@ func (s *Server) handleLive(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		w.WriteHeader(stdhttp.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, stdhttp.StatusOK, statusResponse{Status: "ok"})
+	writeHealthJSON(w, stdhttp.StatusOK, statusResponse{Status: "ok"})
 }
 
 func (s *Server) handleReady(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -99,13 +105,13 @@ func (s *Server) handleReady(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	if !s.ready.Load() {
-		writeJSON(w, stdhttp.StatusServiceUnavailable, statusResponse{Status: "not_ready"})
+		writeHealthJSON(w, stdhttp.StatusServiceUnavailable, statusResponse{Status: "not_ready"})
 		return
 	}
-	writeJSON(w, stdhttp.StatusOK, statusResponse{Status: "ready"})
+	writeHealthJSON(w, stdhttp.StatusOK, statusResponse{Status: "ready"})
 }
 
-func writeJSON(w stdhttp.ResponseWriter, status int, body statusResponse) {
+func writeHealthJSON(w stdhttp.ResponseWriter, status int, body statusResponse) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)

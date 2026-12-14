@@ -85,6 +85,20 @@ func (r *fakeRepo) Update(_ context.Context, m monitor.Monitor) error {
 	return nil
 }
 
+func (r *fakeRepo) Delete(_ context.Context, id string, expectedVersion int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, ok := r.items[id]
+	if !ok {
+		return ports.ErrNotFound
+	}
+	if current.Version != expectedVersion {
+		return ports.ErrConflict
+	}
+	delete(r.items, id)
+	return nil
+}
+
 func (r *fakeRepo) ListByOwner(_ context.Context, ownerID string, limit int, cursor string) (ports.MonitorListPage, error) {
 	_ = limit
 	_ = cursor
@@ -199,6 +213,25 @@ func TestCreateMonitorRejectsInvalidInputWithoutPersisting(t *testing.T) {
 	}
 	if !errors.Is(err, monitor.ErrValidation) {
 		t.Fatalf("error %v is not a validation error", err)
+	}
+	if repo.creates != 0 {
+		t.Fatalf("repository Create called %d times, want 0", repo.creates)
+	}
+}
+
+func TestCreateMonitorRejectsUnsafeURLWithoutPersisting(t *testing.T) {
+	repo := newFakeRepo()
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"})
+
+	_, err := uc.Execute(context.Background(), CreateMonitorInput{
+		OwnerID:  "owner-1",
+		Name:     "API",
+		URL:      "http://169.254.169.254/",
+		Interval: 30 * time.Second,
+		Timeout:  5 * time.Second,
+	})
+	if err == nil {
+		t.Fatal("expected policy denial")
 	}
 	if repo.creates != 0 {
 		t.Fatalf("repository Create called %d times, want 0", repo.creates)

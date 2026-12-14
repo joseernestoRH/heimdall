@@ -91,6 +91,26 @@ func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error
 	return nil
 }
 
+// Delete removes a monitor when expectedVersion matches the stored version.
+func (r *MonitorRepository) Delete(ctx context.Context, id string, expectedVersion int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	current, ok := r.items[id]
+	if !ok {
+		return ports.ErrNotFound
+	}
+	if current.Version != expectedVersion {
+		return ports.ErrConflict
+	}
+	delete(r.items, id)
+	return nil
+}
+
 // ListByOwner returns a deterministic, owner-scoped page ordered by createdAt then ID.
 func (r *MonitorRepository) ListByOwner(ctx context.Context, ownerID string, limit int, cursor string) (ports.MonitorListPage, error) {
 	if err := ctx.Err(); err != nil {
