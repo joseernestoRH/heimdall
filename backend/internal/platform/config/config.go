@@ -30,6 +30,7 @@ const (
 	envDynamoDBTable       = "HEIMDALL_DYNAMODB_MONITORS_TABLE"
 	envDynamoDBAccessKeyID = "HEIMDALL_DYNAMODB_ACCESS_KEY_ID"
 	envDynamoDBSecretKey   = "HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY"
+	envDevOwnerAuth        = "HEIMDALL_DEV_OWNER_AUTH"
 )
 
 // Config holds process-level runtime settings loaded from the environment.
@@ -37,6 +38,10 @@ type Config struct {
 	HTTPAddr        string
 	LogLevel        slog.Level
 	ShutdownTimeout time.Duration
+
+	// DevOwnerAuth enables the local/dev owner identity stub required to expose
+	// monitor REST routes. Must never be enabled for hosted production.
+	DevOwnerAuth bool
 
 	// MonitorStore selects the monitor persistence adapter: "memory" (default)
 	// or "dynamodb". Selection is explicit; DynamoDB Local/endpoint flags do not
@@ -116,10 +121,16 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 
+	devOwnerAuth, err := parseBoolEnv(envDevOwnerAuth, getenv(envDevOwnerAuth))
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		HTTPAddr:                addr,
 		LogLevel:                level,
 		ShutdownTimeout:         timeout,
+		DevOwnerAuth:            devOwnerAuth,
 		MonitorStore:            store,
 		DynamoDBLocal:           dynamoLocal,
 		DynamoDBEndpoint:        dynamoEndpoint,

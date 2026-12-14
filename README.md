@@ -2,7 +2,7 @@
 
 **The guardian that never sleeps.**
 
-> **Status: Backend skeleton + DynamoDB monitor adapter.** A Go hexagonal process can start locally with health endpoints and an optional DynamoDB Local persistence adapter for monitors. Monitor CRUD HTTP, probes, scheduler, and the dashboard are not implemented yet.
+> **Status: Monitor CRUD REST + DynamoDB adapter.** Local/dev process exposes `/api/v1/monitors` behind `HEIMDALL_DEV_OWNER_AUTH=true` and header `X-Heimdall-Owner-Id`. Probes, scheduler, and the dashboard are not implemented yet.
 
 Heimdall is an open-source, infrastructure-agnostic monitoring and observability platform named after the guardian of the Bifröst in Norse mythology. Its first release will check HTTP(S) endpoints, track latency and availability, detect incidents, and deliver webhook notifications.
 
@@ -48,10 +48,13 @@ go build ./...
 go vet ./...
 go test ./...
 go test -race ./...
+export HEIMDALL_DEV_OWNER_AUTH=true
 go run ./cmd/heimdall
 ```
 
 The process listens on `:8080` by default. Override with `HEIMDALL_HTTP_ADDR`. Log level is `HEIMDALL_LOG_LEVEL` (`debug`, `info`, `warn`, `error`). Graceful shutdown timeout is `HEIMDALL_SHUTDOWN_TIMEOUT` (default `10s`).
+
+**Dev owner stub (required for monitor API):** set `HEIMDALL_DEV_OWNER_AUTH=true` or the process refuses to start. Every `/api/v1/*` request must send `X-Heimdall-Owner-Id`. This is local/dev only — never enable in hosted production. See [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
 
 Monitor persistence is selected with `HEIMDALL_MONITOR_STORE` (`memory` default, or `dynamodb`). Local/endpoint flags no longer switch the store implicitly.
 

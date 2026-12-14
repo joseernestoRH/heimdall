@@ -1,24 +1,43 @@
 openapi: 3.0.3
 info:
-  title: Heimdall API (draft)
-  version: 0.1.0-draft
-  description: Initial design contract. No endpoints are implemented yet.
+  title: Heimdall API
+  version: 0.2.0
+  description: |
+    Monitor CRUD REST API (T004). Production identity is out of scope.
+    Local/dev owner stub requires header X-Heimdall-Owner-Id and process flag
+    HEIMDALL_DEV_OWNER_AUTH=true. Check history endpoints are later (T007).
 servers:
   - url: http://localhost:8080/api/v1
+security:
+  - DevOwnerHeader: []
 paths:
   /monitors:
     get:
-      summary: List monitors
+      summary: List monitors for the authenticated owner
       operationId: listMonitors
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          description: Monitor list
+          description: Owner-scoped monitor page
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Monitor'
+                $ref: '#/components/schemas/MonitorList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     post:
       summary: Create monitor
       operationId: createMonitor
@@ -36,13 +55,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/Monitor'
         '400':
-          description: Invalid monitor definition
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /monitors/{monitorId}:
+    parameters:
+      - $ref: '#/components/parameters/MonitorId'
     get:
       summary: Get a monitor
       operationId: getMonitor
-      parameters:
-        - $ref: '#/components/parameters/MonitorId'
       responses:
         '200':
           description: Monitor
@@ -50,23 +71,58 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Monitor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
-          description: Monitor not found
-  /monitors/{monitorId}/checks:
-    get:
-      summary: Get recent check results
-      operationId: listMonitorChecks
+          $ref: '#/components/responses/NotFound'
+    patch:
+      summary: Partially update a monitor (pause via enabled=false)
+      operationId: patchMonitor
       parameters:
-        - $ref: '#/components/parameters/MonitorId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchMonitor'
       responses:
         '200':
-          description: Recent checks
+          description: Updated monitor
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/CheckResult'
+                $ref: '#/components/schemas/Monitor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      summary: Hard-delete a monitor
+      operationId: deleteMonitor
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 components:
   parameters:
     MonitorId:
@@ -75,33 +131,113 @@ components:
       required: true
       schema:
         type: string
-        format: uuid
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Current monitor version (decimal integer, optionally quoted)
+      schema:
+        type: string
+        example: "1"
+  securitySchemes:
+    DevOwnerHeader:
+      type: apiKey
+      in: header
+      name: X-Heimdall-Owner-Id
+      description: Local/dev owner stub only. Never use as production auth.
   schemas:
     CreateMonitor:
       type: object
       required: [name, url, intervalSeconds, timeoutSeconds]
       properties:
         name: {type: string, minLength: 1, maxLength: 120}
-        url: {type: string, format: uri, description: HTTP(S) URL only}
+        url:
+          type: string
+          format: uri
+          description: Absolute HTTP(S) URL; registration-time SSRF policy applied
         intervalSeconds: {type: integer, minimum: 30}
         timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
-    Monitor:
-      allOf:
-        - $ref: '#/components/schemas/CreateMonitor'
-        - type: object
-          required: [id, enabled, createdAt]
-          properties:
-            id: {type: string, format: uuid}
-            enabled: {type: boolean}
-            createdAt: {type: string, format: date-time}
-    CheckResult:
+    PatchMonitor:
       type: object
-      required: [id, monitorId, checkedAt, durationMs, outcome]
       properties:
-        id: {type: string, format: uuid}
-        monitorId: {type: string, format: uuid}
-        checkedAt: {type: string, format: date-time}
-        durationMs: {type: number, minimum: 0}
-        statusCode: {type: integer, minimum: 100, maximum: 599, nullable: true}
-        outcome: {type: string, enum: [healthy, unhealthy]}
-        failureReason: {type: string, nullable: true}
+        name: {type: string, minLength: 1, maxLength: 120}
+        url: {type: string, format: uri}
+        intervalSeconds: {type: integer, minimum: 30}
+        timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
+        enabled: {type: boolean}
+    Monitor:
+      type: object
+      required: [id, ownerId, name, url, intervalSeconds, timeoutSeconds, enabled, version, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        ownerId: {type: string}
+        name: {type: string}
+        url: {type: string, format: uri}
+        intervalSeconds: {type: integer}
+        timeoutSeconds: {type: integer}
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 1}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    MonitorList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Monitor'
+        nextCursor:
+          type: string
+          description: Opaque cursor; empty when no further page
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [validation_failed, not_found, forbidden, conflict, unauthorized, internal]
+            message: {type: string}
+            details:
+              type: array
+              items:
+                type: object
+                required: [field, message]
+                properties:
+                  field: {type: string}
+                  message: {type: string}
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing owner stub header
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Cross-owner access denied
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Unknown monitor ID
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Stale optimistic-lock version
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

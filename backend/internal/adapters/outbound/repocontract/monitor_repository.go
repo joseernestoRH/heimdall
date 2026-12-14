@@ -96,6 +96,50 @@ func RunMonitorRepositoryWithOptions(t *testing.T, repo ports.MonitorRepository,
 		}
 	})
 
+	t.Run("delete_success", func(t *testing.T) {
+		id := uniqueID(t, "delete-ok")
+		m := mustMonitor(t, id, "owner-a", time.Date(2026, 12, 13, 10, 3, 30, 0, time.UTC))
+		if err := repo.Create(ctx, m); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		if err := repo.Delete(ctx, id, m.Version); err != nil {
+			t.Fatalf("Delete: %v", err)
+		}
+		if _, err := repo.GetByID(ctx, id); !errors.Is(err, ports.ErrNotFound) {
+			t.Fatalf("GetByID after Delete error = %v, want not found", err)
+		}
+	})
+
+	t.Run("delete_stale_version", func(t *testing.T) {
+		id := uniqueID(t, "delete-stale")
+		m := mustMonitor(t, id, "owner-a", time.Date(2026, 12, 13, 10, 3, 45, 0, time.UTC))
+		if err := repo.Create(ctx, m); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		updated := m
+		updated.Name = "after-update"
+		updated.UpdatedAt = m.UpdatedAt.Add(time.Minute)
+		if err := repo.Update(ctx, updated); err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		if err := repo.Delete(ctx, id, m.Version); !errors.Is(err, ports.ErrConflict) {
+			t.Fatalf("stale Delete error = %v, want conflict", err)
+		}
+		got, err := repo.GetByID(ctx, id)
+		if err != nil {
+			t.Fatalf("GetByID: %v", err)
+		}
+		if got.Version != 2 || got.Name != "after-update" {
+			t.Fatalf("after stale delete got name=%q version=%d", got.Name, got.Version)
+		}
+	})
+
+	t.Run("delete_not_found", func(t *testing.T) {
+		if err := repo.Delete(ctx, uniqueID(t, "delete-missing"), 1); !errors.Is(err, ports.ErrNotFound) {
+			t.Fatalf("Delete error = %v, want not found", err)
+		}
+	})
+
 	t.Run("immutable_owner_id", func(t *testing.T) {
 		id := uniqueID(t, "immutable-owner")
 		created := time.Date(2026, 12, 13, 10, 4, 0, 0, time.UTC)

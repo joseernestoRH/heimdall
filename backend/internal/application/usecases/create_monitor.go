@@ -7,6 +7,7 @@ import (
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/platform/netpolicy"
 )
 
 // CreateMonitorInput is the application command for registering a monitor.
@@ -33,6 +34,10 @@ func NewCreateMonitor(repo ports.MonitorRepository, clock ports.Clock, ids ports
 // Execute creates a monitor with a generated ID and normalized configuration.
 func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (monitor.Monitor, error) {
 	if err := ctx.Err(); err != nil {
+		return monitor.Monitor{}, err
+	}
+
+	if err := netpolicy.ValidateMonitorURL(in.URL); err != nil {
 		return monitor.Monitor{}, err
 	}
 

@@ -12,7 +12,7 @@ import (
 )
 
 func TestHealthLiveReturnsOKJSON(t *testing.T) {
-	srv := NewServer(":0", nil)
+	srv := newTestServer(t)
 	req := httptest.NewRequest(stdhttp.MethodGet, "/health/live", nil)
 	rec := httptest.NewRecorder()
 
@@ -35,7 +35,7 @@ func TestHealthLiveReturnsOKJSON(t *testing.T) {
 }
 
 func TestHealthReadyAndShutdown(t *testing.T) {
-	srv := NewServer(":0", nil)
+	srv := newTestServer(t)
 
 	req := httptest.NewRequest(stdhttp.MethodGet, "/health/ready", nil)
 	rec := httptest.NewRecorder()
@@ -61,7 +61,7 @@ func TestHealthReadyAndShutdown(t *testing.T) {
 }
 
 func TestUnknownPathNotFound(t *testing.T) {
-	srv := NewServer(":0", nil)
+	srv := newTestServer(t)
 	req := httptest.NewRequest(stdhttp.MethodGet, "/missing", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -71,7 +71,7 @@ func TestUnknownPathNotFound(t *testing.T) {
 }
 
 func TestHealthRejectsNonGET(t *testing.T) {
-	srv := NewServer(":0", nil)
+	srv := newTestServer(t)
 	req := httptest.NewRequest(stdhttp.MethodPost, "/health/live", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -81,7 +81,7 @@ func TestHealthRejectsNonGET(t *testing.T) {
 }
 
 func TestServerStopsAcceptingNewWorkOnShutdown(t *testing.T) {
-	srv := NewServer("127.0.0.1:0", nil)
+	srv := newTestServer(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)

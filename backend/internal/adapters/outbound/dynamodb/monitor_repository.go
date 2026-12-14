@@ -160,6 +160,44 @@ func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error
 	return nil
 }
 
+// Delete removes a monitor when expectedVersion matches the stored version.
+func (r *MonitorRepository) Delete(ctx context.Context, id string, expectedVersion int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ports.ErrNotFound
+	}
+
+	_, err := r.client.DeleteItem(ctx, &awsdynamodb.DeleteItemInput{
+		TableName: aws.String(r.tableName),
+		Key: map[string]types.AttributeValue{
+			attrMonitorID: &types.AttributeValueMemberS{Value: id},
+		},
+		ConditionExpression:                 aws.String("attribute_exists(#id) AND #version = :expected"),
+		ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,
+		ExpressionAttributeNames: map[string]string{
+			"#id":      attrMonitorID,
+			"#version": attrVersion,
+		},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":expected": versionAttr(expectedVersion),
+		},
+	})
+	if err != nil {
+		var cond *types.ConditionalCheckFailedException
+		if errors.As(err, &cond) {
+			if len(cond.Item) == 0 {
+				return ports.ErrNotFound
+			}
+			return ports.ErrConflict
+		}
+		return fmt.Errorf("delete monitor: %w", err)
+	}
+	return nil
+}
+
 // ListByOwner queries the owner GSI with opaque cursor pagination.
 func (r *MonitorRepository) ListByOwner(ctx context.Context, ownerID string, limit int, cursor string) (ports.MonitorListPage, error) {
 	if err := ctx.Err(); err != nil {
