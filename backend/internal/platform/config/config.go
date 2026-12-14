@@ -15,10 +15,15 @@ const (
 	defaultDynamoDBRegion        = "us-east-1"
 	defaultMonitorsTable         = "heimdall-monitors"
 	defaultDynamoDBLocalEndpoint = "http://127.0.0.1:8000"
+	defaultMonitorStore          = MonitorStoreMemory
+
+	MonitorStoreMemory   = "memory"
+	MonitorStoreDynamoDB = "dynamodb"
 
 	envHTTPAddr            = "HEIMDALL_HTTP_ADDR"
 	envLogLevel            = "HEIMDALL_LOG_LEVEL"
 	envShutdownTimeout     = "HEIMDALL_SHUTDOWN_TIMEOUT"
+	envMonitorStore        = "HEIMDALL_MONITOR_STORE"
 	envDynamoDBLocal       = "HEIMDALL_DYNAMODB_LOCAL"
 	envDynamoDBEndpoint    = "HEIMDALL_DYNAMODB_ENDPOINT"
 	envDynamoDBRegion      = "HEIMDALL_DYNAMODB_REGION"
@@ -33,9 +38,14 @@ type Config struct {
 	LogLevel        slog.Level
 	ShutdownTimeout time.Duration
 
-	// DynamoDBLocal enables the DynamoDB monitor repository for local development.
-	// When true, the composition root may create the monitors table (DynamoDB Local
-	// only). Production tables are provisioned outside the process (e.g. Terraform).
+	// MonitorStore selects the monitor persistence adapter: "memory" (default)
+	// or "dynamodb". Selection is explicit; DynamoDB Local/endpoint flags do not
+	// silently switch the store.
+	MonitorStore string
+
+	// DynamoDBLocal enables DynamoDB Local development helpers (default endpoint
+	// and dummy credentials when unset, and automatic table creation). It does
+	// not select the store by itself; set MonitorStore=dynamodb.
 	DynamoDBLocal bool
 	// DynamoDBEndpoint overrides the AWS API endpoint (e.g. DynamoDB Local URL).
 	// Credential selection is independent: Local mode defaults to dummy static
@@ -89,8 +99,16 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		table = defaultMonitorsTable
 	}
 
+	store, err := parseMonitorStore(getenv(envMonitorStore))
+	if err != nil {
+		return Config{}, err
+	}
+
 	dynamoEndpoint := strings.TrimSpace(getenv(envDynamoDBEndpoint))
-	dynamoLocal := parseBoolEnv(getenv(envDynamoDBLocal))
+	dynamoLocal, err := parseBoolEnv(envDynamoDBLocal, getenv(envDynamoDBLocal))
+	if err != nil {
+		return Config{}, err
+	}
 	accessKey := strings.TrimSpace(getenv(envDynamoDBAccessKeyID))
 	secretKey := strings.TrimSpace(getenv(envDynamoDBSecretKey))
 
@@ -98,17 +116,22 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 
-	return Config{
+	cfg := Config{
 		HTTPAddr:                addr,
 		LogLevel:                level,
 		ShutdownTimeout:         timeout,
+		MonitorStore:            store,
 		DynamoDBLocal:           dynamoLocal,
 		DynamoDBEndpoint:        dynamoEndpoint,
 		DynamoDBRegion:          region,
 		DynamoDBMonitorsTable:   table,
 		DynamoDBAccessKeyID:     accessKey,
 		DynamoDBSecretAccessKey: secretKey,
-	}, nil
+	}
+	if err := cfg.validateStoreConsistency(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
 }
 
 func parseLogLevel(name string) (slog.Level, error) {
@@ -123,5 +146,17 @@ func parseLogLevel(name string) (slog.Level, error) {
 		return slog.LevelError, nil
 	default:
 		return 0, fmt.Errorf("invalid %s: %q", envLogLevel, name)
+	}
+}
+
+func parseMonitorStore(raw string) (string, error) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	switch value {
+	case "":
+		return defaultMonitorStore, nil
+	case MonitorStoreMemory, MonitorStoreDynamoDB:
+		return value, nil
+	default:
+		return "", fmt.Errorf("invalid %s: %q (supported: %s, %s)", envMonitorStore, raw, MonitorStoreMemory, MonitorStoreDynamoDB)
 	}
 }

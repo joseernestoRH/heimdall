@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -19,6 +20,9 @@ func TestLoadFromDefaults(t *testing.T) {
 	}
 	if cfg.ShutdownTimeout != defaultShutdownTimeout {
 		t.Fatalf("ShutdownTimeout = %v, want %v", cfg.ShutdownTimeout, defaultShutdownTimeout)
+	}
+	if cfg.MonitorStore != MonitorStoreMemory {
+		t.Fatalf("MonitorStore = %q, want %q", cfg.MonitorStore, MonitorStoreMemory)
 	}
 	if cfg.DynamoDBLocal {
 		t.Fatalf("DynamoDBLocal = true, want false")
@@ -39,6 +43,7 @@ func TestLoadFromOverrides(t *testing.T) {
 		envHTTPAddr:            "127.0.0.1:9090",
 		envLogLevel:            "debug",
 		envShutdownTimeout:     "3s",
+		envMonitorStore:        MonitorStoreDynamoDB,
 		envDynamoDBLocal:       "true",
 		envDynamoDBEndpoint:    "http://127.0.0.1:8000",
 		envDynamoDBRegion:      "eu-west-1",
@@ -58,6 +63,9 @@ func TestLoadFromOverrides(t *testing.T) {
 	}
 	if cfg.ShutdownTimeout != 3*time.Second {
 		t.Fatalf("ShutdownTimeout = %v, want 3s", cfg.ShutdownTimeout)
+	}
+	if cfg.MonitorStore != MonitorStoreDynamoDB {
+		t.Fatalf("MonitorStore = %q", cfg.MonitorStore)
 	}
 	if !cfg.DynamoDBLocal {
 		t.Fatalf("DynamoDBLocal = false, want true")
@@ -104,6 +112,77 @@ func TestLoadFromInvalidValues(t *testing.T) {
 		})
 		if err == nil {
 			t.Fatal("expected error for non-positive shutdown timeout")
+		}
+	})
+
+	t.Run("monitor store", func(t *testing.T) {
+		_, err := LoadFrom(func(key string) string {
+			if key == envMonitorStore {
+				return "postgres"
+			}
+			return ""
+		})
+		if err == nil || !strings.Contains(err.Error(), envMonitorStore) {
+			t.Fatalf("expected monitor store error, got %v", err)
+		}
+	})
+
+	t.Run("malformed dynamodb local bool", func(t *testing.T) {
+		_, err := LoadFrom(func(key string) string {
+			if key == envDynamoDBLocal {
+				return "maybe"
+			}
+			return ""
+		})
+		if err == nil || !strings.Contains(err.Error(), envDynamoDBLocal) {
+			t.Fatalf("expected bool parse error, got %v", err)
+		}
+	})
+}
+
+func TestLoadFromContradictoryStoreConfig(t *testing.T) {
+	t.Run("memory with local", func(t *testing.T) {
+		_, err := LoadFrom(func(key string) string {
+			switch key {
+			case envMonitorStore:
+				return MonitorStoreMemory
+			case envDynamoDBLocal:
+				return "true"
+			default:
+				return ""
+			}
+		})
+		if err == nil {
+			t.Fatal("expected conflict error")
+		}
+	})
+
+	t.Run("memory with endpoint", func(t *testing.T) {
+		_, err := LoadFrom(func(key string) string {
+			switch key {
+			case envMonitorStore:
+				return MonitorStoreMemory
+			case envDynamoDBEndpoint:
+				return "http://127.0.0.1:8000"
+			default:
+				return ""
+			}
+		})
+		if err == nil {
+			t.Fatal("expected conflict error")
+		}
+	})
+
+	t.Run("empty store with local alone rejected for silent selection", func(t *testing.T) {
+		// Backward-compat break: DYNAMODB_LOCAL alone no longer selects DynamoDB.
+		_, err := LoadFrom(func(key string) string {
+			if key == envDynamoDBLocal {
+				return "true"
+			}
+			return ""
+		})
+		if err == nil {
+			t.Fatal("expected conflict: local without MONITOR_STORE=dynamodb")
 		}
 	})
 }

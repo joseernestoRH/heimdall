@@ -65,9 +65,23 @@ These remain **logical** tables for readability; revisit single-table vs multipl
 docker compose -f infrastructure/local/docker-compose.yml up -d
 ```
 
-Point the process at Local (in-memory repository remains the default when neither local mode nor a custom endpoint is configured):
+### Store selection
+
+`HEIMDALL_MONITOR_STORE` chooses the adapter:
+
+| Value | Behavior |
+| --- | --- |
+| unset / `memory` | In-memory repository (default for local development) |
+| `dynamodb` | DynamoDB outbound adapter |
+
+`HEIMDALL_DYNAMODB_LOCAL` and `HEIMDALL_DYNAMODB_ENDPOINT` configure DynamoDB client behavior; they **do not** select the store. Combining `MONITOR_STORE=memory` with local mode, a custom endpoint, or static DynamoDB credentials is rejected. Invalid store values and malformed booleans are rejected.
+
+**Backward compatibility:** previously, setting only `HEIMDALL_DYNAMODB_LOCAL` or `HEIMDALL_DYNAMODB_ENDPOINT` implicitly selected DynamoDB. That silent selection is removed; set `HEIMDALL_MONITOR_STORE=dynamodb` explicitly.
+
+### DynamoDB Local
 
 ```bash
+export HEIMDALL_MONITOR_STORE=dynamodb
 export HEIMDALL_DYNAMODB_LOCAL=true
 export HEIMDALL_DYNAMODB_ENDPOINT=http://127.0.0.1:8000
 export HEIMDALL_DYNAMODB_REGION=us-east-1
@@ -78,8 +92,19 @@ export HEIMDALL_DYNAMODB_MONITORS_TABLE=heimdall-monitors
 # export HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY=local
 ```
 
-`HEIMDALL_DYNAMODB_LOCAL=true` allows the composition root to create the monitors table against DynamoDB Local at startup. **Production tables are provisioned externally** (planned: Terraform under `infrastructure/aws/`); the application must not call `CreateTable` outside explicit local development.
+`HEIMDALL_DYNAMODB_LOCAL=true` (with `MONITOR_STORE=dynamodb`) allows the composition root to create the monitors table against DynamoDB Local at startup. **Production tables are provisioned externally** (planned: Terraform under `infrastructure/aws/`); the application must not call `CreateTable` outside explicit local development.
 
-A custom `HEIMDALL_DYNAMODB_ENDPOINT` without local mode can target other endpoints (for example VPC endpoints) using the AWS default credential provider chain when static keys are omitted.
+### Hosted DynamoDB
 
-Integration tests under `backend/internal/adapters/outbound/dynamodb` start DynamoDB Local with Testcontainers v0.45.x (Docker required; Go 1.26+ toolchain). Shared behavioral contracts live in `internal/adapters/outbound/repocontract` and run against both memory and DynamoDB adapters. Infrastructure-only failures stay in DynamoDB-specific tests. No real AWS account is used.
+```bash
+export HEIMDALL_MONITOR_STORE=dynamodb
+export HEIMDALL_DYNAMODB_REGION=us-east-1
+export HEIMDALL_DYNAMODB_MONITORS_TABLE=heimdall-monitors
+# No endpoint / local mode → AWS default credential provider chain.
+```
+
+A custom `HEIMDALL_DYNAMODB_ENDPOINT` without local mode can target other endpoints (for example VPC endpoints) while still using the default credential chain when static keys are omitted.
+
+### Integration tests
+
+Tests under `backend/internal/adapters/outbound/dynamodb` start DynamoDB Local with Testcontainers v0.45.x (Docker required; Go 1.26+ toolchain). Shared contracts live in `internal/adapters/outbound/repocontract`. Set `HEIMDALL_REQUIRE_DYNAMODB_INTEGRATION=1` (CI default) so container startup failures fail the suite instead of skipping. No real AWS account is used.

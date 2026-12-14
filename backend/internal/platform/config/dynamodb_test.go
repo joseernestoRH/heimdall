@@ -4,6 +4,7 @@ import "testing"
 
 func TestDynamoDBClientSettingsLocalDefaults(t *testing.T) {
 	cfg := Config{
+		MonitorStore:          MonitorStoreDynamoDB,
 		DynamoDBLocal:         true,
 		DynamoDBRegion:        "us-east-1",
 		DynamoDBMonitorsTable: defaultMonitorsTable,
@@ -22,6 +23,25 @@ func TestDynamoDBClientSettingsLocalDefaults(t *testing.T) {
 
 func TestDynamoDBClientSettingsDefaultCredentialChain(t *testing.T) {
 	cfg := Config{
+		MonitorStore:          MonitorStoreDynamoDB,
+		DynamoDBRegion:        "us-east-1",
+		DynamoDBMonitorsTable: defaultMonitorsTable,
+	}
+	got, err := cfg.DynamoDBClientSettings()
+	if err != nil {
+		t.Fatalf("DynamoDBClientSettings: %v", err)
+	}
+	if got.Endpoint != "" {
+		t.Fatalf("Endpoint = %q, want empty for real AWS", got.Endpoint)
+	}
+	if got.AccessKeyID != "" || got.SecretAccessKey != "" {
+		t.Fatalf("expected empty static credentials, got %q/%q", got.AccessKeyID, got.SecretAccessKey)
+	}
+}
+
+func TestDynamoDBClientSettingsCustomEndpointPreservesCredentialChain(t *testing.T) {
+	cfg := Config{
+		MonitorStore:          MonitorStoreDynamoDB,
 		DynamoDBEndpoint:      "https://dynamodb.us-east-1.amazonaws.com",
 		DynamoDBRegion:        "us-east-1",
 		DynamoDBMonitorsTable: defaultMonitorsTable,
@@ -38,6 +58,8 @@ func TestDynamoDBClientSettingsDefaultCredentialChain(t *testing.T) {
 func TestLoadFromPartialDynamoDBCredentialsRejected(t *testing.T) {
 	_, err := LoadFrom(func(key string) string {
 		switch key {
+		case envMonitorStore:
+			return MonitorStoreDynamoDB
 		case envDynamoDBAccessKeyID:
 			return "only-access"
 		default:
@@ -50,13 +72,20 @@ func TestLoadFromPartialDynamoDBCredentialsRejected(t *testing.T) {
 }
 
 func TestUsesDynamoDBMonitorStore(t *testing.T) {
-	if (Config{}).UsesDynamoDBMonitorStore() {
-		t.Fatal("empty config should use memory")
+	if (Config{MonitorStore: MonitorStoreMemory}).UsesDynamoDBMonitorStore() {
+		t.Fatal("memory store should not use dynamodb")
 	}
-	if !(Config{DynamoDBLocal: true}).UsesDynamoDBMonitorStore() {
-		t.Fatal("local mode should use dynamodb")
+	if !(Config{MonitorStore: MonitorStoreDynamoDB}).UsesDynamoDBMonitorStore() {
+		t.Fatal("dynamodb store should use dynamodb")
 	}
-	if !(Config{DynamoDBEndpoint: "http://127.0.0.1:8000"}).UsesDynamoDBMonitorStore() {
-		t.Fatal("endpoint should use dynamodb")
+	if (Config{MonitorStore: MonitorStoreMemory, DynamoDBLocal: true}).UsesDynamoDBMonitorStore() {
+		t.Fatal("local flag must not select store without MONITOR_STORE=dynamodb")
+	}
+}
+
+func TestDynamoDBClientSettingsRequiresDynamoStore(t *testing.T) {
+	_, err := (Config{MonitorStore: MonitorStoreMemory}).DynamoDBClientSettings()
+	if err == nil {
+		t.Fatal("expected error when store is memory")
 	}
 }

@@ -89,7 +89,7 @@ func run() error {
 
 func newMonitorRepository(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, error) {
 	if !cfg.UsesDynamoDBMonitorStore() {
-		logger.Info("using in-memory monitor repository")
+		logger.Info("using in-memory monitor repository", "store", cfg.MonitorStore)
 		return memory.NewMonitorRepository(), nil
 	}
 
@@ -120,6 +120,7 @@ func newMonitorRepository(ctx context.Context, cfg config.Config, logger *slog.L
 	}
 
 	logger.Info("using dynamodb monitor repository",
+		"store", cfg.MonitorStore,
 		"local", cfg.DynamoDBLocal,
 		"endpoint", clientSettings.Endpoint,
 		"table", cfg.DynamoDBMonitorsTable,

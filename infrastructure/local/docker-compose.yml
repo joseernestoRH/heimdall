@@ -11,5 +11,6 @@ services:
     # No AWS credentials or customer data are required for Local.
 
 # Example process env (see docs/architecture/dynamodb-data-model.md):
+#   HEIMDALL_MONITOR_STORE=dynamodb
 #   HEIMDALL_DYNAMODB_LOCAL=true
 #   HEIMDALL_DYNAMODB_ENDPOINT=http://127.0.0.1:8000

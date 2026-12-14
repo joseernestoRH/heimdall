@@ -67,14 +67,44 @@ func TestUpdateErrorClassification(t *testing.T) {
 		}
 		tampered := base
 		tampered.OwnerID = "owner-b"
+		tampered.Name = "should-not-apply"
 		tampered.UpdatedAt = base.UpdatedAt.Add(time.Minute)
 		if err := repo.Update(ctx, tampered); !errors.Is(err, ports.ErrConflict) {
 			t.Fatalf("tampered Update error = %v, want conflict", err)
 		}
+		got, err := repo.GetByID(ctx, base.ID)
+		if err != nil {
+			t.Fatalf("GetByID: %v", err)
+		}
+		if got.OwnerID != "owner-a" || got.Name != "API" || got.Version != 1 {
+			t.Fatalf("preserved state = owner=%q name=%q version=%d", got.OwnerID, got.Name, got.Version)
+		}
+	})
+
+	t.Run("immutable_created_at_conflict", func(t *testing.T) {
+		created := time.Date(2026, 12, 13, 14, 3, 0, 0, time.UTC)
+		base := sampleMonitor(t, "immutable-created", "owner-a", created)
+		if err := repo.Create(ctx, base); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		tampered := base
+		tampered.CreatedAt = created.Add(3 * time.Hour)
+		tampered.Name = "should-not-apply"
+		tampered.UpdatedAt = created.Add(time.Minute)
+		if err := repo.Update(ctx, tampered); !errors.Is(err, ports.ErrConflict) {
+			t.Fatalf("createdAt tamper Update error = %v, want conflict", err)
+		}
+		got, err := repo.GetByID(ctx, base.ID)
+		if err != nil {
+			t.Fatalf("GetByID: %v", err)
+		}
+		if !got.CreatedAt.Equal(created) || got.Name != "API" || got.Version != 1 {
+			t.Fatalf("preserved state = createdAt=%v name=%q version=%d", got.CreatedAt, got.Name, got.Version)
+		}
 	})
 }
 
-func TestCreateInfrastructureError(t *testing.T) {
+func TestInfrastructureErrorsCreateAndUpdate(t *testing.T) {
 	ctx := context.Background()
 	client, err := ddbadapter.NewClient(ctx, ddbadapter.ClientConfig{
 		Region:          "us-east-1",
@@ -89,11 +119,10 @@ func TestCreateInfrastructureError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewMonitorRepository: %v", err)
 	}
-	err = repo.Create(ctx, sampleMonitor(t, "down", "owner-a", time.Date(2026, 12, 13, 14, 3, 0, 0, time.UTC)))
-	if err == nil {
-		t.Fatal("Create: want infrastructure error")
-	}
-	if errors.Is(err, ports.ErrConflict) || errors.Is(err, ports.ErrNotFound) {
-		t.Fatalf("Create unexpected sentinel: %v", err)
-	}
+
+	createErr := repo.Create(ctx, sampleMonitor(t, "down-create", "owner-a", time.Date(2026, 12, 13, 14, 4, 0, 0, time.UTC)))
+	assertInfraError(t, createErr, "Create")
+
+	updateErr := repo.Update(ctx, sampleMonitor(t, "down-update", "owner-a", time.Date(2026, 12, 13, 14, 5, 0, 0, time.UTC)))
+	assertInfraError(t, updateErr, "Update")
 }
