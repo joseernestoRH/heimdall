@@ -1,0 +1,16 @@
+# Local development dependencies for Heimdall.
+# DynamoDB Local is for development and integration tests only — not production.
+# Production tables are provisioned externally (for example via Terraform).
+services:
+  dynamodb-local:
+    image: amazon/dynamodb-local:2.5.2
+    container_name: heimdall-dynamodb-local
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    ports:
+      - "8000:8000"
+    # No AWS credentials or customer data are required for Local.
+
+# Example process env (see docs/architecture/dynamodb-data-model.md):
+#   HEIMDALL_MONITOR_STORE=dynamodb
+#   HEIMDALL_DYNAMODB_LOCAL=true
+#   HEIMDALL_DYNAMODB_ENDPOINT=http://127.0.0.1:8000

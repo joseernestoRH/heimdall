@@ -2,7 +2,7 @@
 
 **The guardian that never sleeps.**
 
-> **Status: Backend skeleton.** A Go hexagonal process can start locally and expose health endpoints. Monitoring, persistence adapters, probes, and the dashboard are not implemented yet.
+> **Status: Backend skeleton + DynamoDB monitor adapter.** A Go hexagonal process can start locally with health endpoints and an optional DynamoDB Local persistence adapter for monitors. Monitor CRUD HTTP, probes, scheduler, and the dashboard are not implemented yet.
 
 Heimdall is an open-source, infrastructure-agnostic monitoring and observability platform named after the guardian of the Bifröst in Norse mythology. Its first release will check HTTP(S) endpoints, track latency and availability, detect incidents, and deliver webhook notifications.
 
@@ -52,6 +52,31 @@ go run ./cmd/heimdall
 ```
 
 The process listens on `:8080` by default. Override with `HEIMDALL_HTTP_ADDR`. Log level is `HEIMDALL_LOG_LEVEL` (`debug`, `info`, `warn`, `error`). Graceful shutdown timeout is `HEIMDALL_SHUTDOWN_TIMEOUT` (default `10s`).
+
+Monitor persistence is selected with `HEIMDALL_MONITOR_STORE` (`memory` default, or `dynamodb`). Local/endpoint flags no longer switch the store implicitly.
+
+DynamoDB Local:
+
+```bash
+docker compose -f infrastructure/local/docker-compose.yml up -d
+export HEIMDALL_MONITOR_STORE=dynamodb
+export HEIMDALL_DYNAMODB_LOCAL=true
+export HEIMDALL_DYNAMODB_ENDPOINT=http://127.0.0.1:8000
+```
+
+Hosted DynamoDB (default AWS credential chain; tables provisioned externally, e.g. Terraform):
+
+```bash
+export HEIMDALL_MONITOR_STORE=dynamodb
+export HEIMDALL_DYNAMODB_REGION=us-east-1
+export HEIMDALL_DYNAMODB_MONITORS_TABLE=heimdall-monitors
+```
+
+Optional: `HEIMDALL_DYNAMODB_ACCESS_KEY_ID` / `HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY` (both required when set). In local mode, unset keys default to dummy `local`/`local`. Malformed booleans and contradictory store settings are rejected. See [DynamoDB access patterns](docs/architecture/dynamodb-data-model.md).
+
+**Backward compatibility:** older flows that set only `HEIMDALL_DYNAMODB_LOCAL` or `HEIMDALL_DYNAMODB_ENDPOINT` must now also set `HEIMDALL_MONITOR_STORE=dynamodb`.
+
+DynamoDB adapter integration tests use Testcontainers (`github.com/testcontainers/testcontainers-go` v0.45.x). That dependency (and current AWS SDK for Go v2 modules) require **Go 1.26+** in `backend/go.mod`; GitHub Actions uses `go-version: "1.26"` and sets `HEIMDALL_REQUIRE_DYNAMODB_INTEGRATION=1` so Docker/Testcontainers failures fail CI instead of skipping.
 
 ```bash
 curl -sS http://127.0.0.1:8080/health/live

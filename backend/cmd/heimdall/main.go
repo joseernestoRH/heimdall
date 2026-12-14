@@ -12,7 +12,9 @@ import (
 	"syscall"
 
 	httpserver "github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/http"
+	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
+	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/clock"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/config"
@@ -35,8 +37,11 @@ func run() error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(logger)
 
-	repo := memory.NewMonitorRepository()
-	// CreateMonitor is wired for later inbound adapters; T001 does not expose monitor CRUD.
+	repo, err := newMonitorRepository(context.Background(), cfg, logger)
+	if err != nil {
+		return err
+	}
+	// CreateMonitor is wired for later inbound adapters; CRUD HTTP is out of T003 scope.
 	_ = usecases.NewCreateMonitor(repo, clock.System{}, idgen.UUID{})
 
 	srv := httpserver.NewServer(cfg.HTTPAddr, logger)
@@ -80,4 +85,46 @@ func run() error {
 
 	logger.Info("shutdown complete")
 	return nil
+}
+
+func newMonitorRepository(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, error) {
+	if !cfg.UsesDynamoDBMonitorStore() {
+		logger.Info("using in-memory monitor repository", "store", cfg.MonitorStore)
+		return memory.NewMonitorRepository(), nil
+	}
+
+	clientSettings, err := cfg.DynamoDBClientSettings()
+	if err != nil {
+		return nil, err
+	}
+
+	client, err := ddbadapter.NewClient(ctx, ddbadapter.ClientConfig{
+		Region:          clientSettings.Region,
+		Endpoint:        clientSettings.Endpoint,
+		AccessKeyID:     clientSettings.AccessKeyID,
+		SecretAccessKey: clientSettings.SecretAccessKey,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("dynamodb client: %w", err)
+	}
+
+	if cfg.DynamoDBLocal {
+		if err := ddbadapter.EnsureMonitorsTable(ctx, client, cfg.DynamoDBMonitorsTable); err != nil {
+			return nil, fmt.Errorf("ensure monitors table: %w", err)
+		}
+	}
+
+	repo, err := ddbadapter.NewMonitorRepository(client, cfg.DynamoDBMonitorsTable)
+	if err != nil {
+		return nil, err
+	}
+
+	logger.Info("using dynamodb monitor repository",
+		"store", cfg.MonitorStore,
+		"local", cfg.DynamoDBLocal,
+		"endpoint", clientSettings.Endpoint,
+		"table", cfg.DynamoDBMonitorsTable,
+		"region", clientSettings.Region,
+	)
+	return repo, nil
 }
