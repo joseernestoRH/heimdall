@@ -5,7 +5,7 @@
 ## Ordered MVP execution
 
 1. **T001** — [#2 Go hexagonal backend foundation](https://github.com/joseernestoRH/heimdall/issues/2)
-2. **T002** — [#4 SSRF threat model and HTTP probe contract](https://github.com/joseernestoRH/heimdall/issues/4)
+2. **T002** — [#4 SSRF threat model and HTTP probe contract](https://github.com/joseernestoRH/heimdall/issues/4) (policy docs; probe implementation is T005)
 3. **T003** — [#3 DynamoDB NoSQL persistence adapter](https://github.com/joseernestoRH/heimdall/issues/3)
 4. **T004** — [#5 Monitor CRUD API](https://github.com/joseernestoRH/heimdall/issues/5)
 5. **T005** — [#6 Hardened HTTP probe](https://github.com/joseernestoRH/heimdall/issues/6)

@@ -89,6 +89,8 @@ Send `SIGTERM` or `SIGINT` to stop accepting new work and shut down.
 
 - [Product vision](docs/product/vision.md)
 - [Monitoring specification](specs/001-http-monitoring/spec.md)
+- [Probe / SSRF security specification (T002)](specs/002-probe-security/spec.md)
+- [SSRF threat model (T002)](docs/security/ssrf-threat-model.md)
 - [Hexagonal architecture](docs/architecture/overview.md)
 - [Deployment portability and OpenShift integration](docs/architecture/deployment-portability.md)
 - [DynamoDB access patterns](docs/architecture/dynamodb-data-model.md)
