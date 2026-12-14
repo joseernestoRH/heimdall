@@ -20,13 +20,31 @@ func TestLoadFromDefaults(t *testing.T) {
 	if cfg.ShutdownTimeout != defaultShutdownTimeout {
 		t.Fatalf("ShutdownTimeout = %v, want %v", cfg.ShutdownTimeout, defaultShutdownTimeout)
 	}
+	if cfg.DynamoDBLocal {
+		t.Fatalf("DynamoDBLocal = true, want false")
+	}
+	if cfg.DynamoDBEndpoint != "" {
+		t.Fatalf("DynamoDBEndpoint = %q, want empty", cfg.DynamoDBEndpoint)
+	}
+	if cfg.DynamoDBRegion != defaultDynamoDBRegion {
+		t.Fatalf("DynamoDBRegion = %q, want %q", cfg.DynamoDBRegion, defaultDynamoDBRegion)
+	}
+	if cfg.DynamoDBMonitorsTable != defaultMonitorsTable {
+		t.Fatalf("DynamoDBMonitorsTable = %q, want %q", cfg.DynamoDBMonitorsTable, defaultMonitorsTable)
+	}
 }
 
 func TestLoadFromOverrides(t *testing.T) {
 	env := map[string]string{
-		envHTTPAddr:        "127.0.0.1:9090",
-		envLogLevel:        "debug",
-		envShutdownTimeout: "3s",
+		envHTTPAddr:            "127.0.0.1:9090",
+		envLogLevel:            "debug",
+		envShutdownTimeout:     "3s",
+		envDynamoDBLocal:       "true",
+		envDynamoDBEndpoint:    "http://127.0.0.1:8000",
+		envDynamoDBRegion:      "eu-west-1",
+		envDynamoDBTable:       "custom-monitors",
+		envDynamoDBAccessKeyID: "local",
+		envDynamoDBSecretKey:   "local",
 	}
 	cfg, err := LoadFrom(func(key string) string { return env[key] })
 	if err != nil {
@@ -40,6 +58,15 @@ func TestLoadFromOverrides(t *testing.T) {
 	}
 	if cfg.ShutdownTimeout != 3*time.Second {
 		t.Fatalf("ShutdownTimeout = %v, want 3s", cfg.ShutdownTimeout)
+	}
+	if !cfg.DynamoDBLocal {
+		t.Fatalf("DynamoDBLocal = false, want true")
+	}
+	if cfg.DynamoDBEndpoint != "http://127.0.0.1:8000" {
+		t.Fatalf("DynamoDBEndpoint = %q", cfg.DynamoDBEndpoint)
+	}
+	if cfg.DynamoDBRegion != "eu-west-1" || cfg.DynamoDBMonitorsTable != "custom-monitors" {
+		t.Fatalf("dynamodb region/table = %q/%q", cfg.DynamoDBRegion, cfg.DynamoDBMonitorsTable)
 	}
 }
 

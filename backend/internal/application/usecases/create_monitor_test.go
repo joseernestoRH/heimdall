@@ -70,6 +70,35 @@ func (r *fakeRepo) GetByID(_ context.Context, id string) (monitor.Monitor, error
 	return m, nil
 }
 
+func (r *fakeRepo) Update(_ context.Context, m monitor.Monitor) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, ok := r.items[m.ID]
+	if !ok {
+		return ports.ErrNotFound
+	}
+	if current.Version != m.Version {
+		return ports.ErrConflict
+	}
+	m.Version++
+	r.items[m.ID] = m
+	return nil
+}
+
+func (r *fakeRepo) ListByOwner(_ context.Context, ownerID string, limit int, cursor string) (ports.MonitorListPage, error) {
+	_ = limit
+	_ = cursor
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	page := ports.MonitorListPage{Items: make([]monitor.Monitor, 0)}
+	for _, m := range r.items {
+		if m.OwnerID == ownerID {
+			page.Items = append(page.Items, m)
+		}
+	}
+	return page, nil
+}
+
 func TestCreateMonitorPersistsNormalizedConfiguration(t *testing.T) {
 	repo := newFakeRepo()
 	now := time.Date(2026, 12, 10, 15, 4, 5, 0, time.FixedZone("EST", -5*3600))

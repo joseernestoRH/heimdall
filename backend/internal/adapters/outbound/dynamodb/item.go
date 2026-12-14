@@ -1,0 +1,104 @@
+package dynamodb
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+)
+
+const (
+	attrMonitorID       = "monitorId"
+	attrOwnerID         = "ownerId"
+	attrName            = "name"
+	attrURL             = "url"
+	attrIntervalSeconds = "intervalSeconds"
+	attrTimeoutSeconds  = "timeoutSeconds"
+	attrEnabled         = "enabled"
+	attrVersion         = "version"
+	attrCreatedAt       = "createdAt"
+	attrUpdatedAt       = "updatedAt"
+	attrOwnerCreatedSK  = "ownerCreatedSk"
+
+	ownerCreatedAtIndex = "ownerId-createdAt-index"
+	timeLayout          = "2006-01-02T15:04:05.000000000Z"
+)
+
+type monitorItem struct {
+	MonitorID       string `dynamodbav:"monitorId"`
+	OwnerID         string `dynamodbav:"ownerId"`
+	Name            string `dynamodbav:"name"`
+	URL             string `dynamodbav:"url"`
+	IntervalSeconds int64  `dynamodbav:"intervalSeconds"`
+	TimeoutSeconds  int64  `dynamodbav:"timeoutSeconds"`
+	Enabled         bool   `dynamodbav:"enabled"`
+	Version         int    `dynamodbav:"version"`
+	CreatedAt       string `dynamodbav:"createdAt"`
+	UpdatedAt       string `dynamodbav:"updatedAt"`
+	OwnerCreatedSK  string `dynamodbav:"ownerCreatedSk"`
+}
+
+func toItem(m monitor.Monitor) monitorItem {
+	created := m.CreatedAt.UTC().Format(timeLayout)
+	return monitorItem{
+		MonitorID:       m.ID,
+		OwnerID:         m.OwnerID,
+		Name:            m.Name,
+		URL:             m.URL,
+		IntervalSeconds: int64(m.Interval / time.Second),
+		TimeoutSeconds:  int64(m.Timeout / time.Second),
+		Enabled:         m.Enabled,
+		Version:         m.Version,
+		CreatedAt:       created,
+		UpdatedAt:       m.UpdatedAt.UTC().Format(timeLayout),
+		OwnerCreatedSK:  ownerCreatedSortKey(created, m.ID),
+	}
+}
+
+func fromItem(item monitorItem) (monitor.Monitor, error) {
+	createdAt, err := time.Parse(timeLayout, item.CreatedAt)
+	if err != nil {
+		return monitor.Monitor{}, fmt.Errorf("parse createdAt: %w", err)
+	}
+	updatedAt, err := time.Parse(timeLayout, item.UpdatedAt)
+	if err != nil {
+		return monitor.Monitor{}, fmt.Errorf("parse updatedAt: %w", err)
+	}
+
+	return monitor.NewMonitor(monitor.NewMonitorInput{
+		ID:        item.MonitorID,
+		OwnerID:   item.OwnerID,
+		Name:      item.Name,
+		URL:       item.URL,
+		Interval:  time.Duration(item.IntervalSeconds) * time.Second,
+		Timeout:   time.Duration(item.TimeoutSeconds) * time.Second,
+		Enabled:   item.Enabled,
+		CreatedAt: createdAt,
+		UpdatedAt: updatedAt,
+		Version:   item.Version,
+	})
+}
+
+func ownerCreatedSortKey(createdAt, monitorID string) string {
+	return createdAt + "#" + monitorID
+}
+
+func marshalItem(m monitor.Monitor) (map[string]types.AttributeValue, error) {
+	return attributevalue.MarshalMap(toItem(m))
+}
+
+func unmarshalItem(av map[string]types.AttributeValue) (monitor.Monitor, error) {
+	var item monitorItem
+	if err := attributevalue.UnmarshalMap(av, &item); err != nil {
+		return monitor.Monitor{}, err
+	}
+	return fromItem(item)
+}
+
+func versionAttr(v int) types.AttributeValue {
+	return &types.AttributeValueMemberN{Value: strconv.Itoa(v)}
+}

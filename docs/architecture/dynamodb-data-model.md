@@ -1,6 +1,6 @@
-# DynamoDB access patterns — draft
+# DynamoDB access patterns
 
-**Status:** design proposal, subject to testing with representative traffic and cost estimates. No tables are provisioned.
+**Status:** Monitors table keys and GSI are implemented for T003 against DynamoDB Local. Check/incident/alert tables remain design-only until later tasks.
 
 Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read/write patterns.
 
@@ -8,33 +8,78 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 
 | Access | Proposed operation |
 | --- | --- |
-| Fetch a monitor | `GetItem` by `monitorId` |
-| List monitors for an owner | Query `ownerId-createdAt-index` (GSI), paginated |
+| Fetch a monitor | `GetItem` by `monitorId` (**strongly consistent**) |
+| List monitors for an owner | Query `ownerId-createdAt-index` (GSI), paginated (eventually consistent) |
 | List recent checks for one monitor | Query by `monitorId`, sort key `checkedAt#checkId` descending, limit 50 |
 | Query checks in a time window | Same monitor partition with sort key `BETWEEN` |
 | Read incident history for a monitor | Query incident partition by monitor ID, descending timestamp |
 | Find notifications eligible for retry | Query `deliveryState-nextAttemptAt-index` (sparse GSI), bounded page |
 | Find due monitors | Query a dedicated due bucket index or future schedule queue; **do not scan all monitors every second** |
 
-## Proposed tables for MVP
+## Implemented table (T003): `heimdall-monitors`
 
-- `heimdall-monitors`: PK `monitorId`. Attributes `ownerId`, `name`, `url`, `intervalSeconds`, `timeoutSeconds`, `enabled`, `nextCheckAt`, `health`, `version`, timestamps. GSI `ownerId-createdAt-index` for listing; due-check indexing requires additional validated access-pattern design.
-- `heimdall-checks`: PK `monitorId`, SK `checkedAt#checkId` using fixed-width UTC/ISO-8601 times and a stable ID. Attributes `outcome`, `statusCode`, `durationMs`, `failureReason`, optional `expiresAt` (TTL epoch seconds). Query by monitor/time; no global scan for history.
+| Key / index | Definition |
+| --- | --- |
+| Table PK | `monitorId` (S) |
+| GSI `ownerId-createdAt-index` | PK `ownerId` (S), SK `ownerCreatedSk` (S) = `{createdAt}#{monitorId}` |
+
+**Attributes persisted today:** `monitorId`, `ownerId`, `name`, `url`, `intervalSeconds`, `timeoutSeconds`, `enabled`, `version`, `createdAt`, `updatedAt`, `ownerCreatedSk`.
+
+**Deferred (not written by T003):** `nextCheckAt`, `health` — reserved for scheduler/status work (T006+). Do not invent health semantics in the monitor repository.
+
+### Consistency choices
+
+- `Create` uses `PutItem` with `attribute_not_exists(monitorId)`.
+- `GetByID` uses strongly consistent `GetItem`.
+- `Update` conditions on `version = :expected` plus immutable `ownerId` and `createdAt`. Only mutable fields (`name`, `url`, intervals, `enabled`, `version`, `updatedAt`) are written. `ownerCreatedSk` is derived from immutable attributes and is not rewritten on update. Conflicts map to `ports.ErrConflict`; missing items map to `ports.ErrNotFound` using conditional-check failure metadata (no extra read on the hot path).
+- Owner lists query the GSI (eventually consistent). Callers must not assume a Create is immediately visible via `ListByOwner`.
+- List pagination uses an opaque cursor derived from `LastEvaluatedKey` / `ownerCreatedSk`. Page size defaults to 50 and is capped at 100.
+
+### Cost / retention assumptions (MVP draft)
+
+- Monitors are low-cardinality configuration rows; on-demand or small provisioned capacity is expected for Local and early hosted pilots.
+- Check-result history (future table) should use TTL for retention; monitor definitions are not TTL-expired by default.
+- Do not infer production latency or throughput from DynamoDB Local.
+
+## Planned tables (later tasks)
+
+- `heimdall-checks`: PK `monitorId`, SK `checkedAt#checkId` using fixed-width UTC/ISO-8601 times and a stable ID. Attributes `outcome`, `statusCode`, `durationMs`, `failureReason`, optional `expiresAt` (TTL epoch seconds).
 - `heimdall-incidents`: PK `monitorId`, SK `openedAt#incidentId`. Attributes `state`, `resolvedAt`, counters and timestamps.
 - `heimdall-alert-events`: PK `eventId` derived from incident and transition; attributes `state`, `nextAttemptAt`, `attempts`, `payload`, `lastError`. Retry index for pending events.
 
-These are **initial logical tables** chosen for readability; revisit single-table vs multiple tables after query/load benchmarks. DynamoDB has no SQL-style foreign keys, so use application invariants.
+These remain **logical** tables for readability; revisit single-table vs multiple tables after query/load benchmarks. DynamoDB has no SQL-style foreign keys, so use application invariants.
 
 ## Critical correctness rules
 
 1. Make check writes idempotent using a stable logical check ID and conditional `PutItem`.
-2. Use optimistic concurrency via monitor `version` conditions for scheduler state/incident transitions.
+2. Use optimistic concurrency via monitor `version` conditions for configuration updates and later scheduler/incident transitions.
 3. Use `TransactWriteItems` when incident transitions and outbox event creation must succeed/fail together. Check transactional limitations, contention and retry semantics before implementation.
 4. Avoid claiming exactly-once external webhook delivery: implement **at-least-once** attempts and include event IDs for consumer deduplication.
 5. Use paginated query APIs, explicit history retention and aggregate snapshots when calculation from raw checks becomes costly.
 6. TTL is asynchronous: exclude logically expired results from queries and do not depend on precise expiry.
 7. Document the schedule acquisition algorithm before deploying more than one scheduler task.
 
-## Local tests
+## Local development and tests
 
-Use DynamoDB Local via Docker Compose. Integration tests should create isolated tables and assert key queries, conditional write conflicts, retries and pagination. Do not infer production latency or throughput from DynamoDB Local.
+```bash
+docker compose -f infrastructure/local/docker-compose.yml up -d
+```
+
+Point the process at Local (in-memory repository remains the default when neither local mode nor a custom endpoint is configured):
+
+```bash
+export HEIMDALL_DYNAMODB_LOCAL=true
+export HEIMDALL_DYNAMODB_ENDPOINT=http://127.0.0.1:8000
+export HEIMDALL_DYNAMODB_REGION=us-east-1
+export HEIMDALL_DYNAMODB_MONITORS_TABLE=heimdall-monitors
+# Optional static credentials for Local (both must be set together when used).
+# When unset in local mode, the process uses dummy local/local credentials.
+# export HEIMDALL_DYNAMODB_ACCESS_KEY_ID=local
+# export HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY=local
+```
+
+`HEIMDALL_DYNAMODB_LOCAL=true` allows the composition root to create the monitors table against DynamoDB Local at startup. **Production tables are provisioned externally** (planned: Terraform under `infrastructure/aws/`); the application must not call `CreateTable` outside explicit local development.
+
+A custom `HEIMDALL_DYNAMODB_ENDPOINT` without local mode can target other endpoints (for example VPC endpoints) using the AWS default credential provider chain when static keys are omitted.
+
+Integration tests under `backend/internal/adapters/outbound/dynamodb` start DynamoDB Local with Testcontainers v0.45.x (Docker required; Go 1.26+ toolchain). Shared behavioral contracts live in `internal/adapters/outbound/repocontract` and run against both memory and DynamoDB adapters. Infrastructure-only failures stay in DynamoDB-specific tests. No real AWS account is used.

@@ -2,6 +2,11 @@ package memory
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
 	"sync"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
@@ -12,6 +17,13 @@ import (
 type MonitorRepository struct {
 	mu    sync.RWMutex
 	items map[string]monitor.Monitor
+}
+
+var _ ports.MonitorRepository = (*MonitorRepository)(nil)
+
+type listCursor struct {
+	CreatedAt string `json:"createdAt"`
+	ID        string `json:"id"`
 }
 
 // NewMonitorRepository constructs an empty in-memory store.
@@ -49,4 +61,134 @@ func (r *MonitorRepository) GetByID(ctx context.Context, id string) (monitor.Mon
 		return monitor.Monitor{}, ports.ErrNotFound
 	}
 	return m, nil
+}
+
+// Update replaces a monitor when m.Version matches the stored version.
+func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	current, ok := r.items[m.ID]
+	if !ok {
+		return ports.ErrNotFound
+	}
+	if current.Version != m.Version {
+		return ports.ErrConflict
+	}
+	if current.OwnerID != m.OwnerID || !current.CreatedAt.Equal(m.CreatedAt.UTC()) {
+		return ports.ErrConflict
+	}
+
+	updated := m
+	updated.CreatedAt = current.CreatedAt
+	updated.OwnerID = current.OwnerID
+	updated.Version = m.Version + 1
+	r.items[m.ID] = updated
+	return nil
+}
+
+// ListByOwner returns a deterministic, owner-scoped page ordered by createdAt then ID.
+func (r *MonitorRepository) ListByOwner(ctx context.Context, ownerID string, limit int, cursor string) (ports.MonitorListPage, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.MonitorListPage{}, err
+	}
+
+	ownerID = strings.TrimSpace(ownerID)
+	if ownerID == "" {
+		return ports.MonitorListPage{}, fmt.Errorf("ownerID must not be empty")
+	}
+
+	limit = normalizeLimit(limit)
+
+	var start listCursor
+	if cursor != "" {
+		decoded, err := decodeCursor(cursor)
+		if err != nil {
+			return ports.MonitorListPage{}, err
+		}
+		start = decoded
+	}
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	owned := make([]monitor.Monitor, 0)
+	for _, m := range r.items {
+		if m.OwnerID != ownerID {
+			continue
+		}
+		if cursor != "" && !afterCursor(m, start) {
+			continue
+		}
+		owned = append(owned, m)
+	}
+
+	sort.Slice(owned, func(i, j int) bool {
+		if owned[i].CreatedAt.Equal(owned[j].CreatedAt) {
+			return owned[i].ID < owned[j].ID
+		}
+		return owned[i].CreatedAt.Before(owned[j].CreatedAt)
+	})
+
+	page := ports.MonitorListPage{Items: make([]monitor.Monitor, 0, limit)}
+	for _, m := range owned {
+		if len(page.Items) >= limit {
+			last := page.Items[len(page.Items)-1]
+			page.NextCursor = encodeCursor(listCursor{
+				CreatedAt: last.CreatedAt.UTC().Format(timeLayout),
+				ID:        last.ID,
+			})
+			break
+		}
+		page.Items = append(page.Items, m)
+	}
+
+	return page, nil
+}
+
+const timeLayout = "2006-01-02T15:04:05.000000000Z"
+
+func normalizeLimit(limit int) int {
+	if limit <= 0 {
+		return ports.DefaultMonitorListLimit
+	}
+	if limit > ports.MaxMonitorListLimit {
+		return ports.MaxMonitorListLimit
+	}
+	return limit
+}
+
+func afterCursor(m monitor.Monitor, c listCursor) bool {
+	created := m.CreatedAt.UTC().Format(timeLayout)
+	if created > c.CreatedAt {
+		return true
+	}
+	if created < c.CreatedAt {
+		return false
+	}
+	return m.ID > c.ID
+}
+
+func encodeCursor(c listCursor) string {
+	raw, _ := json.Marshal(c)
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func decodeCursor(raw string) (listCursor, error) {
+	decoded, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return listCursor{}, fmt.Errorf("invalid list cursor: %w", err)
+	}
+	var c listCursor
+	if err := json.Unmarshal(decoded, &c); err != nil {
+		return listCursor{}, fmt.Errorf("invalid list cursor: %w", err)
+	}
+	if c.CreatedAt == "" || c.ID == "" {
+		return listCursor{}, fmt.Errorf("invalid list cursor: missing fields")
+	}
+	return c, nil
 }

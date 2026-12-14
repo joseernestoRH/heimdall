@@ -2,7 +2,7 @@
 
 **The guardian that never sleeps.**
 
-> **Status: Backend skeleton.** A Go hexagonal process can start locally and expose health endpoints. Monitoring, persistence adapters, probes, and the dashboard are not implemented yet.
+> **Status: Backend skeleton + DynamoDB monitor adapter.** A Go hexagonal process can start locally with health endpoints and an optional DynamoDB Local persistence adapter for monitors. Monitor CRUD HTTP, probes, scheduler, and the dashboard are not implemented yet.
 
 Heimdall is an open-source, infrastructure-agnostic monitoring and observability platform named after the guardian of the Bifröst in Norse mythology. Its first release will check HTTP(S) endpoints, track latency and availability, detect incidents, and deliver webhook notifications.
 
@@ -52,6 +52,18 @@ go run ./cmd/heimdall
 ```
 
 The process listens on `:8080` by default. Override with `HEIMDALL_HTTP_ADDR`. Log level is `HEIMDALL_LOG_LEVEL` (`debug`, `info`, `warn`, `error`). Graceful shutdown timeout is `HEIMDALL_SHUTDOWN_TIMEOUT` (default `10s`).
+
+By default the process uses an in-memory monitor repository. To use DynamoDB Local:
+
+```bash
+docker compose -f infrastructure/local/docker-compose.yml up -d
+export HEIMDALL_DYNAMODB_LOCAL=true
+export HEIMDALL_DYNAMODB_ENDPOINT=http://127.0.0.1:8000
+```
+
+Optional: `HEIMDALL_DYNAMODB_REGION`, `HEIMDALL_DYNAMODB_MONITORS_TABLE`, `HEIMDALL_DYNAMODB_ACCESS_KEY_ID`, `HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY`. Static credentials are optional in local mode (dummy `local`/`local` defaults apply). Production tables are not created by the app; they are provisioned externally (for example Terraform). See [DynamoDB access patterns](docs/architecture/dynamodb-data-model.md).
+
+DynamoDB adapter integration tests use Testcontainers (`github.com/testcontainers/testcontainers-go` v0.45.x). That dependency (and current AWS SDK for Go v2 modules) require **Go 1.26+** in `backend/go.mod`; GitHub Actions uses `go-version: "1.26"`.
 
 ```bash
 curl -sS http://127.0.0.1:8080/health/live

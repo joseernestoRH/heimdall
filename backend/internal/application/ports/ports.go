@@ -11,16 +11,35 @@ import (
 var (
 	// ErrNotFound is returned when a monitor ID is unknown.
 	ErrNotFound = errors.New("monitor not found")
-	// ErrConflict is returned when a monitor ID already exists.
-	ErrConflict = errors.New("monitor already exists")
+	// ErrConflict is returned when a create hits a duplicate ID or an update
+	// loses an optimistic concurrency race (stale version).
+	ErrConflict = errors.New("monitor conflict")
 )
+
+const (
+	// DefaultMonitorListLimit is used when ListByOwner is called with limit <= 0.
+	DefaultMonitorListLimit = 50
+	// MaxMonitorListLimit caps a single ListByOwner page.
+	MaxMonitorListLimit = 100
+)
+
+// MonitorListPage is one owner-scoped page of monitors.
+type MonitorListPage struct {
+	Items      []monitor.Monitor
+	NextCursor string
+}
 
 // MonitorRepository persists monitor definitions.
 // Create succeeding means the write was accepted. Callers must not require a
 // subsequent GetByID to observe that write; adapters may be eventually consistent.
+//
+// Update treats m.Version as the expected current version. On success the stored
+// version becomes m.Version+1. A stale expected version returns ErrConflict.
 type MonitorRepository interface {
 	Create(ctx context.Context, m monitor.Monitor) error
 	GetByID(ctx context.Context, id string) (monitor.Monitor, error)
+	Update(ctx context.Context, m monitor.Monitor) error
+	ListByOwner(ctx context.Context, ownerID string, limit int, cursor string) (MonitorListPage, error)
 }
 
 // Clock provides the current time for deterministic tests.
