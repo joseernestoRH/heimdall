@@ -22,7 +22,7 @@ This project ships **Cursor Project Rules** (`.cursor/rules/*.mdc`) and **reusab
 
 | Command | Outcome |
 | --- | --- |
-| `/implement-issue T001` | Read exact issue and specs, propose plan **before coding**, then implement only after José's approval. |
+| `/implement-issue T001` | Read exact issue and specs, clarify ambiguities with independent questions, propose plan **before coding**, then implement only after José's approval. |
 | `/review-changes T001` | Inspect diff and tests and provide severity-ranked local review. |
 | `/prepare-pr T001` | Verify tests and scope, prepare PR body, wait for approval to push/open PR. |
 
