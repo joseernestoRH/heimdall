@@ -39,12 +39,24 @@ type MonitorListPage struct {
 //
 // Delete removes a monitor when expectedVersion matches the stored version.
 // Missing IDs return ErrNotFound; a stale expectedVersion returns ErrConflict.
+//
+// ListDue returns enabled monitors with NextCheckAt <= asOf, ordered by NextCheckAt.
+// ClaimDue advances NextCheckAt when the stored due time still equals expectedDue
+// (single-scheduler dispatch claim). Conflict means another claim won.
 type MonitorRepository interface {
 	Create(ctx context.Context, m monitor.Monitor) error
 	GetByID(ctx context.Context, id string) (monitor.Monitor, error)
 	Update(ctx context.Context, m monitor.Monitor) error
 	Delete(ctx context.Context, id string, expectedVersion int) error
 	ListByOwner(ctx context.Context, ownerID string, limit int, cursor string) (MonitorListPage, error)
+	ListDue(ctx context.Context, asOf time.Time, limit int) ([]monitor.Monitor, error)
+	ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time) error
+}
+
+// CheckRepository appends idempotent check outcomes.
+type CheckRepository interface {
+	Put(ctx context.Context, rec check.Record) error
+	ListByMonitor(ctx context.Context, monitorID string, limit int) ([]check.Record, error)
 }
 
 // Clock provides the current time for deterministic tests.

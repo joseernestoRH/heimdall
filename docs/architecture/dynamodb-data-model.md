@@ -1,6 +1,6 @@
 # DynamoDB access patterns
 
-**Status:** Monitors table keys and GSI are implemented for T003 against DynamoDB Local. Check/incident/alert tables remain design-only until later tasks.
+**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local. Incident/alert tables remain design-only until later tasks.
 
 Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read/write patterns.
 
@@ -23,9 +23,20 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 | Table PK | `monitorId` (S) |
 | GSI `ownerId-createdAt-index` | PK `ownerId` (S), SK `ownerCreatedSk` (S) = `{createdAt}#{monitorId}` |
 
-**Attributes persisted today:** `monitorId`, `ownerId`, `name`, `url`, `intervalSeconds`, `timeoutSeconds`, `enabled`, `version`, `createdAt`, `updatedAt`, `ownerCreatedSk`.
+**Attributes persisted today:** `monitorId`, `ownerId`, `name`, `url`, `intervalSeconds`, `timeoutSeconds`, `enabled`, `version`, `createdAt`, `updatedAt`, `ownerCreatedSk`, plus sparse schedule attrs when enabled: `nextCheckAt`, `dueBucket` (`"due"`), `dueSk` (`{nextCheckAt}#{monitorId}`).
 
-**Deferred (not written by T003):** `nextCheckAt`, `health` — reserved for scheduler/status work (T006+). Do not invent health semantics in the monitor repository.
+**GSI `due-nextCheckAt-index` (T006):** HASH `dueBucket`, RANGE `dueSk` — query due monitors without table scans. Disabled monitors omit sparse keys.
+
+**Deferred:** `health` status aggregation (T007+). Do not invent health semantics beyond check history.
+
+## Implemented table (T006): `heimdall-checks`
+
+| Key / index | Definition |
+| --- | --- |
+| Table PK | `monitorId` (S) |
+| Table SK | `checkSk` (S) = `{checkedAt}#{checkId}` |
+
+**Attributes:** `checkId` (stable `{monitorId}:{scheduledAt}`), `scheduledAt`, `outcome`, `statusCode`, `durationMs`, `failureReason`, `checkedAt`, `expiresAt` (epoch seconds, DynamoDB TTL).
 
 ### Consistency choices
 

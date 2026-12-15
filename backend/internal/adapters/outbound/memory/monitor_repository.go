@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
@@ -168,6 +169,70 @@ func (r *MonitorRepository) ListByOwner(ctx context.Context, ownerID string, lim
 	}
 
 	return page, nil
+}
+
+// ListDue returns enabled monitors whose NextCheckAt is at or before asOf.
+func (r *MonitorRepository) ListDue(ctx context.Context, asOf time.Time, limit int) ([]monitor.Monitor, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = ports.DefaultMonitorListLimit
+	}
+	asOf = asOf.UTC()
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	due := make([]monitor.Monitor, 0)
+	for _, m := range r.items {
+		if !m.Enabled || m.NextCheckAt.IsZero() {
+			continue
+		}
+		if m.NextCheckAt.After(asOf) {
+			continue
+		}
+		due = append(due, m)
+	}
+	sort.Slice(due, func(i, j int) bool {
+		if due[i].NextCheckAt.Equal(due[j].NextCheckAt) {
+			return due[i].ID < due[j].ID
+		}
+		return due[i].NextCheckAt.Before(due[j].NextCheckAt)
+	})
+	if len(due) > limit {
+		due = due[:limit]
+	}
+	return due, nil
+}
+
+// ClaimDue advances NextCheckAt when the stored due still matches expectedDue.
+func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ports.ErrNotFound
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	current, ok := r.items[id]
+	if !ok {
+		return ports.ErrNotFound
+	}
+	if !current.Enabled {
+		return ports.ErrConflict
+	}
+	if current.NextCheckAt.IsZero() || !current.NextCheckAt.Equal(expectedDue.UTC()) {
+		return ports.ErrConflict
+	}
+	current.NextCheckAt = nextDue.UTC()
+	current.UpdatedAt = time.Now().UTC()
+	r.items[id] = current
+	return nil
 }
 
 const timeLayout = "2006-01-02T15:04:05.000000000Z"

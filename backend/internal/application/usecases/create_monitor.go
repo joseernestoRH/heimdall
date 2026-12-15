@@ -48,16 +48,17 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 
 	now := uc.clock.Now().UTC()
 	created, err := monitor.NewMonitor(monitor.NewMonitorInput{
-		ID:        id,
-		OwnerID:   in.OwnerID,
-		Name:      in.Name,
-		URL:       in.URL,
-		Interval:  in.Interval,
-		Timeout:   in.Timeout,
-		Enabled:   true,
-		CreatedAt: now,
-		UpdatedAt: now,
-		Version:   1,
+		ID:          id,
+		OwnerID:     in.OwnerID,
+		Name:        in.Name,
+		URL:         in.URL,
+		Interval:    in.Interval,
+		Timeout:     in.Timeout,
+		Enabled:     true,
+		NextCheckAt: now, // first check due immediately
+		CreatedAt:   now,
+		UpdatedAt:   now,
+		Version:     1,
 	})
 	if err != nil {
 		return monitor.Monitor{}, err

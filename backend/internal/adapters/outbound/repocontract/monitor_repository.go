@@ -96,6 +96,69 @@ func RunMonitorRepositoryWithOptions(t *testing.T, repo ports.MonitorRepository,
 		}
 	})
 
+	t.Run("list_due_and_claim", func(t *testing.T) {
+		dueAt := time.Date(2026, 12, 13, 11, 0, 0, 0, time.UTC)
+		id := uniqueID(t, "due")
+		m := mustMonitor(t, id, "owner-due", dueAt)
+		if err := repo.Create(ctx, m); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		waitOwner := opts.WaitForOwnerCount
+		if waitOwner != nil {
+			// Give sparse due GSI a moment when eventually consistent.
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				due, err := repo.ListDue(ctx, dueAt, 10)
+				if err != nil {
+					t.Fatalf("ListDue: %v", err)
+				}
+				found := false
+				for _, d := range due {
+					if d.ID == id {
+						found = true
+						break
+					}
+				}
+				if found {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("ListDue did not observe monitor")
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		} else {
+			due, err := repo.ListDue(ctx, dueAt, 10)
+			if err != nil {
+				t.Fatalf("ListDue: %v", err)
+			}
+			found := false
+			for _, d := range due {
+				if d.ID == id {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatal("ListDue missing monitor")
+			}
+		}
+		next := dueAt.Add(30 * time.Second)
+		if err := repo.ClaimDue(ctx, id, dueAt, next); err != nil {
+			t.Fatalf("ClaimDue: %v", err)
+		}
+		if err := repo.ClaimDue(ctx, id, dueAt, next); !errors.Is(err, ports.ErrConflict) {
+			t.Fatalf("second ClaimDue error = %v, want conflict", err)
+		}
+		got, err := repo.GetByID(ctx, id)
+		if err != nil {
+			t.Fatalf("GetByID: %v", err)
+		}
+		if !got.NextCheckAt.Equal(next) {
+			t.Fatalf("NextCheckAt=%v want %v", got.NextCheckAt, next)
+		}
+	})
+
 	t.Run("delete_success", func(t *testing.T) {
 		id := uniqueID(t, "delete-ok")
 		m := mustMonitor(t, id, "owner-a", time.Date(2026, 12, 13, 10, 3, 30, 0, time.UTC))
@@ -363,16 +426,17 @@ func uniqueID(t *testing.T, suffix string) string {
 func mustMonitor(t *testing.T, id, owner string, created time.Time) monitor.Monitor {
 	t.Helper()
 	m, err := monitor.NewMonitor(monitor.NewMonitorInput{
-		ID:        id,
-		OwnerID:   owner,
-		Name:      "API",
-		URL:       "https://example.com/health",
-		Interval:  30 * time.Second,
-		Timeout:   5 * time.Second,
-		Enabled:   true,
-		CreatedAt: created,
-		UpdatedAt: created,
-		Version:   1,
+		ID:          id,
+		OwnerID:     owner,
+		Name:        "API",
+		URL:         "https://example.com/health",
+		Interval:    30 * time.Second,
+		Timeout:     5 * time.Second,
+		Enabled:     true,
+		NextCheckAt: created,
+		CreatedAt:   created,
+		UpdatedAt:   created,
+		Version:     1,
 	})
 	if err != nil {
 		t.Fatalf("NewMonitor: %v", err)
@@ -391,7 +455,8 @@ func assertMonitorsEqual(t *testing.T, got, want monitor.Monitor) {
 		got.Enabled != want.Enabled ||
 		got.Version != want.Version ||
 		!got.CreatedAt.Equal(want.CreatedAt) ||
-		!got.UpdatedAt.Equal(want.UpdatedAt) {
+		!got.UpdatedAt.Equal(want.UpdatedAt) ||
+		!got.NextCheckAt.Equal(want.NextCheckAt) {
 		t.Fatalf("got %#v, want %#v", got, want)
 	}
 }

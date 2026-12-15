@@ -14,6 +14,7 @@ const (
 	defaultShutdownTimeout       = 10 * time.Second
 	defaultDynamoDBRegion        = "us-east-1"
 	defaultMonitorsTable         = "heimdall-monitors"
+	defaultChecksTable           = "heimdall-checks"
 	defaultDynamoDBLocalEndpoint = "http://127.0.0.1:8000"
 	defaultMonitorStore          = MonitorStoreMemory
 
@@ -28,14 +29,21 @@ const (
 	envDynamoDBEndpoint    = "HEIMDALL_DYNAMODB_ENDPOINT"
 	envDynamoDBRegion      = "HEIMDALL_DYNAMODB_REGION"
 	envDynamoDBTable       = "HEIMDALL_DYNAMODB_MONITORS_TABLE"
+	envDynamoDBChecksTable = "HEIMDALL_DYNAMODB_CHECKS_TABLE"
 	envDynamoDBAccessKeyID = "HEIMDALL_DYNAMODB_ACCESS_KEY_ID"
 	envDynamoDBSecretKey   = "HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY"
 	envDevOwnerAuth        = "HEIMDALL_DEV_OWNER_AUTH"
 	envHosted              = "HEIMDALL_HOSTED"
 	envProbeTLSInsecure    = "HEIMDALL_PROBE_TLS_INSECURE"
 	envProbeMaxConcurrent  = "HEIMDALL_PROBE_MAX_CONCURRENT"
+	envSchedulerWorkers    = "HEIMDALL_SCHEDULER_WORKERS"
+	envSchedulerTick       = "HEIMDALL_SCHEDULER_TICK"
+	envCheckRetentionDays  = "HEIMDALL_CHECK_RETENTION_DAYS"
 
 	defaultProbeMaxConcurrent = 32
+	defaultSchedulerWorkers   = 32
+	defaultSchedulerTick      = time.Second
+	defaultCheckRetentionDays = 7
 )
 
 // Config holds process-level runtime settings loaded from the environment.
@@ -64,6 +72,7 @@ type Config struct {
 	DynamoDBEndpoint        string
 	DynamoDBRegion          string
 	DynamoDBMonitorsTable   string
+	DynamoDBChecksTable     string
 	DynamoDBAccessKeyID     string
 	DynamoDBSecretAccessKey string
 
@@ -74,7 +83,16 @@ type Config struct {
 	// Default false; forbidden when Hosted is true.
 	ProbeTLSInsecure bool
 	// ProbeMaxConcurrent bounds in-flight probes in the ProbeClient adapter.
+	// When SchedulerWorkers is set, main aligns probe concurrency to workers
+	// so a second independent semaphore is not introduced.
 	ProbeMaxConcurrent int
+
+	// SchedulerWorkers is the single concurrency bound for due-check workers.
+	SchedulerWorkers int
+	// SchedulerTick is how often the scheduler polls for due monitors.
+	SchedulerTick time.Duration
+	// CheckRetentionDays controls check history TTL (expiresAt).
+	CheckRetentionDays int
 }
 
 // Load reads configuration from process environment variables.
@@ -118,6 +136,10 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	if table == "" {
 		table = defaultMonitorsTable
 	}
+	checksTable := strings.TrimSpace(getenv(envDynamoDBChecksTable))
+	if checksTable == "" {
+		checksTable = defaultChecksTable
+	}
 
 	store, err := parseMonitorStore(getenv(envMonitorStore))
 	if err != nil {
@@ -157,6 +179,35 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		probeMaxConcurrent = n
 	}
 
+	schedulerWorkers := defaultSchedulerWorkers
+	if raw := strings.TrimSpace(getenv(envSchedulerWorkers)); raw != "" {
+		var n int
+		if _, scanErr := fmt.Sscanf(raw, "%d", &n); scanErr != nil || n <= 0 {
+			return Config{}, fmt.Errorf("invalid %s: %q", envSchedulerWorkers, raw)
+		}
+		schedulerWorkers = n
+	}
+	// Align probe semaphore to scheduler workers (single bound).
+	probeMaxConcurrent = schedulerWorkers
+
+	schedulerTick := defaultSchedulerTick
+	if raw := strings.TrimSpace(getenv(envSchedulerTick)); raw != "" {
+		parsed, parseErr := time.ParseDuration(raw)
+		if parseErr != nil || parsed <= 0 {
+			return Config{}, fmt.Errorf("invalid %s: %q", envSchedulerTick, raw)
+		}
+		schedulerTick = parsed
+	}
+
+	retentionDays := defaultCheckRetentionDays
+	if raw := strings.TrimSpace(getenv(envCheckRetentionDays)); raw != "" {
+		var n int
+		if _, scanErr := fmt.Sscanf(raw, "%d", &n); scanErr != nil || n <= 0 {
+			return Config{}, fmt.Errorf("invalid %s: %q", envCheckRetentionDays, raw)
+		}
+		retentionDays = n
+	}
+
 	cfg := Config{
 		HTTPAddr:                addr,
 		LogLevel:                level,
@@ -167,11 +218,15 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		DynamoDBEndpoint:        dynamoEndpoint,
 		DynamoDBRegion:          region,
 		DynamoDBMonitorsTable:   table,
+		DynamoDBChecksTable:     checksTable,
 		DynamoDBAccessKeyID:     accessKey,
 		DynamoDBSecretAccessKey: secretKey,
 		Hosted:                  hosted,
 		ProbeTLSInsecure:        probeTLSInsecure,
 		ProbeMaxConcurrent:      probeMaxConcurrent,
+		SchedulerWorkers:        schedulerWorkers,
+		SchedulerTick:           schedulerTick,
+		CheckRetentionDays:      retentionDays,
 	}
 	if err := cfg.validateStoreConsistency(); err != nil {
 		return Config{}, err
