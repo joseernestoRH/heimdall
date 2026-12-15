@@ -2,8 +2,10 @@ package scheduler_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -374,5 +376,192 @@ func TestScheduler_CRUDCannotRewindNextCheckAt(t *testing.T) {
 	}
 	if got.Name != "renamed" {
 		t.Fatalf("name=%q", got.Name)
+	}
+}
+
+type reconcileScriptRepo struct {
+	ports.MonitorRepository
+	mu      sync.Mutex
+	calls   []string // cursors observed
+	failFor map[string]int
+	err     error
+}
+
+func (r *reconcileScriptRepo) ReconcileMissingSchedules(ctx context.Context, now time.Time, cursor string, limit int) (ports.ScheduleReconcilePage, error) {
+	_ = ctx
+	_ = now
+	_ = limit
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, cursor)
+	if n := r.failFor[cursor]; n > 0 {
+		r.failFor[cursor] = n - 1
+		return ports.ScheduleReconcilePage{}, r.err
+	}
+	switch cursor {
+	case "":
+		return ports.ScheduleReconcilePage{Examined: 1, Updated: 1, NextCursor: "page-2"}, nil
+	case "page-2":
+		return ports.ScheduleReconcilePage{Examined: 1, Updated: 1}, nil
+	default:
+		return ports.ScheduleReconcilePage{}, fmt.Errorf("unexpected cursor %q", cursor)
+	}
+}
+
+func (r *reconcileScriptRepo) cursors() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]string, len(r.calls))
+	copy(out, r.calls)
+	return out
+}
+
+func newReconcileTestScheduler(t *testing.T, repo ports.MonitorRepository, sleep func(context.Context, time.Duration) error) *scheduler.Scheduler {
+	t.Helper()
+	clk := &fakeClock{now: time.Date(2026, 12, 14, 21, 0, 0, 0, time.UTC)}
+	runner := usecases.NewRunDueCheck(memory.NewCheckRepository(), &fakeProbe{}, clk, 24*time.Hour, time.Second)
+	return scheduler.New(repo, runner, clk, scheduler.Options{
+		Tick:    time.Hour,
+		Workers: 1,
+		Logger:  slog.Default(),
+		NewTicker: func(d time.Duration) scheduler.Ticker {
+			_ = d
+			return &manualTicker{ch: make(chan time.Time), stopped: make(chan struct{})}
+		},
+		Sleep: sleep,
+	})
+}
+
+func TestScheduler_ReconcileTransientRecoveryPreservesCursor(t *testing.T) {
+	transient := errors.New("transient scan failure")
+	repo := &reconcileScriptRepo{
+		MonitorRepository: memory.NewMonitorRepository(),
+		failFor:           map[string]int{"page-2": 2},
+		err:               transient,
+	}
+	var backoffs []time.Duration
+	sleep := func(ctx context.Context, d time.Duration) error {
+		_ = ctx
+		backoffs = append(backoffs, d)
+		return nil
+	}
+	sched := newReconcileTestScheduler(t, repo, sleep)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() { errCh <- sched.Run(ctx) }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		cursors := repo.cursors()
+		if len(cursors) >= 4 { // "" success, page-2 fail, page-2 fail, page-2 success
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout waiting for reconcile retries; cursors=%v", cursors)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run error = %v, want canceled after successful reconcile", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not return")
+	}
+
+	cursors := repo.cursors()
+	wantPrefix := []string{"", "page-2", "page-2", "page-2"}
+	if len(cursors) < len(wantPrefix) {
+		t.Fatalf("cursors=%v want prefix %v", cursors, wantPrefix)
+	}
+	for i, want := range wantPrefix {
+		if cursors[i] != want {
+			t.Fatalf("cursors[%d]=%q want %q (full=%v)", i, cursors[i], want, cursors)
+		}
+	}
+	if len(backoffs) != 2 {
+		t.Fatalf("backoffs=%v want 2 retry sleeps", backoffs)
+	}
+}
+
+func TestScheduler_ReconcilePermanentFailureFailsStartup(t *testing.T) {
+	permanent := errors.New("permanent infrastructure failure")
+	repo := &reconcileScriptRepo{
+		MonitorRepository: memory.NewMonitorRepository(),
+		failFor:           map[string]int{"": 100},
+		err:               permanent,
+	}
+	sleepCalls := 0
+	sleep := func(ctx context.Context, d time.Duration) error {
+		_ = ctx
+		_ = d
+		sleepCalls++
+		return nil
+	}
+	sched := newReconcileTestScheduler(t, repo, sleep)
+
+	err := sched.Run(context.Background())
+	if err == nil {
+		t.Fatal("expected startup failure")
+	}
+	if !errors.Is(err, permanent) {
+		t.Fatalf("error = %v, want wrapped permanent", err)
+	}
+	if !strings.Contains(err.Error(), "exhausted retries") {
+		t.Fatalf("error = %q, want exhausted retries", err)
+	}
+	cursors := repo.cursors()
+	if len(cursors) != 5 {
+		t.Fatalf("attempts=%d want 5; cursors=%v", len(cursors), cursors)
+	}
+	for _, c := range cursors {
+		if c != "" {
+			t.Fatalf("cursor advanced despite failures: %v", cursors)
+		}
+	}
+	if sleepCalls != 4 {
+		t.Fatalf("sleepCalls=%d want 4 (retries before final attempt)", sleepCalls)
+	}
+}
+
+func TestScheduler_ReconcileCancelDuringBackoff(t *testing.T) {
+	transient := errors.New("transient")
+	repo := &reconcileScriptRepo{
+		MonitorRepository: memory.NewMonitorRepository(),
+		failFor:           map[string]int{"": 100},
+		err:               transient,
+	}
+	entered := make(chan struct{})
+	sleep := func(ctx context.Context, d time.Duration) error {
+		_ = d
+		close(entered)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	sched := newReconcileTestScheduler(t, repo, sleep)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() { errCh <- sched.Run(ctx) }()
+
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for backoff")
+	}
+	cancel()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run error = %v, want canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not return after cancel")
+	}
+	if got := len(repo.cursors()); got != 1 {
+		t.Fatalf("reconcile calls=%d want 1 before backoff cancel", got)
 	}
 }

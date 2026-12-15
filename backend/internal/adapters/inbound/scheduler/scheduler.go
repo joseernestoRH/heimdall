@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -16,6 +17,11 @@ const (
 	defaultTick    = time.Second
 	defaultWorkers = 32
 	dueBatchFactor = 2
+
+	reconcilePageSize    = 100
+	reconcileMaxAttempts = 5
+	reconcileBackoffBase = 100 * time.Millisecond
+	reconcileBackoffMax  = 2 * time.Second
 )
 
 // Ticker abstracts time.Ticker for deterministic tests.
@@ -35,6 +41,9 @@ type Options struct {
 	Workers   int
 	Logger    *slog.Logger
 	NewTicker func(d time.Duration) Ticker // optional; defaults to time.NewTicker
+	// Sleep waits for d or until ctx is done. Optional; defaults to context-aware sleep.
+	// Used for reconcile retry backoff (injectable in tests).
+	Sleep func(ctx context.Context, d time.Duration) error
 }
 
 // Scheduler polls for due monitors and runs bounded workers.
@@ -44,7 +53,8 @@ type Options struct {
 //   - ClaimDue returns authoritative monitor config; GSI projections are not used for probing.
 //   - At most one in-flight execution per monitor ID.
 //   - Crash after claim and before persistence skips that scheduled slot (at-most-once under crash).
-//   - The due GSI uses a single bucket ("due"); shard buckets before large multi-tenant scale.
+//   - The due GSI uses a single bucket ("due"); shard buckets before large multi-tenant scale-out.
+//   - Startup fails if schedule reconciliation cannot complete after bounded retries.
 type Scheduler struct {
 	monitors  ports.MonitorRepository
 	runner    *usecases.RunDueCheck
@@ -53,6 +63,7 @@ type Scheduler struct {
 	workers   int
 	logger    *slog.Logger
 	newTicker func(d time.Duration) Ticker
+	sleep     func(ctx context.Context, d time.Duration) error
 
 	inFlight sync.Map // monitorID -> struct{}
 }
@@ -77,6 +88,10 @@ func New(monitors ports.MonitorRepository, runner *usecases.RunDueCheck, clock p
 			return timeTicker{t: time.NewTicker(d)}
 		}
 	}
+	sleep := opts.Sleep
+	if sleep == nil {
+		sleep = sleepWithContext
+	}
 	return &Scheduler{
 		monitors:  monitors,
 		runner:    runner,
@@ -85,16 +100,31 @@ func New(monitors ports.MonitorRepository, runner *usecases.RunDueCheck, clock p
 		workers:   workers,
 		logger:    logger,
 		newTicker: newTicker,
+		sleep:     sleep,
 	}
 }
 
-const reconcilePageSize = 100
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
 
 // Run blocks until ctx is cancelled, then waits for in-flight workers.
+// Schedule reconciliation must complete before dispatch starts; incomplete
+// migration after exhausted retries fails startup explicitly.
 func (s *Scheduler) Run(ctx context.Context) error {
 	if err := s.reconcileSchedules(ctx); err != nil {
-		s.logger.Error("schedule reconcile failed", "err", err)
-		// Continue: monitors that already have schedules remain dispatchable.
+		s.logger.Error("schedule reconcile failed; refusing to start dispatch", "err", err)
+		return fmt.Errorf("schedule reconcile: %w", err)
 	}
 
 	sem := make(chan struct{}, s.workers)
@@ -125,21 +155,44 @@ func (s *Scheduler) reconcileSchedules(ctx context.Context) error {
 	now := s.clock.Now().UTC()
 	cursor := ""
 	totalUpdated, totalExamined, totalConflicts, pages := 0, 0, 0, 0
+	attempt := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		page, err := s.monitors.ReconcileMissingSchedules(ctx, now, cursor, reconcilePageSize)
 		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			attempt++
 			s.logger.Error("schedule reconcile page failed",
 				"err", err,
+				"attempt", attempt,
+				"maxAttempts", reconcileMaxAttempts,
+				"cursor", cursor,
 				"page", pages,
 				"updated", totalUpdated,
 				"examined", totalExamined,
 				"conflicts", totalConflicts,
 			)
-			return err
+			if attempt >= reconcileMaxAttempts {
+				return fmt.Errorf("schedule reconcile exhausted retries after %d attempts at cursor %q: %w",
+					attempt, cursor, err)
+			}
+			backoff := reconcileBackoff(attempt)
+			s.logger.Info("schedule reconcile retrying",
+				"attempt", attempt,
+				"backoff", backoff.String(),
+				"cursor", cursor,
+			)
+			if sleepErr := s.sleep(ctx, backoff); sleepErr != nil {
+				return sleepErr
+			}
+			// Preserve cursor: retry the same page without discarding progress.
+			continue
 		}
+		attempt = 0 // successful page resets transient streak
 		pages++
 		totalUpdated += page.Updated
 		totalExamined += page.Examined
@@ -165,6 +218,18 @@ func (s *Scheduler) reconcileSchedules(ctx context.Context) error {
 		)
 	}
 	return nil
+}
+
+func reconcileBackoff(attempt int) time.Duration {
+	if attempt <= 0 {
+		return reconcileBackoffBase
+	}
+	// attempt 1 → base, 2 → 2*base, 3 → 4*base, ... capped.
+	d := reconcileBackoffBase << (attempt - 1)
+	if d > reconcileBackoffMax || d <= 0 {
+		return reconcileBackoffMax
+	}
+	return d
 }
 
 func (s *Scheduler) dispatch(ctx context.Context, sem chan struct{}, wg *sync.WaitGroup) {
