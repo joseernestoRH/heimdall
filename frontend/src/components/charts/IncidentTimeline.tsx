@@ -67,7 +67,7 @@ export function IncidentTimeline({ incidents, from, to, now, incidentHref, monit
                       i.open && "rounded-r-none bg-[repeating-linear-gradient(135deg,var(--status-unhealthy)_0_6px,color-mix(in_oklab,var(--status-unhealthy)_70%,transparent)_6px_12px)]",
                       i.clippedStart && "rounded-l-none",
                     )}
-                    style={{ left: `${i.left * 100}%`, width: `max(0.5rem, ${i.width * 100}%)` }}
+                    style={{ left: `min(${i.left * 100}%, calc(100% - 0.5rem))`, width: `max(0.5rem, ${i.width * 100}%)` }}
                   />
                 );
               })}
@@ -81,10 +81,13 @@ export function IncidentTimeline({ incidents, from, to, now, incidentHref, monit
           {axisTicks(from, to).map((t, idx, all) => (
             <span
               key={t}
-              className={cn("absolute", idx === 0 ? "left-0" : idx === all.length - 1 ? "right-0" : "-translate-x-1/2")}
+              className={cn(
+                "absolute whitespace-nowrap",
+                idx === 0 ? "left-0" : idx === all.length - 1 ? "right-0" : "hidden -translate-x-1/2 sm:block",
+              )}
               style={idx === 0 || idx === all.length - 1 ? undefined : { left: `${((t - from) / span) * 100}%` }}
             >
-              {formatUtcAxis(t, span)}
+              {formatUtcAxis(t, idx === 0 || idx === all.length - 1 ? Infinity : span)}
             </span>
           ))}
         </div>
