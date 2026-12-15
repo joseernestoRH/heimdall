@@ -227,7 +227,10 @@ paths:
         and no samples, never as healthy.
 
         counts, openIncidents and fleet describe ONLY the monitors in this
-        page. scope.complete=false means more monitors exist (follow
+        page. scope.wholeFleet is true only for a first-page complete walk;
+        scope.complete/hasMore describe pagination only. openIncidentsUnknown
+        counts incomplete incident lookups. scope.complete=false means more
+        monitors exist (follow
         scope.nextCursor); clients must not present page counts as global.
         fleet.uptimeRatio pools healthy/eligible samples across rows over
         the coverage each row actually read; percentiles are per monitor and
@@ -570,7 +573,7 @@ components:
         max: {type: number}
     OverviewRow:
       type: object
-      required: [monitor, status, statusResolution, latestCheck, coverage, samples, uptimeRatio, latencyMs, truncated, recentChecks, openIncident]
+      required: [monitor, status, statusResolution, latestCheck, coverage, samples, uptimeRatio, latencyMs, truncated, recentChecks, openIncident, openIncidentKnown]
       properties:
         monitor:
           $ref: '#/components/schemas/Monitor'
@@ -601,9 +604,12 @@ components:
           properties:
             id: {type: string}
             openedAt: {type: string, format: date-time}
+        openIncidentKnown:
+          type: boolean
+          description: False when the open-incident lookup did not complete; null openIncident then must not be read as "no incident"
     Overview:
       type: object
-      required: [window, calculatedAt, retentionDays, scope, counts, openIncidents, fleet, monitors]
+      required: [window, calculatedAt, retentionDays, scope, counts, openIncidents, openIncidentsUnknown, openIncidentsComplete, fleet, monitors]
       properties:
         window:
           type: object
@@ -616,12 +622,18 @@ components:
         retentionDays: {type: integer}
         scope:
           type: object
-          required: [monitors, complete, nextCursor, pageLimit, perMonitorSampleLimit, recentLimit, deadlineMs]
+          required: [monitors, complete, hasMore, wholeFleet, nextCursor, pageLimit, perMonitorSampleLimit, recentLimit, deadlineMs]
           properties:
             monitors: {type: integer, minimum: 0}
             complete:
               type: boolean
-              description: False when more monitors exist beyond this page
+              description: True when this page has no nextCursor (pagination complete). Not whole-fleet coverage.
+            hasMore:
+              type: boolean
+              description: True when more monitors exist beyond this page
+            wholeFleet:
+              type: boolean
+              description: True only when the request started with an empty cursor and hasMore is false
             nextCursor: {type: string}
             pageLimit: {type: integer}
             perMonitorSampleLimit: {type: integer}
@@ -637,7 +649,17 @@ components:
             unknown: {type: integer, minimum: 0}
             pending: {type: integer, minimum: 0}
             paused: {type: integer, minimum: 0}
-        openIncidents: {type: integer, minimum: 0}
+        openIncidents:
+          type: integer
+          minimum: 0
+          description: Known open incidents on this page (excludes unknown lookups)
+        openIncidentsUnknown:
+          type: integer
+          minimum: 0
+          description: Monitors whose open-incident lookup did not complete
+        openIncidentsComplete:
+          type: boolean
+          description: False when any row has an unknown incident lookup
         fleet:
           type: object
           required: [samples, uptimeRatio, complete, truncatedMonitors, retentionLimited]
@@ -709,7 +731,7 @@ components:
             $ref: '#/components/schemas/Delivery'
     MonitorIncidentList:
       type: object
-      required: [monitorId, window, items]
+      required: [monitorId, window, items, complete, nextCursor]
       properties:
         monitorId: {type: string}
         window:
@@ -723,6 +745,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Incident'
+        complete:
+          type: boolean
+          description: False when items were truncated at the page limit with more overlapping incidents
+        nextCursor:
+          type: string
+          description: Opaque cursor when complete is false; empty otherwise
     Error:
       type: object
       required: [error]

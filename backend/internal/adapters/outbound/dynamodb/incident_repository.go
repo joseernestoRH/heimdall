@@ -63,6 +63,7 @@ type IncidentRepository struct {
 	client         *awsdynamodb.Client
 	incidentsTable string
 	eventsTable    string
+	monitorOwner   MonitorOwnerFunc // optional; used by owner-attribute backfill
 }
 
 var _ ports.IncidentRepository = (*IncidentRepository)(nil)
@@ -176,6 +177,12 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 		if t.Incident.ResolvedAt != nil {
 			resolvedAt = t.Incident.ResolvedAt.UTC().Format(timeLayoutInc)
 		}
+		ownerID := strings.TrimSpace(t.Incident.OwnerID)
+		if ownerID == "" {
+			return fmt.Errorf("resolve requires incident owner id")
+		}
+		// Always SET ownerId so pre-T009 rows (missing owner attributes) join
+		// ownerOpenedAt-index on resolve; REMOVE openOwnerId for the open GSI.
 		items = append(items,
 			types.TransactWriteItem{Update: &types.Update{
 				TableName: aws.String(r.incidentsTable),
@@ -183,13 +190,14 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 					attrIncMonitorID: &types.AttributeValueMemberS{Value: t.Incident.MonitorID},
 					attrIncSK:        &types.AttributeValueMemberS{Value: incident.SortKey(t.Incident.OpenedAt, t.Incident.ID)},
 				},
-				UpdateExpression:    aws.String("SET #st = :resolved, #ra = :ra, #ver = :newVer REMOVE #oo"),
+				UpdateExpression:    aws.String("SET #st = :resolved, #ra = :ra, #ver = :newVer, #owner = :owner REMOVE #oo"),
 				ConditionExpression: aws.String("#st = :open AND #ver = :expVer"),
 				ExpressionAttributeNames: map[string]string{
-					"#st":  attrIncState,
-					"#ra":  attrIncResolvedAt,
-					"#ver": attrIncVersion,
-					"#oo":  attrIncOpenOwnerID,
+					"#st":    attrIncState,
+					"#ra":    attrIncResolvedAt,
+					"#ver":   attrIncVersion,
+					"#oo":    attrIncOpenOwnerID,
+					"#owner": attrIncOwnerID,
 				},
 				ExpressionAttributeValues: map[string]types.AttributeValue{
 					":resolved": &types.AttributeValueMemberS{Value: string(incident.StateResolved)},
@@ -197,6 +205,7 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 					":ra":       &types.AttributeValueMemberS{Value: resolvedAt},
 					":newVer":   &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", t.Incident.Version)},
 					":expVer":   &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", t.Incident.Version-1)},
+					":owner":    &types.AttributeValueMemberS{Value: ownerID},
 				},
 			}},
 			types.TransactWriteItem{Delete: &types.Delete{

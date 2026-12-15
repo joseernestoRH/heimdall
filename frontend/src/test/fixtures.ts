@@ -63,6 +63,7 @@ export function rowFixture(over: Partial<OverviewRow> = {}): OverviewRow {
     truncated: false,
     recentChecks: [checkFixture()],
     openIncident: null,
+    openIncidentKnown: true,
     ...over,
   };
 }
@@ -77,6 +78,8 @@ export function overviewFixture(rows: OverviewRow[], over: Partial<Overview> = {
     scope: {
       monitors: rows.length,
       complete: true,
+      hasMore: false,
+      wholeFleet: true,
       nextCursor: "",
       pageLimit: 100,
       perMonitorSampleLimit: 2000,
@@ -85,6 +88,8 @@ export function overviewFixture(rows: OverviewRow[], over: Partial<Overview> = {
     },
     counts,
     openIncidents: rows.filter((r) => r.openIncident).length,
+    openIncidentsUnknown: rows.filter((r) => !r.openIncidentKnown).length,
+    openIncidentsComplete: rows.every((r) => r.openIncidentKnown),
     fleet: {
       samples: { eligible: 100, healthy: 99, unhealthy: 1, excluded: 0 },
       uptimeRatio: 0.99,

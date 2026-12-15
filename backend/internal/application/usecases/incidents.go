@@ -185,12 +185,15 @@ type ListMonitorIncidentsInput struct {
 }
 
 // MonitorIncidents is the window-scoped incident list for chart markers.
+// Complete is false when Items was truncated at the limit.
 type MonitorIncidents struct {
 	Items       []incident.Incident
 	MonitorName string
 	Window      time.Duration
 	From        time.Time
 	To          time.Time
+	Complete    bool
+	NextCursor  string
 }
 
 // ListMonitorIncidents returns incidents overlapping a summary window.
@@ -225,9 +228,12 @@ func (uc *ListMonitorIncidents) Execute(ctx context.Context, in ListMonitorIncid
 	}
 	to := uc.history.clock.Now().UTC()
 	from := to.Add(-window)
-	items, err := uc.reader.ListByMonitor(ctx, m.ID, from, to, in.Limit)
+	page, err := uc.reader.ListByMonitor(ctx, m.ID, from, to, in.Limit)
 	if err != nil {
 		return MonitorIncidents{}, err
 	}
-	return MonitorIncidents{Items: items, MonitorName: m.Name, Window: window, From: from, To: to}, nil
+	return MonitorIncidents{
+		Items: page.Items, MonitorName: m.Name, Window: window, From: from, To: to,
+		Complete: page.Complete, NextCursor: page.NextCursor,
+	}, nil
 }

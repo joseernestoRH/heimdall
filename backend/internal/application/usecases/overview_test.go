@@ -83,13 +83,19 @@ func TestOverview_CountsStatusesOwnerScopedWithOpenIncidents(t *testing.T) {
 			t.Fatalf("counts=%v want %v", got.Counts, want)
 		}
 	}
-	if got.OpenIncidents != 1 {
-		t.Fatalf("openIncidents=%d", got.OpenIncidents)
+	if got.OpenIncidents != 1 || !got.OpenIncidentsComplete || got.OpenIncidentsUnknown != 0 {
+		t.Fatalf("openIncidents=%d unknown=%d complete=%v", got.OpenIncidents, got.OpenIncidentsUnknown, got.OpenIncidentsComplete)
+	}
+	if !got.WholeFleet || got.HasMore {
+		t.Fatalf("wholeFleet=%v hasMore=%v", got.WholeFleet, got.HasMore)
 	}
 	byID := map[string]usecases.OverviewRow{}
 	for _, r := range got.Rows {
 		if r.Monitor.OwnerID != "owner-a" {
 			t.Fatalf("foreign row %s", r.Monitor.ID)
+		}
+		if !r.IncidentKnown {
+			t.Fatalf("row %s IncidentKnown=false", r.Monitor.ID)
 		}
 		byID[r.Monitor.ID] = r
 	}
@@ -175,6 +181,14 @@ func TestOverview_DeadlineReportsUnknownNeverHealthy(t *testing.T) {
 	if got.Counts[check.StatusHealthy] != 0 || got.Fleet.UptimeRatio != nil {
 		t.Fatalf("deadline fabricated health: %+v %+v", got.Counts, got.Fleet)
 	}
+	if got.OpenIncidentsComplete || got.OpenIncidentsUnknown != 2 {
+		t.Fatalf("deadline must mark incidents unknown: complete=%v unknown=%d", got.OpenIncidentsComplete, got.OpenIncidentsUnknown)
+	}
+	for _, r := range got.Rows {
+		if r.IncidentKnown || r.OpenIncident != nil {
+			t.Fatalf("deadline row must not invent incident absence: %+v", r)
+		}
+	}
 }
 
 func TestOverview_CanceledRequestReturnsError(t *testing.T) {
@@ -194,14 +208,56 @@ func TestOverview_PaginationScopeAndInvalidWindow(t *testing.T) {
 	}
 	uc := f.uc(usecases.OverviewLimits{})
 	first, err := uc.Execute(context.Background(), usecases.OverviewInput{OwnerID: "owner-a", Limit: 2})
-	if err != nil || len(first.Rows) != 2 || first.NextCursor == "" {
-		t.Fatalf("first rows=%d next=%q err=%v", len(first.Rows), first.NextCursor, err)
+	if err != nil || len(first.Rows) != 2 || first.NextCursor == "" || first.WholeFleet || !first.HasMore {
+		t.Fatalf("first rows=%d next=%q whole=%v more=%v err=%v", len(first.Rows), first.NextCursor, first.WholeFleet, first.HasMore, err)
 	}
 	second, err := uc.Execute(context.Background(), usecases.OverviewInput{OwnerID: "owner-a", Limit: 2, Cursor: first.NextCursor})
 	if err != nil || len(second.Rows) != 1 || second.NextCursor != "" {
 		t.Fatalf("second rows=%d next=%q err=%v", len(second.Rows), second.NextCursor, err)
 	}
+	// Last page of a mid-list walk is pagination-complete but never wholeFleet.
+	if second.HasMore || second.WholeFleet || second.InputCursor == "" {
+		t.Fatalf("last mid-list page hasMore=%v wholeFleet=%v inputCursor=%q", second.HasMore, second.WholeFleet, second.InputCursor)
+	}
 	if _, err := uc.Execute(context.Background(), usecases.OverviewInput{OwnerID: "owner-a", Window: 2 * time.Hour}); !errors.Is(err, usecases.ErrInvalidWindow) {
 		t.Fatalf("window err=%v", err)
+	}
+}
+
+type failingOpenIncidents struct {
+	ports.IncidentRepository
+}
+
+func (f failingOpenIncidents) GetOpenByMonitor(ctx context.Context, monitorID string) (incident.Incident, error) {
+	<-ctx.Done()
+	return incident.Incident{}, ctx.Err()
+}
+
+func TestOverview_IncidentTimeoutKeepsSummary(t *testing.T) {
+	f := newOverviewFixture()
+	seedOverviewMonitor(t, f.monitors, "ok", "owner-a", true, historyNow.Add(-48*time.Hour))
+	for i := 1; i <= 3; i++ {
+		putEligible(t, f.checks, "ok", historyNow.Add(-time.Duration(i)*time.Minute), true)
+	}
+	incRepo := failingOpenIncidents{IncidentRepository: f.incidents}
+	// Short overall deadline: summarize is fast; incident lookup blocks until deadline.
+	uc := usecases.NewGetOverview(f.monitors, f.checks, incRepo, fixedClock{now: historyNow}, 7*24*time.Hour,
+		usecases.OverviewLimits{Deadline: 80 * time.Millisecond})
+	got, err := uc.Execute(context.Background(), usecases.OverviewInput{OwnerID: "owner-a", Window: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Rows) != 1 {
+		t.Fatalf("rows=%d", len(got.Rows))
+	}
+	r := got.Rows[0]
+	if r.Summary.Status != check.StatusHealthy || r.Summary.Summary.Eligible != 3 {
+		t.Fatalf("expected preserved healthy summary, got %+v", r.Summary)
+	}
+	if r.IncidentKnown || r.OpenIncident != nil {
+		t.Fatalf("incident must be unknown: known=%v open=%v", r.IncidentKnown, r.OpenIncident)
+	}
+	if got.OpenIncidents != 0 || got.OpenIncidentsUnknown != 1 || got.OpenIncidentsComplete {
+		t.Fatalf("openIncidents=%d unknown=%d complete=%v", got.OpenIncidents, got.OpenIncidentsUnknown, got.OpenIncidentsComplete)
 	}
 }

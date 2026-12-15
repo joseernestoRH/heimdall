@@ -120,14 +120,17 @@ func (r *IncidentRepository) ListByOwner(ctx context.Context, ownerID string, q 
 
 // ListByMonitor is a strongly consistent, newest-first range query over the
 // monitor's incident rows (timestamp sort keys sort below OPEN/TRACKER).
-func (r *IncidentRepository) ListByMonitor(ctx context.Context, monitorID string, from, to time.Time, limit int) ([]incident.Incident, error) {
+// When the query hits Limit while more overlapping incidents may exist,
+// Complete is false and NextCursor points at the next SK.
+func (r *IncidentRepository) ListByMonitor(ctx context.Context, monitorID string, from, to time.Time, limit int) (ports.MonitorIncidentPage, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return ports.MonitorIncidentPage{}, err
 	}
 	if limit <= 0 {
 		limit = ports.DefaultIncidentPageLimit
 	}
 	limit = min(limit, ports.MaxIncidentPageLimit)
+	monitorID = strings.TrimSpace(monitorID)
 	// '$' sorts after '#', so every openedAt#id with openedAt <= to is included.
 	hi := to.UTC().Format(timeLayoutInc) + "$"
 	page, err := r.client.Query(ctx, &awsdynamodb.QueryInput{
@@ -139,28 +142,53 @@ func (r *IncidentRepository) ListByMonitor(ctx context.Context, monitorID string
 			"#sk": attrIncSK,
 		},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":m":  &types.AttributeValueMemberS{Value: strings.TrimSpace(monitorID)},
+			":m":  &types.AttributeValueMemberS{Value: monitorID},
 			":lo": &types.AttributeValueMemberS{Value: "0"},
 			":hi": &types.AttributeValueMemberS{Value: hi},
 		},
 		ScanIndexForward: aws.Bool(false),
-		Limit:            aws.Int32(int32(limit)),
+		Limit:            aws.Int32(int32(limit + 1)), // probe one past the page for completeness
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list incidents by monitor: %w", err)
+		return ports.MonitorIncidentPage{}, fmt.Errorf("list incidents by monitor: %w", err)
 	}
-	out := make([]incident.Incident, 0, len(page.Items))
+	out := make([]incident.Incident, 0, limit)
+	stoppedEarly := false
 	for _, raw := range page.Items {
 		inc, err := fromIncidentItemMap(raw)
 		if err != nil {
-			return nil, err
+			return ports.MonitorIncidentPage{}, err
 		}
 		if inc.ResolvedAt != nil && inc.ResolvedAt.Before(from) {
+			stoppedEarly = true
 			break
+		}
+		if len(out) == limit {
+			// More overlapping incidents exist beyond this page.
+			next := encodeMonitorIncidentCursor(monitorIncidentCursor{
+				MonitorID: monitorID,
+				From:      from.UTC().Format(time.RFC3339Nano),
+				To:        to.UTC().Format(time.RFC3339Nano),
+				SK:        incident.SortKey(inc.OpenedAt, inc.ID),
+			})
+			return ports.MonitorIncidentPage{Items: out, Complete: false, NextCursor: next}, nil
 		}
 		out = append(out, inc)
 	}
-	return out, nil
+	_ = stoppedEarly
+	return ports.MonitorIncidentPage{Items: out, Complete: true}, nil
+}
+
+type monitorIncidentCursor struct {
+	MonitorID string `json:"m"`
+	From      string `json:"f"`
+	To        string `json:"t"`
+	SK        string `json:"k"`
+}
+
+func encodeMonitorIncidentCursor(c monitorIncidentCursor) string {
+	raw, _ := json.Marshal(c)
+	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
 // GetIncident reads one incident row with a strongly consistent GetItem.

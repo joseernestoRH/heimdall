@@ -10,7 +10,9 @@ import (
 
 type overviewScopeResponse struct {
 	Monitors              int    `json:"monitors"`
-	Complete              bool   `json:"complete"`
+	Complete              bool   `json:"complete"` // !hasMore (this page has no next cursor)
+	HasMore               bool   `json:"hasMore"`
+	WholeFleet            bool   `json:"wholeFleet"` // true only when input cursor was empty and !hasMore
 	NextCursor            string `json:"nextCursor"`
 	PageLimit             int    `json:"pageLimit"`
 	PerMonitorSampleLimit int    `json:"perMonitorSampleLimit"`
@@ -41,28 +43,31 @@ type openIncidentRefResponse struct {
 }
 
 type overviewRowResponse struct {
-	Monitor          monitorResponse          `json:"monitor"`
-	Status           string                   `json:"status"`
-	StatusResolution string                   `json:"statusResolution"`
-	LatestCheck      *checkResponse           `json:"latestCheck"`
-	Coverage         coverageResponse         `json:"coverage"`
-	Samples          sampleCountsResponse     `json:"samples"`
-	UptimeRatio      *float64                 `json:"uptimeRatio"`
-	LatencyMs        *latencyResponse         `json:"latencyMs"`
-	Truncated        bool                     `json:"truncated"`
-	RecentChecks     []checkResponse          `json:"recentChecks"`
-	OpenIncident     *openIncidentRefResponse `json:"openIncident"`
+	Monitor           monitorResponse          `json:"monitor"`
+	Status            string                   `json:"status"`
+	StatusResolution  string                   `json:"statusResolution"`
+	LatestCheck       *checkResponse           `json:"latestCheck"`
+	Coverage          coverageResponse         `json:"coverage"`
+	Samples           sampleCountsResponse     `json:"samples"`
+	UptimeRatio       *float64                 `json:"uptimeRatio"`
+	LatencyMs         *latencyResponse         `json:"latencyMs"`
+	Truncated         bool                     `json:"truncated"`
+	RecentChecks      []checkResponse          `json:"recentChecks"`
+	OpenIncident      *openIncidentRefResponse `json:"openIncident"`
+	OpenIncidentKnown bool                     `json:"openIncidentKnown"`
 }
 
 type overviewResponse struct {
-	Window        summaryWindowResponse  `json:"window"`
-	CalculatedAt  string                 `json:"calculatedAt"`
-	RetentionDays int                    `json:"retentionDays"`
-	Scope         overviewScopeResponse  `json:"scope"`
-	Counts        overviewCountsResponse `json:"counts"`
-	OpenIncidents int                    `json:"openIncidents"`
-	Fleet         overviewFleetResponse  `json:"fleet"`
-	Monitors      []overviewRowResponse  `json:"monitors"`
+	Window                summaryWindowResponse  `json:"window"`
+	CalculatedAt          string                 `json:"calculatedAt"`
+	RetentionDays         int                    `json:"retentionDays"`
+	Scope                 overviewScopeResponse  `json:"scope"`
+	Counts                overviewCountsResponse `json:"counts"`
+	OpenIncidents         int                    `json:"openIncidents"`
+	OpenIncidentsUnknown  int                    `json:"openIncidentsUnknown"`
+	OpenIncidentsComplete bool                   `json:"openIncidentsComplete"`
+	Fleet                 overviewFleetResponse  `json:"fleet"`
+	Monitors              []overviewRowResponse  `json:"monitors"`
 }
 
 func (s *Server) handleOverview(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -105,7 +110,9 @@ func toOverviewResponse(o usecases.Overview, windowName string) overviewResponse
 		RetentionDays: int(o.Retention / (24 * time.Hour)),
 		Scope: overviewScopeResponse{
 			Monitors:              len(o.Rows),
-			Complete:              o.NextCursor == "",
+			Complete:              !o.HasMore,
+			HasMore:               o.HasMore,
+			WholeFleet:            o.WholeFleet,
 			NextCursor:            o.NextCursor,
 			PageLimit:             o.Limits.MaxMonitors,
 			PerMonitorSampleLimit: o.Limits.PerMonitor.SummaryMaxSamples,
@@ -120,7 +127,9 @@ func toOverviewResponse(o usecases.Overview, windowName string) overviewResponse
 			Pending:   o.Counts[check.StatusPending],
 			Paused:    o.Counts[check.StatusPaused],
 		},
-		OpenIncidents: o.OpenIncidents,
+		OpenIncidents:         o.OpenIncidents,
+		OpenIncidentsUnknown:  o.OpenIncidentsUnknown,
+		OpenIncidentsComplete: o.OpenIncidentsComplete,
 		Fleet: overviewFleetResponse{
 			Samples: sampleCountsResponse{
 				Eligible: o.Fleet.Eligible, Healthy: o.Fleet.Healthy,
@@ -150,6 +159,7 @@ func toOverviewResponse(o usecases.Overview, windowName string) overviewResponse
 		for _, rec := range row.Recent {
 			rr.RecentChecks = append(rr.RecentChecks, toCheckResponse(rec))
 		}
+		rr.OpenIncidentKnown = row.IncidentKnown
 		if row.OpenIncident != nil {
 			rr.OpenIncident = &openIncidentRefResponse{
 				ID:       row.OpenIncident.ID,

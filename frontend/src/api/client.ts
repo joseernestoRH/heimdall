@@ -29,14 +29,20 @@ export interface CheckRange extends PageParams {
   to?: string;
 }
 
+const EXPECTED_OWNER_HEADER = "X-Heimdall-Expected-Owner";
+
 // Browser traffic uses the Next.js same-origin proxy, which injects the
-// owner header from an httpOnly cookie. Only Vitest (NODE_ENV=test) talks
-// to MSW/Go directly and needs the header in the client. Production and
-// development browser builds therefore contain neither the header name
-// nor any owner-id injection here (AC-12).
+// owner header from an httpOnly cookie. The client sends Expected-Owner so
+// the proxy can reject cookie/React-state mismatches (identity switch races).
+// Only Vitest (NODE_ENV=test) talks to MSW/Go directly and also sends the
+// real owner header. Production builds never embed the auth header name as a
+// write path for secrets (AC-12).
 export function ownerHeaders(ownerId: string): Record<string, string> {
   if (process.env.NODE_ENV === "test") {
-    return { "X-Heimdall-Owner-Id": ownerId };
+    return { "X-Heimdall-Owner-Id": ownerId, [EXPECTED_OWNER_HEADER]: ownerId };
+  }
+  if (process.env.NODE_ENV === "development") {
+    return { [EXPECTED_OWNER_HEADER]: ownerId };
   }
   return {};
 }

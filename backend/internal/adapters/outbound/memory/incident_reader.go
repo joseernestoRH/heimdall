@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -11,6 +12,8 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
 )
+
+var _ ports.IncidentOwnerReconciler = (*IncidentRepository)(nil)
 
 var _ ports.IncidentReader = (*IncidentRepository)(nil)
 
@@ -70,9 +73,11 @@ func (r *IncidentRepository) ListByOwner(ctx context.Context, ownerID string, q 
 }
 
 // ListByMonitor returns incidents overlapping [from, to], newest first.
-func (r *IncidentRepository) ListByMonitor(ctx context.Context, monitorID string, from, to time.Time, limit int) ([]incident.Incident, error) {
+// Complete is false when the page stopped at Limit with more overlapping
+// incidents remaining.
+func (r *IncidentRepository) ListByMonitor(ctx context.Context, monitorID string, from, to time.Time, limit int) (ports.MonitorIncidentPage, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return ports.MonitorIncidentPage{}, err
 	}
 	monitorID = strings.TrimSpace(monitorID)
 	limit = normalizeIncidentLimit(limit)
@@ -87,17 +92,22 @@ func (r *IncidentRepository) ListByMonitor(ctx context.Context, monitorID string
 	sort.Slice(all, func(i, j int) bool {
 		return incident.SortKey(all[i].OpenedAt, all[i].ID) > incident.SortKey(all[j].OpenedAt, all[j].ID)
 	})
-	out := make([]incident.Incident, 0)
+	out := make([]incident.Incident, 0, limit)
 	for _, inc := range all {
 		if inc.ResolvedAt != nil && inc.ResolvedAt.Before(from) {
 			break
 		}
-		out = append(out, inc)
 		if len(out) == limit {
-			break
+			next := encodeIncidentCursor(incidentCursor{
+				Owner:  monitorID,
+				Status: "monitor",
+				SK:     incident.SortKey(inc.OpenedAt, inc.ID),
+			})
+			return ports.MonitorIncidentPage{Items: out, Complete: false, NextCursor: next}, nil
 		}
+		out = append(out, inc)
 	}
-	return out, nil
+	return ports.MonitorIncidentPage{Items: out, Complete: true}, nil
 }
 
 // GetIncident returns one incident by monitor and open instant.
@@ -112,6 +122,67 @@ func (r *IncidentRepository) GetIncident(ctx context.Context, monitorID string, 
 		return incident.Incident{}, ports.ErrNotFound
 	}
 	return inc, nil
+}
+
+// ReconcileMissingOwnerAttributes backfills owner IDs in memory (idempotent).
+// When ownerLookup is nil, rows without OwnerID are counted as unattributable.
+func (r *IncidentRepository) ReconcileMissingOwnerAttributes(ctx context.Context, cursor string, limit int) (ports.IncidentOwnerReconcilePage, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.IncidentOwnerReconcilePage{}, err
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ids := make([]string, 0, len(r.incidents))
+	for id := range r.incidents {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	start := 0
+	if cursor != "" {
+		for i, id := range ids {
+			if id == cursor {
+				start = i + 1
+				break
+			}
+		}
+	}
+	page := ports.IncidentOwnerReconcilePage{}
+	for i := start; i < len(ids) && page.Examined < limit; i++ {
+		page.Examined++
+		inc := r.incidents[ids[i]]
+		if strings.TrimSpace(inc.OwnerID) != "" {
+			if i+1 < len(ids) && page.Examined == limit {
+				page.NextCursor = ids[i]
+			}
+			continue
+		}
+		if r.ownerLookup == nil {
+			page.SkippedUnattributable++
+		} else {
+			owner, err := r.ownerLookup(ctx, inc.MonitorID)
+			if errors.Is(err, ports.ErrNotFound) {
+				page.SkippedUnattributable++
+			} else if err != nil {
+				return page, err
+			} else {
+				inc.OwnerID = owner
+				r.incidents[ids[i]] = inc
+				page.Updated++
+			}
+		}
+		if i+1 < len(ids) && page.Examined == limit {
+			page.NextCursor = ids[i]
+		}
+	}
+	return page, nil
+}
+
+// SetOwnerLookup wires the monitor owner resolver for reconcile.
+func (r *IncidentRepository) SetOwnerLookup(fn func(ctx context.Context, monitorID string) (string, error)) {
+	r.ownerLookup = fn
 }
 
 func normalizeIncidentStatus(s ports.IncidentStatusFilter) ports.IncidentStatusFilter {

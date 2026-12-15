@@ -28,9 +28,11 @@ interface SelectedServiceProps {
   selected: OverviewRow;
   onSelect: (monitorId: string) => void;
   window: TimeWindow;
+  /** Explicit UTC range from the overview payload so series match server windows. */
+  rangeUtc: { from: string; to: string };
 }
 
-export function SelectedService({ rows, selected, onSelect, window }: SelectedServiceProps) {
+export function SelectedService({ rows, selected, onSelect, window, rangeUtc }: SelectedServiceProps) {
   const latest = selected.latestCheck;
   return (
     <Panel
@@ -91,7 +93,13 @@ export function SelectedService({ rows, selected, onSelect, window }: SelectedSe
             }
           />
         </dl>
-        <MonitorLatencySeries monitor={selected.monitor} window={window} maxPages={OVERVIEW_SERIES_PAGES} height={240} />
+        <MonitorLatencySeries
+          monitor={selected.monitor}
+          window={window}
+          maxPages={OVERVIEW_SERIES_PAGES}
+          height={240}
+          rangeUtc={{ fromMs: Date.parse(rangeUtc.from), toMs: Date.parse(rangeUtc.to) }}
+        />
       </div>
     </Panel>
   );

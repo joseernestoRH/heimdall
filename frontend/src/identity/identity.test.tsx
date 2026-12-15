@@ -57,6 +57,11 @@ describe("dev identity", () => {
   it("defaults to the server-provided owner and clears every cached query on switch", async () => {
     const client = testQueryClient();
     client.setQueryData(queryKeys.monitor("dev-owner", "m1"), { id: "m1" });
+    let clearedBeforeCookie = false;
+    switchDevOwner.mockImplementationOnce(async (raw: string) => {
+      clearedBeforeCookie = client.getQueryCache().getAll().length === 0;
+      return { ok: true as const, ownerId: raw.trim() };
+    });
     renderProbe("dev-owner-b", client);
     expect(screen.getByTestId("owner")).toHaveTextContent("dev-owner");
 
@@ -65,6 +70,7 @@ describe("dev identity", () => {
     await waitFor(() => expect(screen.getByTestId("owner")).toHaveTextContent("dev-owner-b"));
     expect(screen.getByTestId("api-owner")).toHaveTextContent("dev-owner-b");
     expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(clearedBeforeCookie).toBe(true);
     expect(switchDevOwner).toHaveBeenCalledWith("dev-owner-b");
   });
 

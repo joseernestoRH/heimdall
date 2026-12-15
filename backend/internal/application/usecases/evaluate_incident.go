@@ -272,7 +272,7 @@ pages:
 				if err != nil {
 					return res, err
 				}
-				if d.Action == incident.ActionOpen {
+				if d.Action == incident.ActionOpen || d.Action == incident.ActionResolve {
 					if ownerID, err = uc.ownerFor(ctx, monitorID, ownerID); err != nil {
 						return res, err
 					}

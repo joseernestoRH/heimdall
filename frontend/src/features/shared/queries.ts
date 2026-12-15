@@ -54,10 +54,17 @@ export interface LoadedSeries {
   pages: number;
 }
 
+export interface UtcRange {
+  fromMs: number;
+  toMs: number;
+}
+
 /**
  * Loads up to maxPages newest-first check pages for one monitor inside a
- * fixed [now - window, now] range. The bound keeps the chart's cost
- * predictable; when it is hit the chart says how far back it reaches.
+ * fixed UTC [from, to] range. Prefer a shared server-anchored range when
+ * available so charts, tables and incident markers agree. The page budget
+ * keeps cost predictable; when it is hit the chart discloses how far back
+ * it reaches.
  */
 export async function loadSeries(
   api: ApiClient,
@@ -65,10 +72,10 @@ export async function loadSeries(
   window: TimeWindow,
   maxPages: number,
   signal: AbortSignal,
-  now = Date.now(),
+  rangeUtc?: UtcRange,
 ): Promise<LoadedSeries> {
-  const to = now;
-  const from = to - WINDOW_MS[window];
+  const to = rangeUtc?.toMs ?? Date.now();
+  const from = rangeUtc?.fromMs ?? to - WINDOW_MS[window];
   const range = { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
   const checks: Check[] = [];
   let cursor = "";
@@ -91,11 +98,17 @@ export async function loadSeries(
   };
 }
 
-export function useLatencySeriesQuery(monitorId: string | undefined, window: TimeWindow, maxPages: number) {
+export function useLatencySeriesQuery(
+  monitorId: string | undefined,
+  window: TimeWindow,
+  maxPages: number,
+  rangeUtc?: UtcRange,
+) {
   const { ownerId, api } = useIdentity();
+  const rangeKey = rangeUtc ? `${rangeUtc.fromMs}:${rangeUtc.toMs}` : "live";
   return useQuery({
-    queryKey: queryKeys.series(ownerId, monitorId ?? "", window, maxPages),
-    queryFn: ({ signal }) => loadSeries(api, monitorId ?? "", window, maxPages, signal),
+    queryKey: [...queryKeys.series(ownerId, monitorId ?? "", window, maxPages), rangeKey],
+    queryFn: ({ signal }) => loadSeries(api, monitorId ?? "", window, maxPages, signal, rangeUtc),
     enabled: Boolean(monitorId),
     ...pollingOptions,
   });

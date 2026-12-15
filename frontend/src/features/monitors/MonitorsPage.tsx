@@ -11,6 +11,8 @@ import { EmptyState, ErrorState, PanelSkeleton } from "@/components/states/State
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useIdentity } from "@/identity/identity";
+import { useCursorStack } from "@/lib/useCursorStack";
 import { STATUS_META, STATUS_ORDER } from "@/lib/status";
 import { useTimeWindow, withWindow } from "@/lib/timeWindow";
 import { HealthMatrix } from "@/features/shared/HealthMatrix";
@@ -26,13 +28,14 @@ function parseStatus(v: string | null): MonitorStatus | "all" {
 
 export default function MonitorsPage() {
   const [window] = useTimeWindow();
+  const { ownerId } = useIdentity();
   const [params, setParams] = useUrlSearchParams();
   const router = useRouter();
   const { notify } = useNotice();
   const status = parseStatus(params.get("status"));
   const search = params.get("q") ?? "";
-  const [cursors, setCursors] = useState<string[]>([""]);
-  const query = useOverviewQuery(window, cursors.at(-1) ?? "");
+  const { cursors, cursor, goPrev, goNext, canGoNext } = useCursorStack(`${ownerId}:${window}`);
+  const query = useOverviewQuery(window, cursor);
   const [dialog, setDialog] = useState<MonitorDialogMode | null>(params.get("create") === "1" ? { kind: "create" } : null);
 
   function setParam(key: string, value: string | null) {
@@ -183,18 +186,18 @@ export default function MonitorsPage() {
           )
         )}
 
-        {data && (!data.scope.complete || cursors.length > 1) && (
+        {data && (!data.scope.wholeFleet || cursors.length > 1) && (
           <div className="flex items-center justify-between gap-2 border-t px-4 py-2 text-xs text-muted-foreground">
-            <span>Page {cursors.length}. Filters and counts apply to this page only.</span>
+            <span>Page {cursors.length}. Filters and counts apply to this page only — not the whole fleet.</span>
             <div className="flex gap-2">
-              <Button size="sm" variant="outline" disabled={cursors.length === 1} onClick={() => setCursors((c) => c.slice(0, -1))}>
+              <Button size="sm" variant="outline" disabled={cursors.length === 1} onClick={goPrev}>
                 <ChevronLeft aria-hidden /> Previous
               </Button>
               <Button
                 size="sm"
                 variant="outline"
-                disabled={data.scope.complete}
-                onClick={() => setCursors((c) => [...c, data.scope.nextCursor])}
+                disabled={!data.scope.hasMore || !canGoNext(data.scope.nextCursor)}
+                onClick={() => goNext(data.scope.nextCursor)}
               >
                 Next <ChevronRight aria-hidden />
               </Button>

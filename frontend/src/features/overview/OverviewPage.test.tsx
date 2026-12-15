@@ -35,6 +35,8 @@ function stubBackground() {
         monitorId: params.id,
         window: { duration: "24h", from: "2026-12-14T12:00:00Z", to: "2026-12-15T12:00:00Z" },
         items: [],
+        complete: true,
+        nextCursor: "",
       }),
     ),
   );
@@ -95,6 +97,8 @@ describe("OverviewPage", () => {
             scope: {
               monitors: 3,
               complete: false,
+              hasMore: true,
+              wholeFleet: false,
               nextCursor: "next",
               pageLimit: 3,
               perMonitorSampleLimit: 2000,

@@ -65,6 +65,7 @@ func TestIncidentRepositoryIntegration_AtomicOpenAndConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	inc.OwnerID = "owner-it"
 	ev, err := incident.NewEvent(inc, incident.EventOpened, now)
 	if err != nil {
 		t.Fatal(err)

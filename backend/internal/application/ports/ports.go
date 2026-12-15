@@ -226,6 +226,31 @@ type IncidentPage struct {
 	NextCursor string
 }
 
+// MonitorIncidentPage is one newest-first window of a monitor's incidents.
+// Complete is false when the page stopped at Limit while more overlapping
+// incidents may exist (truncated / follow NextCursor). NextCursor is empty
+// when Complete is true.
+type MonitorIncidentPage struct {
+	Items      []incident.Incident
+	Complete   bool
+	NextCursor string
+}
+
+// IncidentOwnerReconcilePage is one bounded Scan page of owner-attribute backfill.
+type IncidentOwnerReconcilePage struct {
+	Examined              int
+	Updated               int
+	SkippedUnattributable int
+	Conflicts             int
+	NextCursor            string
+}
+
+// IncidentOwnerReconciler backfills ownerId/openOwnerId on pre-T009 rows.
+// Cursor is opaque; loop until NextCursor is empty. Idempotent.
+type IncidentOwnerReconciler interface {
+	ReconcileMissingOwnerAttributes(ctx context.Context, cursor string, limit int) (IncidentOwnerReconcilePage, error)
+}
+
 // IncidentReader is the read side of incidents for operator views. It never
 // exposes outbox destinations; events are read separately by deterministic ID.
 //
@@ -235,12 +260,13 @@ type IncidentPage struct {
 //
 // ListByMonitor returns the monitor's incidents overlapping [from, to],
 // newest first, at most limit items. Incidents of one monitor never overlap,
-// so the read stops at the first incident resolved before from.
+// so the read stops at the first incident resolved before from. When the
+// page hits the limit with more candidates, Complete is false.
 //
 // GetIncident is a strongly consistent keyed read; ErrNotFound when absent.
 type IncidentReader interface {
 	ListByOwner(ctx context.Context, ownerID string, q IncidentListQuery) (IncidentPage, error)
-	ListByMonitor(ctx context.Context, monitorID string, from, to time.Time, limit int) ([]incident.Incident, error)
+	ListByMonitor(ctx context.Context, monitorID string, from, to time.Time, limit int) (MonitorIncidentPage, error)
 	GetIncident(ctx context.Context, monitorID string, openedAt time.Time) (incident.Incident, error)
 }
 

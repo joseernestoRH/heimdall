@@ -1,6 +1,5 @@
 "use client";
 import { ChevronLeft, ChevronRight, Info, Plus } from "lucide-react";
-import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useUrlSearchParams } from "@/lib/searchParams";
@@ -10,6 +9,8 @@ import { Freshness } from "@/components/states/Freshness";
 import { EmptyState, ErrorState } from "@/components/states/States";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useIdentity } from "@/identity/identity";
+import { useCursorStack } from "@/lib/useCursorStack";
 import { useTimeWindow, withWindow } from "@/lib/timeWindow";
 import { HealthMatrix } from "@/features/shared/HealthMatrix";
 import { useOverviewQuery } from "@/features/shared/queries";
@@ -40,10 +41,10 @@ function OverviewSkeleton() {
 
 export default function OverviewPage() {
   const [window] = useTimeWindow();
+  const { ownerId } = useIdentity();
   const [params, setParams] = useUrlSearchParams();
   const router = useRouter();
-  const [cursors, setCursors] = useState<string[]>([""]);
-  const cursor = cursors.at(-1) ?? "";
+  const { cursors, cursor, goPrev, goNext, canGoNext } = useCursorStack(`${ownerId}:${window}`);
   const query = useOverviewQuery(window, cursor);
   const data = query.data;
 
@@ -101,21 +102,21 @@ export default function OverviewPage() {
         <ErrorState compact error={query.error} onRetry={() => void query.refetch()} />
       )}
 
-      {!data.scope.complete || cursors.length > 1 ? (
+      {!data.scope.wholeFleet || cursors.length > 1 ? (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-unknown/40 bg-unknown/8 px-3 py-2 text-sm">
           <Info aria-hidden className="size-4 shrink-0 text-unknown-fg" />
           <span className="flex-1">
             Page {cursors.length}: counts, incidents and uptime describe only these {data.scope.monitors} monitors, not
-            the whole fleet.
+            the whole fleet{data.scope.wholeFleet ? "" : data.scope.hasMore ? "" : " (this is the last page of a mid-list walk)"}.
           </span>
-          <Button size="sm" variant="outline" disabled={cursors.length === 1} onClick={() => setCursors((c) => c.slice(0, -1))}>
+          <Button size="sm" variant="outline" disabled={cursors.length === 1} onClick={goPrev}>
             <ChevronLeft aria-hidden /> Previous
           </Button>
           <Button
             size="sm"
             variant="outline"
-            disabled={data.scope.complete}
-            onClick={() => setCursors((c) => [...c, data.scope.nextCursor])}
+            disabled={!data.scope.hasMore || !canGoNext(data.scope.nextCursor)}
+            onClick={() => goNext(data.scope.nextCursor)}
           >
             Next <ChevronRight aria-hidden />
           </Button>
@@ -170,6 +171,7 @@ export default function OverviewPage() {
               rows={rows}
               selected={selected}
               window={window}
+              rangeUtc={{ from: data.window.from, to: data.window.to }}
               onSelect={(id) =>
                 setParams(
                   (prev) => {

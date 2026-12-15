@@ -318,6 +318,18 @@ func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	incidents.SetMonitorOwnerLookup(func(ctx context.Context, monitorID string) (string, error) {
+		m, err := monitors.GetByID(ctx, monitorID)
+		if err != nil {
+			return "", err
+		}
+		return m.OwnerID, nil
+	})
+	if cfg.DynamoDBLocal {
+		if err := reconcileIncidentOwners(ctx, incidents, logger); err != nil {
+			return nil, nil, nil, fmt.Errorf("reconcile incident owners: %w", err)
+		}
+	}
 
 	logger.Info("using dynamodb repositories",
 		"store", cfg.MonitorStore,
@@ -330,4 +342,32 @@ func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger
 		"region", clientSettings.Region,
 	)
 	return monitors, checks, incidents, nil
+}
+
+// reconcileIncidentOwners runs the bounded, idempotent pre-T009 owner backfill
+// until the scan cursor is exhausted (DynamoDB Local / tests only).
+func reconcileIncidentOwners(ctx context.Context, r ports.IncidentOwnerReconciler, logger *slog.Logger) error {
+	cursor := ""
+	var updated, skipped, conflicts int
+	for {
+		page, err := r.ReconcileMissingOwnerAttributes(ctx, cursor, 100)
+		if err != nil {
+			return err
+		}
+		updated += page.Updated
+		skipped += page.SkippedUnattributable
+		conflicts += page.Conflicts
+		if page.NextCursor == "" {
+			break
+		}
+		if page.NextCursor == cursor {
+			return fmt.Errorf("incident owner reconcile repeated cursor %q", cursor)
+		}
+		cursor = page.NextCursor
+	}
+	if updated > 0 || skipped > 0 || conflicts > 0 {
+		logger.Info("reconciled incident owner attributes",
+			"updated", updated, "unattributable", skipped, "conflicts", conflicts)
+	}
+	return nil
 }

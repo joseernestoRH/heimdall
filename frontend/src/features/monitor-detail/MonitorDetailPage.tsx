@@ -80,15 +80,22 @@ function WindowIncidents({ monitor, window }: { monitor: Monitor; window: TimeWi
   const query = useMonitorIncidentsQuery(monitor.id, window);
   if (query.isPending) return <PanelSkeleton rows={2} label="Loading incidents" />;
   if (query.isError) return <ErrorState compact error={query.error} onRetry={() => void query.refetch()} />;
-  const { window: range, items } = query.data;
+  const { window: range, items, complete } = query.data;
   return (
-    <IncidentTimeline
-      incidents={items}
-      from={Date.parse(range.from)}
-      to={Date.parse(range.to)}
-      now={Date.parse(range.to)}
-      incidentHref={(id) => withWindow(`/incidents/${encodeURIComponent(id)}`, window)}
-    />
+    <div className="space-y-2">
+      <IncidentTimeline
+        incidents={items}
+        from={Date.parse(range.from)}
+        to={Date.parse(range.to)}
+        now={Date.parse(range.to)}
+        incidentHref={(id) => withWindow(`/incidents/${encodeURIComponent(id)}`, window)}
+      />
+      {!complete && (
+        <p className="text-xs text-muted-foreground" data-testid="monitor-incident-truncation">
+          Showing the newest {items.length} overlapping incidents; older ones in this window were truncated at the page limit.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -204,7 +211,17 @@ export default function MonitorDetailPage() {
       )}
 
       <Panel title="Latency" description={`Milliseconds over ${WINDOW_LABELS[window].toLowerCase()}, UTC. Select an incident band or button to open it.`}>
-        <MonitorLatencySeries monitor={monitor} window={window} maxPages={DETAIL_SERIES_PAGES} height={280} />
+        <MonitorLatencySeries
+          monitor={monitor}
+          window={window}
+          maxPages={DETAIL_SERIES_PAGES}
+          height={280}
+          rangeUtc={
+            summary
+              ? { fromMs: Date.parse(summary.window.from), toMs: Date.parse(summary.window.to) }
+              : undefined
+          }
+        />
       </Panel>
 
       <div className="grid gap-4 xl:grid-cols-2">
@@ -217,7 +234,12 @@ export default function MonitorDetailPage() {
       </div>
 
       <Panel title="Check history" description="Newest first. Paging keeps the range fixed; changing the window starts over." bodyClassName="p-0">
-        <ChecksTable key={`${monitor.id}-${window}`} monitorId={monitor.id} window={window} />
+        <ChecksTable
+          key={`${monitor.id}-${window}-${summary?.window.from ?? ""}`}
+          monitorId={monitor.id}
+          window={window}
+          fixedRange={summary ? { from: summary.window.from, to: summary.window.to } : undefined}
+        />
       </Panel>
 
       {editing && (

@@ -15,11 +15,12 @@ import (
 
 // OverviewLimits bounds one overview request. Work is O(monitors in page)
 // bounded reads: per monitor one status search and one window read under
-// PerMonitor budgets, plus one open-incident read; all under Deadline.
+// PerMonitor budgets, plus one open-incident read; all under Deadline
+// (including ListByOwner).
 type OverviewLimits struct {
 	MaxMonitors  int           // page size cap (and default)
 	Workers      int           // concurrent per-monitor reads
-	Deadline     time.Duration // whole-request budget
+	Deadline     time.Duration // whole-request budget from Execute start
 	RecentChecks int           // newest window records returned per monitor
 	PerMonitor   HistoryLimits
 }
@@ -77,11 +78,14 @@ type OverviewInput struct {
 // OverviewRow is one monitor's status and window statistics.
 // Recent holds at most RecentChecks window records, newest first (canceled
 // records included; they are excluded from uptime but are real outcomes).
+// IncidentKnown is false when the open-incident lookup did not finish; in
+// that case OpenIncident is nil and must not be treated as "no incident".
 type OverviewRow struct {
-	Monitor      monitor.Monitor
-	Summary      MonitorSummary
-	Recent       []check.Record
-	OpenIncident *incident.Incident
+	Monitor       monitor.Monitor
+	Summary       MonitorSummary
+	Recent        []check.Record
+	OpenIncident  *incident.Incident
+	IncidentKnown bool
 }
 
 // FleetSamples sums eligible samples across the page. Percentiles are never
@@ -99,17 +103,28 @@ type FleetSamples struct {
 }
 
 // Overview is the owner-scoped aggregate for one page of monitors.
+//
+// HasMore is true when NextCursor is set (more pages exist). WholeFleet is
+// true only when the request started at the beginning of the owner list and
+// HasMore is false — never infer whole-fleet coverage from HasMore alone.
+// OpenIncidents counts known open incidents on this page; OpenIncidentsUnknown
+// counts rows whose incident lookup did not complete.
 type Overview struct {
-	Window          time.Duration
-	RequestedWindow check.Window
-	CalculatedAt    time.Time
-	Retention       time.Duration
-	Rows            []OverviewRow
-	Counts          map[check.Status]int
-	OpenIncidents   int
-	Fleet           FleetSamples
-	NextCursor      string // non-empty: more monitors exist beyond this page
-	Limits          OverviewLimits
+	Window                time.Duration
+	RequestedWindow       check.Window
+	CalculatedAt          time.Time
+	Retention             time.Duration
+	Rows                  []OverviewRow
+	Counts                map[check.Status]int
+	OpenIncidents         int
+	OpenIncidentsUnknown  int
+	OpenIncidentsComplete bool
+	Fleet                 FleetSamples
+	InputCursor           string
+	NextCursor            string
+	HasMore               bool
+	WholeFleet            bool
+	Limits                OverviewLimits
 }
 
 // GetOverview builds the bounded overview read model.
@@ -137,9 +152,12 @@ func NewGetOverview(monitors ports.MonitorRepository, checks ports.CheckReposito
 }
 
 // Execute lists one owner page and summarizes each monitor concurrently.
-// A monitor whose reads do not finish before the request deadline is
-// reported as unknown with truncatedReason=deadline and no samples; it is
-// never shown as healthy. Repository failures fail the whole request.
+// The whole-request deadline starts before ListByOwner. A monitor whose
+// summary does not finish before the deadline is reported as unknown with
+// truncatedReason=deadline and no samples. When the summary succeeds but the
+// incident lookup does not, the summary is preserved and IncidentKnown=false.
+// Hard repository failures (while the deadline context is still live) fail
+// the whole request.
 func (uc *GetOverview) Execute(ctx context.Context, in OverviewInput) (Overview, error) {
 	if err := ctx.Err(); err != nil {
 		return Overview{}, err
@@ -155,8 +173,16 @@ func (uc *GetOverview) Execute(ctx context.Context, in OverviewInput) (Overview,
 	if limit <= 0 || limit > uc.limits.MaxMonitors {
 		limit = uc.limits.MaxMonitors
 	}
-	page, err := uc.monitors.ListByOwner(ctx, in.OwnerID, limit, in.Cursor)
+
+	dctx, cancel := context.WithTimeout(ctx, uc.limits.Deadline)
+	defer cancel()
+
+	page, err := uc.monitors.ListByOwner(dctx, in.OwnerID, limit, in.Cursor)
 	if err != nil {
+		if dctx.Err() != nil && !errors.Is(err, context.Canceled) {
+			// List itself exhausted the budget: empty page with no inventing.
+			return Overview{}, fmt.Errorf("overview list monitors: %w", err)
+		}
 		return Overview{}, err
 	}
 
@@ -168,12 +194,13 @@ func (uc *GetOverview) Execute(ctx context.Context, in OverviewInput) (Overview,
 		Retention:       uc.summary.retention,
 		Rows:            make([]OverviewRow, len(page.Items)),
 		Counts:          map[check.Status]int{},
+		InputCursor:     in.Cursor,
 		NextCursor:      page.NextCursor,
+		HasMore:         page.NextCursor != "",
+		WholeFleet:      in.Cursor == "" && page.NextCursor == "",
 		Limits:          uc.limits,
 	}
 
-	dctx, cancel := context.WithTimeout(ctx, uc.limits.Deadline)
-	defer cancel()
 	jobs := make(chan int)
 	errs := make([]error, len(page.Items))
 	var wg sync.WaitGroup
@@ -207,9 +234,13 @@ func (uc *GetOverview) Execute(ctx context.Context, in OverviewInput) (Overview,
 	}
 
 	out.Fleet.Complete = true
+	out.OpenIncidentsComplete = true
 	for _, r := range out.Rows {
 		out.Counts[r.Summary.Status]++
-		if r.OpenIncident != nil {
+		if !r.IncidentKnown {
+			out.OpenIncidentsUnknown++
+			out.OpenIncidentsComplete = false
+		} else if r.OpenIncident != nil {
 			out.OpenIncidents++
 		}
 		s := r.Summary.Summary
@@ -243,20 +274,33 @@ func (uc *GetOverview) row(ctx context.Context, m monitor.Monitor, window time.D
 	if len(recent) > uc.limits.RecentChecks {
 		recent = recent[:uc.limits.RecentChecks]
 	}
-	row := OverviewRow{Monitor: m, Summary: sum, Recent: append([]check.Record(nil), recent...)}
+	row := OverviewRow{
+		Monitor:       m,
+		Summary:       sum,
+		Recent:        append([]check.Record(nil), recent...),
+		IncidentKnown: true,
+	}
 	open, err := uc.incidents.GetOpenByMonitor(ctx, m.ID)
 	switch {
 	case err == nil:
 		row.OpenIncident = &open
 	case errors.Is(err, ports.ErrNotFound):
+		// Known none.
 	default:
+		// Preserve the successful summary. Under deadline, treat the incident
+		// as unknown rather than inventing "no incident" or discarding samples.
+		if ctx.Err() != nil {
+			row.IncidentKnown = false
+			return row, nil
+		}
 		return OverviewRow{}, err
 	}
 	return row, nil
 }
 
-// deadlineRow reports a monitor the request budget could not reach.
+// deadlineRow reports a monitor the request budget could not reach for summary.
 // Paused stays paused (configuration, not measurement); otherwise unknown.
+// IncidentKnown is false — absence of OpenIncident is not "no open incident".
 func deadlineRow(m monitor.Monitor, window time.Duration, now time.Time, retention time.Duration) OverviewRow {
 	status := check.StatusUnknown
 	if !m.Enabled {
@@ -264,7 +308,8 @@ func deadlineRow(m monitor.Monitor, window time.Duration, now time.Time, retenti
 	}
 	requested := check.Window{From: now.Add(-window), To: now}
 	return OverviewRow{
-		Monitor: m,
+		Monitor:       m,
+		IncidentKnown: false,
 		Summary: MonitorSummary{
 			MonitorID:        m.ID,
 			Status:           status,

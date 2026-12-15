@@ -172,7 +172,10 @@ func RunIncidentReader(t *testing.T, repo IncidentStore, now time.Time) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if g := ids(got); len(g) != 2 || g[0] != current.ID || g[1] != spanning.ID {
+		if !got.Complete || got.NextCursor != "" {
+			t.Fatalf("complete=%v next=%q", got.Complete, got.NextCursor)
+		}
+		if g := ids(got.Items); len(g) != 2 || g[0] != current.ID || g[1] != spanning.ID {
 			t.Fatalf("window=%v want [%s %s]", g, current.ID, spanning.ID)
 		}
 		// to before the current incident excludes it.
@@ -180,8 +183,16 @@ func RunIncidentReader(t *testing.T, repo IncidentStore, now time.Time) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if g := ids(got); len(g) != 2 || g[0] != spanning.ID || g[1] != before.ID {
+		if g := ids(got.Items); len(g) != 2 || g[0] != spanning.ID || g[1] != before.ID {
 			t.Fatalf("early window=%v", g)
+		}
+		// Truncation: limit 1 with more overlapping incidents must set Complete=false.
+		short, err := repo.ListByMonitor(ctx, mon, now.Add(-4*time.Hour), now, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if short.Complete || short.NextCursor == "" || len(short.Items) != 1 || short.Items[0].ID != current.ID {
+			t.Fatalf("truncated page=%+v", short)
 		}
 
 		inc, err := repo.GetIncident(ctx, mon, spanning.OpenedAt)

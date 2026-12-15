@@ -48,6 +48,9 @@ export function NeedsAttention({ rows, window }: { rows: OverviewRow[]; window: 
               <span className="tabular">Open {formatDuration((now - Date.parse(row.openIncident.openedAt)) / 1000)}</span>
             </Link>
           )}
+          {!row.openIncidentKnown && !row.openIncident && (
+            <span className="shrink-0 text-xs text-unknown-fg">Incident status unknown</span>
+          )}
         </li>
       ))}
     </ul>

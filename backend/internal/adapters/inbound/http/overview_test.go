@@ -33,13 +33,22 @@ func TestOverview_OwnerScopedCountsAndScope(t *testing.T) {
 		}
 	}
 	scope := body["scope"].(map[string]any)
-	if scope["complete"] != true || scope["monitors"].(float64) != 2 {
+	if scope["complete"] != true || scope["wholeFleet"] != true || scope["hasMore"] != false || scope["monitors"].(float64) != 2 {
 		t.Fatalf("scope=%v", scope)
+	}
+	if body["openIncidentsComplete"] != true || body["openIncidentsUnknown"].(float64) != 0 {
+		t.Fatalf("openIncidents completeness=%v unknown=%v", body["openIncidentsComplete"], body["openIncidentsUnknown"])
 	}
 
 	paged := decode(t, getAs(t, srv, "owner-a", "/api/v1/overview?limit=1").Body.Bytes())
-	if s := paged["scope"].(map[string]any); s["complete"] != false || s["nextCursor"] == "" {
+	if s := paged["scope"].(map[string]any); s["complete"] != false || s["hasMore"] != true || s["wholeFleet"] != false || s["nextCursor"] == "" {
 		t.Fatalf("paged scope=%v", s)
+	}
+	// Walk to the last page: pagination complete but not wholeFleet.
+	next := paged["scope"].(map[string]any)["nextCursor"].(string)
+	last := decode(t, getAs(t, srv, "owner-a", "/api/v1/overview?limit=1&cursor="+next).Body.Bytes())
+	if s := last["scope"].(map[string]any); s["complete"] != true || s["hasMore"] != false || s["wholeFleet"] != false {
+		t.Fatalf("last mid-list scope=%v", s)
 	}
 
 	if rec := getAs(t, srv, "", "/api/v1/overview"); rec.Code != stdhttp.StatusUnauthorized {

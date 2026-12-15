@@ -45,9 +45,11 @@ type incidentDetailResponse struct {
 }
 
 type monitorIncidentsResponse struct {
-	MonitorID string                `json:"monitorId"`
-	Window    summaryWindowResponse `json:"window"`
-	Items     []incidentResponse    `json:"items"`
+	MonitorID  string                `json:"monitorId"`
+	Window     summaryWindowResponse `json:"window"`
+	Items      []incidentResponse    `json:"items"`
+	Complete   bool                  `json:"complete"`
+	NextCursor string                `json:"nextCursor"`
 }
 
 func (s *Server) handleIncidentsCollection(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -159,7 +161,9 @@ func (s *Server) handleMonitorIncidents(w stdhttp.ResponseWriter, r *stdhttp.Req
 			From:     got.From.UTC().Format(time.RFC3339Nano),
 			To:       got.To.UTC().Format(time.RFC3339Nano),
 		},
-		Items: items,
+		Items:      items,
+		Complete:   got.Complete,
+		NextCursor: got.NextCursor,
 	})
 }
 

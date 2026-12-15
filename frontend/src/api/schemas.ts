@@ -144,6 +144,7 @@ export const overviewRowSchema = z.object({
   truncated: z.boolean(),
   recentChecks: z.array(checkSchema),
   openIncident: z.object({ id: z.string(), openedAt: timestamp }).nullable(),
+  openIncidentKnown: z.boolean(),
 });
 export type OverviewRow = z.infer<typeof overviewRowSchema>;
 
@@ -164,6 +165,8 @@ export const overviewSchema = z.object({
   scope: z.object({
     monitors: z.number().int().min(0),
     complete: z.boolean(),
+    hasMore: z.boolean(),
+    wholeFleet: z.boolean(),
     nextCursor: z.string(),
     pageLimit: z.number().int(),
     perMonitorSampleLimit: z.number().int(),
@@ -172,6 +175,8 @@ export const overviewSchema = z.object({
   }),
   counts: statusCountsSchema,
   openIncidents: z.number().int().min(0),
+  openIncidentsUnknown: z.number().int().min(0),
+  openIncidentsComplete: z.boolean(),
   fleet: z.object({
     samples: sampleCountsSchema,
     uptimeRatio: ratio.nullable(),
@@ -223,6 +228,8 @@ export const monitorIncidentListSchema = z.object({
   monitorId: z.string(),
   window: windowRangeSchema,
   items: z.array(incidentSchema),
+  complete: z.boolean(),
+  nextCursor: z.string(),
 });
 export type MonitorIncidentList = z.infer<typeof monitorIncidentListSchema>;
 

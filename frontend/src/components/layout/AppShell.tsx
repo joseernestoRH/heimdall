@@ -81,7 +81,7 @@ function IdentityChip() {
 export function AppShell({ children }: { children: ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { theme, toggle } = useTheme();
-  const { ownerId } = useIdentity();
+  const { ownerId, switching } = useIdentity();
   const queryClient = useQueryClient();
   const pathname = usePathname();
   const [refreshing, setRefreshing] = useState(false);
@@ -175,7 +175,22 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </header>
 
-          <main id="main" tabIndex={-1} key={pathname} className="mx-auto w-full max-w-[1600px] p-3 outline-none sm:p-5">
+          <main
+            id="main"
+            tabIndex={-1}
+            key={pathname}
+            className="relative mx-auto w-full max-w-[1600px] p-3 outline-none sm:p-5"
+            aria-busy={switching || undefined}
+          >
+            {switching && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="absolute inset-0 z-30 flex items-start justify-center bg-background/70 pt-24 text-sm font-medium backdrop-blur-[1px]"
+              >
+                Switching development identity…
+              </div>
+            )}
             {children}
           </main>
           <NoticeRegion />

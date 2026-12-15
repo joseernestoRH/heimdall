@@ -44,6 +44,8 @@ function serveDetail(summary: MonitorSummary, opts: { checks?: Check[] } = {}) {
         monitorId: "m1",
         window: { duration: window, from: "2026-12-14T12:00:00Z", to: T0 },
         items: [incidentFixture()],
+        complete: true,
+        nextCursor: "",
       });
     }),
     http.get(`${API}/monitors/m1/checks`, ({ request }) => {

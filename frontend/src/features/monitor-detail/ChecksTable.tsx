@@ -34,13 +34,21 @@ function Outcome({ c }: { c: Check }) {
 }
 
 /**
- * Newest-first check history inside a range fixed when the table mounts
- * (or the user jumps to now). Paging never moves the range, so pages stay
- * consistent while new checks arrive; the parent remounts it on window change.
+ * Newest-first check history inside a fixed UTC range. Prefer an explicit
+ * server-anchored range (summary/overview window) so tables and charts agree.
+ * Paging never moves the range; the parent remounts on window change.
  */
-export function ChecksTable({ monitorId, window }: { monitorId: string; window: TimeWindow }) {
+export function ChecksTable({
+  monitorId,
+  window,
+  fixedRange,
+}: {
+  monitorId: string;
+  window: TimeWindow;
+  fixedRange?: FixedRange;
+}) {
   const { ownerId, api } = useIdentity();
-  const [range, setRange] = useState<FixedRange>(() => rangeFor(window));
+  const [range, setRange] = useState<FixedRange>(() => fixedRange ?? rangeFor(window));
   const [cursors, setCursors] = useState<string[]>([""]);
   const cursor = cursors.at(-1) ?? "";
 
