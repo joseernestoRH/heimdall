@@ -144,14 +144,24 @@ func RunMonitorRepositoryWithOptions(t *testing.T, repo ports.MonitorRepository,
 			}
 		}
 		next := dueAt.Add(30 * time.Second)
-		claimed, err := repo.ClaimDue(ctx, id, dueAt, next)
+		claimed, err := repo.ClaimDue(ctx, id, dueAt, next, m.Version)
 		if err != nil {
 			t.Fatalf("ClaimDue: %v", err)
 		}
 		if claimed.URL != m.URL {
 			t.Fatalf("claimed URL=%q want %q", claimed.URL, m.URL)
 		}
-		if _, err := repo.ClaimDue(ctx, id, dueAt, next); !errors.Is(err, ports.ErrConflict) {
+		if claimed.Version != m.Version {
+			t.Fatalf("claim must not bump version: got %d want %d", claimed.Version, m.Version)
+		}
+		gotAfterClaim, err := repo.GetByID(ctx, id)
+		if err != nil {
+			t.Fatalf("GetByID after claim: %v", err)
+		}
+		if gotAfterClaim.Version != m.Version {
+			t.Fatalf("stored version after claim=%d want %d", gotAfterClaim.Version, m.Version)
+		}
+		if _, err := repo.ClaimDue(ctx, id, dueAt, next, m.Version); !errors.Is(err, ports.ErrConflict) {
 			t.Fatalf("second ClaimDue error = %v, want conflict", err)
 		}
 		got, err := repo.GetByID(ctx, id)
@@ -160,6 +170,51 @@ func RunMonitorRepositoryWithOptions(t *testing.T, repo ports.MonitorRepository,
 		}
 		if !got.NextCheckAt.Equal(next) {
 			t.Fatalf("NextCheckAt=%v want %v", got.NextCheckAt, next)
+		}
+	})
+
+	t.Run("claim_rejects_stale_configuration_version", func(t *testing.T) {
+		dueAt := time.Date(2026, 12, 13, 11, 30, 0, 0, time.UTC)
+		id := uniqueID(t, "stale-cfg")
+		m := mustMonitor(t, id, "owner-stale", dueAt)
+		if err := repo.Create(ctx, m); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		updated := m
+		updated.URL = "https://example.com/after-update"
+		updated.Interval = 60 * time.Second
+		updated.Timeout = 3 * time.Second
+		updated.UpdatedAt = dueAt.Add(time.Minute)
+		if err := repo.Update(ctx, updated); err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		// Simulate stale ListDue projection still carrying pre-update version + fields.
+		next := dueAt.Add(30 * time.Second)
+		if _, err := repo.ClaimDue(ctx, id, dueAt, next, m.Version); !errors.Is(err, ports.ErrConflict) {
+			t.Fatalf("ClaimDue stale version error = %v, want conflict", err)
+		}
+		got, err := repo.GetByID(ctx, id)
+		if err != nil {
+			t.Fatalf("GetByID: %v", err)
+		}
+		if got.Version != 2 {
+			t.Fatalf("version=%d want 2", got.Version)
+		}
+		if !got.NextCheckAt.Equal(dueAt) {
+			t.Fatalf("NextCheckAt advanced despite stale claim: %v", got.NextCheckAt)
+		}
+		claimed, err := repo.ClaimDue(ctx, id, dueAt, next, got.Version)
+		if err != nil {
+			t.Fatalf("ClaimDue current version: %v", err)
+		}
+		if claimed.URL != "https://example.com/after-update" {
+			t.Fatalf("ALL_OLD URL=%q", claimed.URL)
+		}
+		if claimed.Interval != 60*time.Second || claimed.Timeout != 3*time.Second {
+			t.Fatalf("ALL_OLD interval=%v timeout=%v", claimed.Interval, claimed.Timeout)
+		}
+		if claimed.Version != 2 {
+			t.Fatalf("claim must not bump version: %d", claimed.Version)
 		}
 	})
 

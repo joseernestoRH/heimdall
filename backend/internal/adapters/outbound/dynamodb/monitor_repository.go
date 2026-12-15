@@ -321,9 +321,9 @@ func (r *MonitorRepository) ListDue(ctx context.Context, asOf time.Time, limit i
 	return items, nil
 }
 
-// ClaimDue conditionally advances nextCheckAt and returns the pre-claim monitor
-// configuration (ALL_OLD) so workers never probe a stale GSI projection.
-func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time) (monitor.Monitor, error) {
+// ClaimDue conditionally advances nextCheckAt when enabled, due, and version match.
+// Configuration Version is not incremented. Returns ALL_OLD for authoritative probing.
+func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time, expectedVersion int) (monitor.Monitor, error) {
 	if err := ctx.Err(); err != nil {
 		return monitor.Monitor{}, err
 	}
@@ -341,7 +341,7 @@ func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue
 			attrMonitorID: &types.AttributeValueMemberS{Value: id},
 		},
 		ConditionExpression: aws.String(
-			"attribute_exists(#id) AND #enabled = :true AND #nextCheckAt = :expected",
+			"attribute_exists(#id) AND #enabled = :true AND #nextCheckAt = :expected AND #version = :expectedVersion",
 		),
 		UpdateExpression: aws.String(
 			"SET #nextCheckAt = :next, #dueBucket = :bucket, #dueSk = :dueSk, #updatedAt = :updatedAt",
@@ -354,14 +354,16 @@ func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue
 			"#dueBucket":   attrDueBucket,
 			"#dueSk":       attrDueSK,
 			"#updatedAt":   attrUpdatedAt,
+			"#version":     attrVersion,
 		},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":true":      &types.AttributeValueMemberBOOL{Value: true},
-			":expected":  &types.AttributeValueMemberS{Value: expected},
-			":next":      &types.AttributeValueMemberS{Value: next},
-			":bucket":    &types.AttributeValueMemberS{Value: dueBucketValue},
-			":dueSk":     &types.AttributeValueMemberS{Value: dueSK},
-			":updatedAt": &types.AttributeValueMemberS{Value: time.Now().UTC().Format(timeLayout)},
+			":true":            &types.AttributeValueMemberBOOL{Value: true},
+			":expected":        &types.AttributeValueMemberS{Value: expected},
+			":expectedVersion": versionAttr(expectedVersion),
+			":next":            &types.AttributeValueMemberS{Value: next},
+			":bucket":          &types.AttributeValueMemberS{Value: dueBucketValue},
+			":dueSk":           &types.AttributeValueMemberS{Value: dueSK},
+			":updatedAt":       &types.AttributeValueMemberS{Value: time.Now().UTC().Format(timeLayout)},
 		},
 	})
 	if err != nil {
@@ -381,74 +383,108 @@ func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue
 	return claimed, nil
 }
 
-// ReconcileMissingSchedules backfills enabled monitors missing nextCheckAt (pre-T006).
-// Uses a bounded Scan (startup/migration only — not a hot-path query).
-func (r *MonitorRepository) ReconcileMissingSchedules(ctx context.Context, now time.Time) (int, error) {
+// ReconcileMissingSchedules backfills one Scan page of enabled monitors missing nextCheckAt.
+// Pass NextCursor from the previous page until it is empty. Startup/migration only.
+func (r *MonitorRepository) ReconcileMissingSchedules(ctx context.Context, now time.Time, cursor string, limit int) (ports.ScheduleReconcilePage, error) {
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return ports.ScheduleReconcilePage{}, err
+	}
+	if limit <= 0 {
+		limit = 50
 	}
 	now = now.UTC()
 	next := now.Format(timeLayout)
-	n := 0
+
 	var startKey map[string]types.AttributeValue
-	for page := 0; page < 20; page++ {
-		out, err := r.client.Scan(ctx, &awsdynamodb.ScanInput{
-			TableName:        aws.String(r.tableName),
-			FilterExpression: aws.String("#enabled = :true AND attribute_not_exists(#nextCheckAt)"),
+	if cursor != "" {
+		id, err := decodeReconcileCursor(cursor)
+		if err != nil {
+			return ports.ScheduleReconcilePage{}, err
+		}
+		startKey = map[string]types.AttributeValue{
+			attrMonitorID: &types.AttributeValueMemberS{Value: id},
+		}
+	}
+
+	out, err := r.client.Scan(ctx, &awsdynamodb.ScanInput{
+		TableName: aws.String(r.tableName),
+		// Evaluate all items in the page; filter in application so Examined reflects scan work.
+		ExclusiveStartKey: startKey,
+		Limit:             aws.Int32(int32(limit)),
+	})
+	if err != nil {
+		return ports.ScheduleReconcilePage{}, fmt.Errorf("reconcile scan: %w", err)
+	}
+
+	page := ports.ScheduleReconcilePage{Examined: len(out.Items)}
+	for _, raw := range out.Items {
+		m, err := unmarshalItem(raw)
+		if err != nil {
+			return page, fmt.Errorf("reconcile decode: %w", err)
+		}
+		if !m.Enabled || !m.NextCheckAt.IsZero() {
+			continue
+		}
+		dueSK := dueSortKey(now, m.ID)
+		_, err = r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
+			TableName: aws.String(r.tableName),
+			Key: map[string]types.AttributeValue{
+				attrMonitorID: &types.AttributeValueMemberS{Value: m.ID},
+			},
+			ConditionExpression: aws.String(
+				"attribute_exists(#id) AND #enabled = :true AND attribute_not_exists(#nextCheckAt)",
+			),
+			UpdateExpression: aws.String(
+				"SET #nextCheckAt = :next, #dueBucket = :bucket, #dueSk = :dueSk",
+			),
 			ExpressionAttributeNames: map[string]string{
+				"#id":          attrMonitorID,
 				"#enabled":     attrEnabled,
 				"#nextCheckAt": attrNextCheckAt,
+				"#dueBucket":   attrDueBucket,
+				"#dueSk":       attrDueSK,
 			},
 			ExpressionAttributeValues: map[string]types.AttributeValue{
-				":true": &types.AttributeValueMemberBOOL{Value: true},
+				":true":   &types.AttributeValueMemberBOOL{Value: true},
+				":next":   &types.AttributeValueMemberS{Value: next},
+				":bucket": &types.AttributeValueMemberS{Value: dueBucketValue},
+				":dueSk":  &types.AttributeValueMemberS{Value: dueSK},
 			},
-			ExclusiveStartKey: startKey,
-			Limit:             aws.Int32(50),
 		})
 		if err != nil {
-			return n, fmt.Errorf("reconcile scan: %w", err)
-		}
-		for _, raw := range out.Items {
-			m, err := unmarshalItem(raw)
-			if err != nil {
+			var cond *types.ConditionalCheckFailedException
+			if errors.As(err, &cond) {
+				page.Conflicts++
 				continue
 			}
-			dueSK := dueSortKey(now, m.ID)
-			_, err = r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
-				TableName: aws.String(r.tableName),
-				Key: map[string]types.AttributeValue{
-					attrMonitorID: &types.AttributeValueMemberS{Value: m.ID},
-				},
-				ConditionExpression: aws.String(
-					"attribute_exists(#id) AND #enabled = :true AND attribute_not_exists(#nextCheckAt)",
-				),
-				UpdateExpression: aws.String(
-					"SET #nextCheckAt = :next, #dueBucket = :bucket, #dueSk = :dueSk",
-				),
-				ExpressionAttributeNames: map[string]string{
-					"#id":          attrMonitorID,
-					"#enabled":     attrEnabled,
-					"#nextCheckAt": attrNextCheckAt,
-					"#dueBucket":   attrDueBucket,
-					"#dueSk":       attrDueSK,
-				},
-				ExpressionAttributeValues: map[string]types.AttributeValue{
-					":true":   &types.AttributeValueMemberBOOL{Value: true},
-					":next":   &types.AttributeValueMemberS{Value: next},
-					":bucket": &types.AttributeValueMemberS{Value: dueBucketValue},
-					":dueSk":  &types.AttributeValueMemberS{Value: dueSK},
-				},
-			})
-			if err == nil {
-				n++
-			}
+			return page, fmt.Errorf("reconcile update %s: %w", m.ID, err)
 		}
-		if len(out.LastEvaluatedKey) == 0 {
-			break
-		}
-		startKey = out.LastEvaluatedKey
+		page.Updated++
 	}
-	return n, nil
+	if len(out.LastEvaluatedKey) > 0 {
+		idAttr, ok := out.LastEvaluatedKey[attrMonitorID].(*types.AttributeValueMemberS)
+		if !ok || strings.TrimSpace(idAttr.Value) == "" {
+			return page, fmt.Errorf("reconcile scan: missing monitorId in LastEvaluatedKey")
+		}
+		page.NextCursor = encodeReconcileCursor(idAttr.Value)
+	}
+	return page, nil
+}
+
+func encodeReconcileCursor(monitorID string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(monitorID))
+}
+
+func decodeReconcileCursor(raw string) (string, error) {
+	decoded, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid reconcile cursor: %w", err)
+	}
+	id := strings.TrimSpace(string(decoded))
+	if id == "" {
+		return "", fmt.Errorf("invalid reconcile cursor: empty")
+	}
+	return id, nil
 }
 
 func normalizeLimit(limit int) int {

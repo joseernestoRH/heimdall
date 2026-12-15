@@ -62,7 +62,7 @@ func run() error {
 	clk := clock.System{}
 	ids := idgen.UUID{}
 	retention := time.Duration(cfg.CheckRetentionDays) * 24 * time.Hour
-	runDue := usecases.NewRunDueCheck(checksRepo, probe, clk, retention)
+	runDue := usecases.NewRunDueCheck(checksRepo, probe, clk, retention, cfg.ShutdownTimeout)
 
 	var monitorsAPI *httpserver.MonitorAPI
 	if cfg.DevOwnerAuth {
@@ -165,7 +165,7 @@ func run() error {
 			}
 		case <-shutdownCtx.Done():
 			logger.Warn("shutdown drain timed out", "remaining", expect)
-			return nil
+			return fmt.Errorf("graceful shutdown exceeded deadline (%s): %w", cfg.ShutdownTimeout, shutdownCtx.Err())
 		}
 	}
 

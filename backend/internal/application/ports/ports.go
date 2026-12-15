@@ -40,12 +40,22 @@ type MonitorListPage struct {
 // Delete removes a monitor when expectedVersion matches the stored version.
 // Missing IDs return ErrNotFound; a stale expectedVersion returns ErrConflict.
 //
+// ScheduleReconcilePage is one batch of pre-T006 schedule backfill work.
+// NextCursor empty means reconciliation is complete for this pass.
+type ScheduleReconcilePage struct {
+	Updated    int
+	Examined   int
+	Conflicts  int // expected conditional races; not failures
+	NextCursor string
+}
+
 // ListDue returns enabled monitors with NextCheckAt <= asOf, ordered by NextCheckAt.
-// ClaimDue advances NextCheckAt when the stored due still equals expectedDue and
-// returns the authoritative pre-claim monitor configuration (URL, timeout, etc.).
-// Conflict means another claim won or the monitor is no longer claimable.
-// ReconcileMissingSchedules backfills enabled monitors that lack nextCheckAt
-// (pre-T006 rows); safe to call at scheduler start (may use a bounded scan).
+// ClaimDue advances NextCheckAt when enabled, expectedDue, and expectedVersion still
+// match the stored item, and returns the authoritative pre-claim configuration
+// (ALL_OLD). Claims must not increment configuration Version. Conflict means the
+// monitor changed after ListDue (version/due/enabled) or another claim won.
+// ReconcileMissingSchedules backfills enabled monitors lacking nextCheckAt in
+// resumable pages (caller loops until NextCursor is empty).
 type MonitorRepository interface {
 	Create(ctx context.Context, m monitor.Monitor) error
 	GetByID(ctx context.Context, id string) (monitor.Monitor, error)
@@ -53,8 +63,8 @@ type MonitorRepository interface {
 	Delete(ctx context.Context, id string, expectedVersion int) error
 	ListByOwner(ctx context.Context, ownerID string, limit int, cursor string) (MonitorListPage, error)
 	ListDue(ctx context.Context, asOf time.Time, limit int) ([]monitor.Monitor, error)
-	ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time) (monitor.Monitor, error)
-	ReconcileMissingSchedules(ctx context.Context, now time.Time) (int, error)
+	ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time, expectedVersion int) (monitor.Monitor, error)
+	ReconcileMissingSchedules(ctx context.Context, now time.Time, cursor string, limit int) (ScheduleReconcilePage, error)
 }
 
 // CheckRepository appends idempotent check outcomes.

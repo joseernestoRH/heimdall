@@ -108,7 +108,7 @@ func mustMonitor(t *testing.T, id string, next time.Time, interval time.Duration
 
 func startSched(t *testing.T, monitors ports.MonitorRepository, checks ports.CheckRepository, probe ports.ProbeClient, clk ports.Clock, workers int, tickCh *manualTicker) context.CancelFunc {
 	t.Helper()
-	runner := usecases.NewRunDueCheck(checks, probe, clk, 7*24*time.Hour)
+	runner := usecases.NewRunDueCheck(checks, probe, clk, 7*24*time.Hour, 5*time.Second)
 	sched := scheduler.New(monitors, runner, clk, scheduler.Options{
 		Tick:    time.Hour,
 		Workers: workers,
@@ -283,12 +283,77 @@ func TestScheduler_CatchUpAtMostOne(t *testing.T) {
 	}
 }
 
+// staleListDueRepo simulates a lagged GSI projection that still carries the
+// previous version/URL/interval/timeout after the base item was updated.
+type staleListDueRepo struct {
+	ports.MonitorRepository
+	stale map[string]monitor.Monitor
+}
+
+func (r *staleListDueRepo) ListDue(ctx context.Context, asOf time.Time, limit int) ([]monitor.Monitor, error) {
+	due, err := r.MonitorRepository.ListDue(ctx, asOf, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]monitor.Monitor, len(due))
+	for i, m := range due {
+		if stale, ok := r.stale[m.ID]; ok {
+			out[i] = stale
+			continue
+		}
+		out[i] = m
+	}
+	return out, nil
+}
+
+func TestScheduler_StaleConfigurationVersionSkipsProbe(t *testing.T) {
+	start := time.Date(2026, 12, 14, 19, 0, 0, 0, time.UTC)
+	clk := &fakeClock{now: start}
+	inner := memory.NewMonitorRepository()
+	checks := memory.NewCheckRepository()
+	probe := &fakeProbe{}
+
+	m := mustMonitor(t, "stale-cfg", start, time.Minute)
+	_ = inner.Create(context.Background(), m)
+	updated := m
+	updated.URL = "https://example.com/changed"
+	updated.Interval = 2 * time.Minute
+	updated.Timeout = 5 * time.Second
+	if err := inner.Update(context.Background(), updated); err != nil {
+		t.Fatal(err)
+	}
+
+	monitors := &staleListDueRepo{
+		MonitorRepository: inner,
+		stale: map[string]monitor.Monitor{
+			// Lagged projection still shows pre-update configuration + version.
+			"stale-cfg": m,
+		},
+	}
+
+	tick := &manualTicker{ch: make(chan time.Time, 4), stopped: make(chan struct{})}
+	cancel := startSched(t, monitors, checks, probe, clk, 2, tick)
+	defer cancel()
+	tick.Tick()
+	time.Sleep(50 * time.Millisecond)
+	if probe.calls.Load() != 0 {
+		t.Fatalf("stale GSI projection must not probe: calls=%d", probe.calls.Load())
+	}
+	got, _ := inner.GetByID(context.Background(), "stale-cfg")
+	if got.Version != 2 {
+		t.Fatalf("version=%d", got.Version)
+	}
+	if !got.NextCheckAt.Equal(start) {
+		t.Fatalf("NextCheckAt advanced despite stale claim: %v", got.NextCheckAt)
+	}
+}
+
 func TestScheduler_CRUDCannotRewindNextCheckAt(t *testing.T) {
 	start := time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)
 	monitors := memory.NewMonitorRepository()
 	m := mustMonitor(t, "race", start, time.Minute)
 	_ = monitors.Create(context.Background(), m)
-	_, err := monitors.ClaimDue(context.Background(), "race", start, start.Add(time.Minute))
+	_, err := monitors.ClaimDue(context.Background(), "race", start, start.Add(time.Minute), m.Version)
 	if err != nil {
 		t.Fatal(err)
 	}

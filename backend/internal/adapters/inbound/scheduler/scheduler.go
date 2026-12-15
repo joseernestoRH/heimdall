@@ -88,12 +88,13 @@ func New(monitors ports.MonitorRepository, runner *usecases.RunDueCheck, clock p
 	}
 }
 
+const reconcilePageSize = 100
+
 // Run blocks until ctx is cancelled, then waits for in-flight workers.
 func (s *Scheduler) Run(ctx context.Context) error {
-	if n, err := s.monitors.ReconcileMissingSchedules(ctx, s.clock.Now().UTC()); err != nil {
+	if err := s.reconcileSchedules(ctx); err != nil {
 		s.logger.Error("schedule reconcile failed", "err", err)
-	} else if n > 0 {
-		s.logger.Info("backfilled missing nextCheckAt", "count", n)
+		// Continue: monitors that already have schedules remain dispatchable.
 	}
 
 	sem := make(chan struct{}, s.workers)
@@ -118,6 +119,52 @@ func (s *Scheduler) Run(ctx context.Context) error {
 		case <-ticker.C():
 		}
 	}
+}
+
+func (s *Scheduler) reconcileSchedules(ctx context.Context) error {
+	now := s.clock.Now().UTC()
+	cursor := ""
+	totalUpdated, totalExamined, totalConflicts, pages := 0, 0, 0, 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		page, err := s.monitors.ReconcileMissingSchedules(ctx, now, cursor, reconcilePageSize)
+		if err != nil {
+			s.logger.Error("schedule reconcile page failed",
+				"err", err,
+				"page", pages,
+				"updated", totalUpdated,
+				"examined", totalExamined,
+				"conflicts", totalConflicts,
+			)
+			return err
+		}
+		pages++
+		totalUpdated += page.Updated
+		totalExamined += page.Examined
+		totalConflicts += page.Conflicts
+		s.logger.Info("schedule reconcile page",
+			"page", pages,
+			"updated", page.Updated,
+			"examined", page.Examined,
+			"conflicts", page.Conflicts,
+			"hasMore", page.NextCursor != "",
+		)
+		if page.NextCursor == "" {
+			break
+		}
+		cursor = page.NextCursor
+	}
+	if totalUpdated > 0 || totalExamined > 0 {
+		s.logger.Info("schedule reconcile complete",
+			"updated", totalUpdated,
+			"examined", totalExamined,
+			"conflicts", totalConflicts,
+			"pages", pages,
+		)
+	}
+	return nil
 }
 
 func (s *Scheduler) dispatch(ctx context.Context, sem chan struct{}, wg *sync.WaitGroup) {
@@ -157,7 +204,7 @@ func (s *Scheduler) dispatch(ctx context.Context, sem chan struct{}, wg *sync.Wa
 		claimNow := s.clock.Now().UTC()
 		nextDue := claimNow.Add(m.Interval)
 
-		claimed, err := s.monitors.ClaimDue(ctx, m.ID, scheduledAt, nextDue)
+		claimed, err := s.monitors.ClaimDue(ctx, m.ID, scheduledAt, nextDue, m.Version)
 		if err != nil {
 			<-sem
 			s.endMonitor(m.ID)

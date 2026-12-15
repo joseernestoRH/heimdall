@@ -119,16 +119,19 @@ func (r *fakeRepo) ListDue(_ context.Context, asOf time.Time, limit int) ([]moni
 	return nil, nil
 }
 
-func (r *fakeRepo) ClaimDue(_ context.Context, id string, expectedDue, nextDue time.Time) (monitor.Monitor, error) {
+func (r *fakeRepo) ClaimDue(_ context.Context, id string, expectedDue, nextDue time.Time, expectedVersion int) (monitor.Monitor, error) {
 	_ = id
 	_ = expectedDue
 	_ = nextDue
+	_ = expectedVersion
 	return monitor.Monitor{}, ports.ErrNotFound
 }
 
-func (r *fakeRepo) ReconcileMissingSchedules(_ context.Context, now time.Time) (int, error) {
+func (r *fakeRepo) ReconcileMissingSchedules(_ context.Context, now time.Time, cursor string, limit int) (ports.ScheduleReconcilePage, error) {
 	_ = now
-	return 0, nil
+	_ = cursor
+	_ = limit
+	return ports.ScheduleReconcilePage{}, nil
 }
 
 func TestCreateMonitorPersistsNormalizedConfiguration(t *testing.T) {

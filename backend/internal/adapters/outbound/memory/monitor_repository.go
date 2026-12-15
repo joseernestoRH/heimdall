@@ -217,9 +217,9 @@ func (r *MonitorRepository) ListDue(ctx context.Context, asOf time.Time, limit i
 	return due, nil
 }
 
-// ClaimDue advances NextCheckAt when the stored due still matches expectedDue.
-// Returns the authoritative pre-claim monitor (URL/timeout/interval) for probing.
-func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time) (monitor.Monitor, error) {
+// ClaimDue advances NextCheckAt when enabled, expectedDue, and expectedVersion match.
+// Configuration Version is not incremented. Returns the pre-claim monitor.
+func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time, expectedVersion int) (monitor.Monitor, error) {
 	if err := ctx.Err(); err != nil {
 		return monitor.Monitor{}, err
 	}
@@ -235,7 +235,7 @@ func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue
 	if !ok {
 		return monitor.Monitor{}, ports.ErrNotFound
 	}
-	if !current.Enabled {
+	if !current.Enabled || current.Version != expectedVersion {
 		return monitor.Monitor{}, ports.ErrConflict
 	}
 	if current.NextCheckAt.IsZero() || !current.NextCheckAt.Equal(expectedDue.UTC()) {
@@ -244,28 +244,56 @@ func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue
 	claimed := current
 	current.NextCheckAt = nextDue.UTC()
 	current.UpdatedAt = time.Now().UTC()
+	// Version intentionally unchanged — claims are not configuration updates.
 	r.items[id] = current
 	return claimed, nil
 }
 
-// ReconcileMissingSchedules sets nextCheckAt=now for enabled monitors lacking a schedule.
-func (r *MonitorRepository) ReconcileMissingSchedules(ctx context.Context, now time.Time) (int, error) {
+// ReconcileMissingSchedules backfills one page of enabled monitors lacking nextCheckAt.
+// Cursor is the last processed monitor ID (lexicographic); empty starts from the beginning.
+func (r *MonitorRepository) ReconcileMissingSchedules(ctx context.Context, now time.Time, cursor string, limit int) (ports.ScheduleReconcilePage, error) {
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return ports.ScheduleReconcilePage{}, err
+	}
+	if limit <= 0 {
+		limit = 50
 	}
 	now = now.UTC()
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	n := 0
-	for id, m := range r.items {
+
+	ids := make([]string, 0, len(r.items))
+	for id := range r.items {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	page := ports.ScheduleReconcilePage{}
+	started := cursor == ""
+	var lastID string
+	for _, id := range ids {
+		if !started {
+			if id == cursor {
+				started = true
+			}
+			continue
+		}
+		if page.Examined >= limit {
+			page.NextCursor = lastID
+			return page, nil
+		}
+		page.Examined++
+		lastID = id
+		m := r.items[id]
 		if !m.Enabled || !m.NextCheckAt.IsZero() {
 			continue
 		}
 		m.NextCheckAt = now
 		r.items[id] = m
-		n++
+		page.Updated++
 	}
-	return n, nil
+	return page, nil
 }
 
 const timeLayout = "2006-01-02T15:04:05.000000000Z"

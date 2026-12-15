@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -44,6 +45,9 @@ const (
 	defaultSchedulerWorkers   = 32
 	defaultSchedulerTick      = time.Second
 	defaultCheckRetentionDays = 7
+
+	maxSchedulerWorkers   = 10_000
+	maxCheckRetentionDays = 3650
 )
 
 // Config holds process-level runtime settings loaded from the environment.
@@ -177,17 +181,17 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	schedulerWorkers := defaultSchedulerWorkers
 	workersFromScheduler := false
 	if raw := strings.TrimSpace(getenv(envSchedulerWorkers)); raw != "" {
-		var n int
-		if _, scanErr := fmt.Sscanf(raw, "%d", &n); scanErr != nil || n <= 0 {
-			return Config{}, fmt.Errorf("invalid %s: %q", envSchedulerWorkers, raw)
+		n, parseErr := parsePositiveInt(envSchedulerWorkers, raw, maxSchedulerWorkers)
+		if parseErr != nil {
+			return Config{}, parseErr
 		}
 		schedulerWorkers = n
 		workersFromScheduler = true
 	}
 	if raw := strings.TrimSpace(getenv(envProbeMaxConcurrent)); raw != "" {
-		var n int
-		if _, scanErr := fmt.Sscanf(raw, "%d", &n); scanErr != nil || n <= 0 {
-			return Config{}, fmt.Errorf("invalid %s: %q", envProbeMaxConcurrent, raw)
+		n, parseErr := parsePositiveInt(envProbeMaxConcurrent, raw, maxSchedulerWorkers)
+		if parseErr != nil {
+			return Config{}, parseErr
 		}
 		if workersFromScheduler && n != schedulerWorkers {
 			return Config{}, fmt.Errorf("%s (%d) conflicts with %s (%d); use %s only",
@@ -209,9 +213,9 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 
 	retentionDays := defaultCheckRetentionDays
 	if raw := strings.TrimSpace(getenv(envCheckRetentionDays)); raw != "" {
-		var n int
-		if _, scanErr := fmt.Sscanf(raw, "%d", &n); scanErr != nil || n <= 0 {
-			return Config{}, fmt.Errorf("invalid %s: %q", envCheckRetentionDays, raw)
+		n, parseErr := parsePositiveInt(envCheckRetentionDays, raw, maxCheckRetentionDays)
+		if parseErr != nil {
+			return Config{}, parseErr
 		}
 		retentionDays = n
 	}
@@ -286,4 +290,18 @@ func parseMonitorStore(raw string) (string, error) {
 	default:
 		return "", fmt.Errorf("invalid %s: %q (supported: %s, %s)", envMonitorStore, raw, MonitorStoreMemory, MonitorStoreDynamoDB)
 	}
+}
+
+func parsePositiveInt(envName, raw string, max int) (int, error) {
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s: %q", envName, raw)
+	}
+	if n <= 0 {
+		return 0, fmt.Errorf("invalid %s: must be greater than zero", envName)
+	}
+	if n > max {
+		return 0, fmt.Errorf("invalid %s: must be <= %d", envName, max)
+	}
+	return n, nil
 }

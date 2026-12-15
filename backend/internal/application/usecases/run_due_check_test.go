@@ -49,7 +49,7 @@ func TestRunDueCheck_PersistsClassifiedResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	probe := stubProbe{res: check.Unhealthy(check.ReasonTimeout, nil, 50*time.Millisecond, now)}
-	uc := usecases.NewRunDueCheck(checks, probe, clock.System{}, 7*24*time.Hour)
+	uc := usecases.NewRunDueCheck(checks, probe, clock.System{}, 7*24*time.Hour, 5*time.Second)
 	rec, err := uc.Execute(context.Background(), m, now)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestRunDueCheck_PersistsClassifiedResult(t *testing.T) {
 	}
 }
 
-func TestRunDueCheck_CancelBeforeDispatchNoPersist(t *testing.T) {
+func TestRunDueCheck_CancelAfterClaimPersistsCanceled(t *testing.T) {
 	checks := memory.NewCheckRepository()
 	now := time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)
 	m, _ := monitor.NewMonitor(monitor.NewMonitorInput{
@@ -69,14 +69,17 @@ func TestRunDueCheck_CancelBeforeDispatchNoPersist(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	uc := usecases.NewRunDueCheck(checks, stubProbe{}, clock.System{}, 24*time.Hour)
-	_, err := uc.Execute(ctx, m, now)
-	if err == nil {
-		t.Fatal("expected error")
+	uc := usecases.NewRunDueCheck(checks, stubProbe{}, clock.System{}, 24*time.Hour, 5*time.Second)
+	rec, err := uc.Execute(ctx, m, now)
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if rec.FailureReason != check.ReasonCanceled {
+		t.Fatalf("reason=%q want canceled", rec.FailureReason)
 	}
 	listed, _ := checks.ListByMonitor(context.Background(), "m2", 10)
-	if len(listed) != 0 {
-		t.Fatalf("persisted=%d want 0", len(listed))
+	if len(listed) != 1 {
+		t.Fatalf("persisted=%d want 1", len(listed))
 	}
 }
 
@@ -90,7 +93,7 @@ func TestRunDueCheck_CancelDuringProbeStillPersists(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	probe := stubProbe{hangOn: ctx}
-	uc := usecases.NewRunDueCheck(checks, probe, clock.System{}, 24*time.Hour)
+	uc := usecases.NewRunDueCheck(checks, probe, clock.System{}, 24*time.Hour, 5*time.Second)
 
 	done := make(chan error, 1)
 	go func() {
