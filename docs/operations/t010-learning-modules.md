@@ -22,8 +22,8 @@
 **Exercise:** assemble tests for LEK short pages; dry-run non-mutating flag.
 
 ## D — OCI / Compose / graceful shutdown
-**Pattern:** Multi-stage non-root Dockerfiles; Compose with Dex + DynamoDB Local (dev-only).  
-**Code:** `backend/Dockerfile`, `frontend/Dockerfile`, `infrastructure/local/`.
+**Pattern:** Multi-stage non-root Dockerfiles; Compose with Keycloak (reference) + DynamoDB Local (dev-only); K8s manifests share the same images.  
+**Code:** `backend/Dockerfile`, `frontend/Dockerfile`, `infrastructure/local/`, `infrastructure/k8s/`.
 
 ## E — Terraform / ECS
 **Pattern:** Sibling Fargate services, ALB, PITR DynamoDB, least-privilege task role, scheduler `desired_count=1`.  
@@ -36,3 +36,10 @@
 ## G — CI / load / release gates
 **Pattern:** Terraform validate workflow; k6 local smoke; staging AC-16 blocked until apply auth.  
 **Code:** `.github/workflows/t010-release.yml`, `loadtests/smoke.js`, `docs/operations/release-gate-checklist.md`.
+
+## H — Demo Lab / fault injection
+**Pattern:** Real fixture HTTP services + loopback controller; exact IP:port SSRF allowlist in `demolab`-tagged binaries only; Keycloak users; idempotent API seed; live scheduler/incidents/webhooks.  
+**Alternatives:** WireMock/Testcontainers (heavier); synthetic `HEIMDALL_DEV_FIXTURES` (no real probes).  
+**Spring analogy:** Actuator health + WireMock stubs.  
+**Code:** `infrastructure/local/demo/`, ADR-0010, `docs/operations/demo-lab.md`.  
+**Exercise:** Inject 503 until incident opens; restore 200 until resolved; correlate checks and webhook deliveries; repeat with slow-200 and explain latency ≠ unhealthy.

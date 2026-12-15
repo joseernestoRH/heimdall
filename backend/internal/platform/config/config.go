@@ -75,6 +75,8 @@ const (
 	maxCheckRetentionDays = 3650
 )
 
+// OIDC / demo env names are declared in oidc.go and demolab.go.
+
 // Config holds process-level runtime settings loaded from the environment.
 type Config struct {
 	HTTPAddr        string
@@ -144,6 +146,20 @@ type Config struct {
 	// DevFixtures seeds labeled synthetic data at startup ("" disables).
 	// Local development only; see ValidateDevFixtures.
 	DevFixtures string
+
+	// AuthMode is "dev" (loopback owner header) or "oidc" (JWT + membership).
+	AuthMode string
+	// OIDCIssuer / OIDCAudience / OIDCJWKSURL configure access-token validation.
+	OIDCIssuer   string
+	OIDCAudience string
+	OIDCJWKSURL  string
+	// Memberships are env-loaded grants for local/demo (not a production directory).
+	Memberships []MembershipGrant
+
+	// DemoLab enables the isolated Compose demo profile (real probes + fixtures).
+	DemoLab bool
+	// DemoFixtureAllowlistRaw is a CSV of exact IP:port entries (no CIDR).
+	DemoFixtureAllowlistRaw string
 }
 
 // Load reads configuration from process environment variables.
@@ -339,6 +355,19 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 
+	authMode, err := parseAuthMode(getenv(envAuthMode), devOwnerAuth)
+	if err != nil {
+		return Config{}, err
+	}
+	memberships, err := ParseMemberships(getenv(envMemberships))
+	if err != nil {
+		return Config{}, err
+	}
+	demoLab, err := parseBoolEnv(envDemoLab, getenv(envDemoLab))
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		HTTPAddr:                 addr,
 		LogLevel:                 level,
@@ -371,6 +400,13 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		SchedulerTick:             schedulerTick,
 		CheckRetentionDays:        retentionDays,
 		DevFixtures:               strings.TrimSpace(getenv(envDevFixtures)),
+		AuthMode:                  authMode,
+		OIDCIssuer:                strings.TrimSpace(getenv(envOIDCIssuer)),
+		OIDCAudience:              strings.TrimSpace(getenv(envOIDCAudience)),
+		OIDCJWKSURL:               strings.TrimSpace(getenv(envOIDCJWKSURL)),
+		Memberships:               memberships,
+		DemoLab:                   demoLab,
+		DemoFixtureAllowlistRaw:   strings.TrimSpace(getenv(envDemoFixtureAllowlist)),
 	}
 	if err := cfg.validateStoreConsistency(); err != nil {
 		return Config{}, err
@@ -379,6 +415,12 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	if err := cfg.ValidateDevFixtures(); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.ValidateAuthMode(); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.ValidateDemoLab(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

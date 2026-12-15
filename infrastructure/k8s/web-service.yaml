@@ -1,0 +1,20 @@
+# Console Service. The OpenShift Route overlay targets this Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: heimdall-web
+  namespace: heimdall
+  labels:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/component: web
+    app.kubernetes.io/part-of: heimdall
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/component: web
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+      protocol: TCP

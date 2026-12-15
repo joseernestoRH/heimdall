@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 import { DEFAULT_DEV_OWNER, DEV_OWNER_COOKIE } from "@/identity/dev-cookie";
+import { authMode } from "@/identity/oidc/config";
+import { openSession, SESSION_COOKIE } from "@/identity/oidc/session";
 import { ownerIdSchema } from "@/identity/identity-schema";
 import { MAX_PROXY_BODY_BYTES, ProxyBodyError, readBoundedBody } from "@/lib/proxyBody";
 import { EXPECTED_OWNER_HEADER, requireExpectedOwner } from "@/lib/proxyIdentity";
@@ -17,16 +19,50 @@ function defaultUpstream(): string {
   return process.env.HEIMDALL_API_PROXY ?? "http://127.0.0.1:8080";
 }
 
-async function proxy(req: NextRequest, path: string[]): Promise<Response> {
-  // Production auth is T010. Refuse to forward any API traffic from this
-  // console until then — even if someone bypasses the blocked UI.
-  if (process.env.NODE_ENV === "production") {
-    return NextResponse.json(
-      { error: { code: "unauthorized", message: "Production authentication is not configured yet." } },
-      { status: 401 },
-    );
+async function resolveIdentity(req: NextRequest): Promise<
+  | { ok: true; ownerId: string; bearer?: string }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const mode = authMode();
+  if (mode === "oidc") {
+    const secret = process.env.HEIMDALL_SESSION_SECRET ?? "";
+    const jar = await cookies();
+    const raw = jar.get(SESSION_COOKIE)?.value;
+    if (!raw || !secret) {
+      return { ok: false, status: 401, code: "unauthorized", message: "Sign in required." };
+    }
+    const session = openSession(raw, secret);
+    if (!session) {
+      return { ok: false, status: 401, code: "unauthorized", message: "Session expired." };
+    }
+    const identity = requireExpectedOwner(req.headers.get(EXPECTED_OWNER_HEADER), session.ownerId);
+    if (!identity.ok) {
+      return { ok: false, status: identity.status, code: identity.code, message: identity.message };
+    }
+    return { ok: true, ownerId: session.ownerId, bearer: session.accessToken };
   }
 
+  if (process.env.NODE_ENV === "production") {
+    return {
+      ok: false,
+      status: 401,
+      code: "unauthorized",
+      message: "Production authentication is not configured yet.",
+    };
+  }
+
+  const jar = await cookies();
+  const raw = jar.get(DEV_OWNER_COOKIE)?.value;
+  const parsed = ownerIdSchema.safeParse(raw);
+  const ownerId = parsed.success ? parsed.data : DEFAULT_DEV_OWNER;
+  const identity = requireExpectedOwner(req.headers.get(EXPECTED_OWNER_HEADER), ownerId);
+  if (!identity.ok) {
+    return { ok: false, status: identity.status, code: identity.code, message: identity.message };
+  }
+  return { ok: true, ownerId };
+}
+
+async function proxy(req: NextRequest, path: string[]): Promise<Response> {
   // Deadline covers body read + upstream round-trip so slow uploads cannot hang.
   const timeout = AbortSignal.timeout(PROXY_TIMEOUT_MS);
   const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
@@ -41,18 +77,14 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
     );
   }
 
-  const jar = await cookies();
-  const raw = jar.get(DEV_OWNER_COOKIE)?.value;
-  const parsed = ownerIdSchema.safeParse(raw);
-  const ownerId = parsed.success ? parsed.data : DEFAULT_DEV_OWNER;
-
-  const identity = requireExpectedOwner(req.headers.get(EXPECTED_OWNER_HEADER), ownerId);
-  if (!identity.ok) {
+  const resolved = await resolveIdentity(req);
+  if (!resolved.ok) {
     return NextResponse.json(
-      { error: { code: identity.code, message: identity.message } },
-      { status: identity.status },
+      { error: { code: resolved.code, message: resolved.message } },
+      { status: resolved.status },
     );
   }
+  const { ownerId, bearer } = resolved;
 
   const target = new URL(`/api/v1/${path.map(encodeURIComponent).join("/")}`, upstreamBase);
   target.search = req.nextUrl.search;
@@ -64,8 +96,9 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
   if (ifMatch) headers.set("if-match", ifMatch);
   const accept = req.headers.get("accept");
   if (accept) headers.set("accept", accept);
-  // Server-injected identity; ignore any client-supplied owner header.
+  // Server-injected identity; ignore any client-supplied owner/Authorization.
   headers.set(OWNER_HEADER, ownerId);
+  if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
 
   let body: ArrayBuffer | null = null;
   if (req.method !== "GET" && req.method !== "HEAD") {

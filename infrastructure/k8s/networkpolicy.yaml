@@ -1,0 +1,112 @@
+# Namespace network policy (T010 / AC-18).
+#
+# Limitations — read before relying on this file:
+# - Enforcement depends on the CNI. A cluster that ignores NetworkPolicy
+#   (some Flannel and older Docker installs) leaves these rules inert.
+# - Policies combine with OR. The empty ingress policy plus the allow
+#   policies below is default-deny ingress, not an extra deny after an allow.
+# - Egress allows DNS and TCP/443 to any destination, plus web → API :8080.
+#   It is not a host allowlist. DynamoDB, the OIDC issuer and HTTPS probe
+#   targets are indistinguishable from any other :443 destination.
+# - Monitor probes and webhooks on ports other than 443 (including HTTP/80)
+#   are denied. Add an explicit egress rule for an approved port. Do not
+#   open link-local or metadata ranges to compensate.
+# - DNS is allowed only toward namespaces labeled
+#   kubernetes.io/metadata.name=kube-system (typical Kubernetes) or
+#   openshift-dns (OpenShift). Node-local DNS (link-local) is not allowed.
+#   Add a single ipBlock for the cluster DNS address if resolution fails.
+# - Ingress to the console allows namespaces labeled
+#   network.openshift.io/policy-group=ingress (OpenShift sets this on
+#   openshift-ingress). Other ingress controllers must carry that label
+#   or this rule must be edited. The API has no ingress except from web.
+# - Kubelet probes are expected to bypass NetworkPolicy. If a CNI blocks
+#   them, health checks fail closed until that CNI exception exists.
+# - These rules do not replace the application's SSRF controls.
+# - IPv6 and host-network pods are outside this policy.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: heimdall
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-web-to-api
+  namespace: heimdall
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: heimdall
+      app.kubernetes.io/component: api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: heimdall
+              app.kubernetes.io/component: web
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-web
+  namespace: heimdall
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: heimdall
+      app.kubernetes.io/component: web
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              network.openshift.io/policy-group: ingress
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-https-and-api-egress
+  namespace: heimdall
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: heimdall
+              app.kubernetes.io/component: api
+      ports:
+        - protocol: TCP
+          port: 8080

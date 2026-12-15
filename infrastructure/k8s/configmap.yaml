@@ -1,0 +1,70 @@
+# Non-secret process config (T010 / AC-18).
+# Replace every placeholder before a real start. No credentials belong here.
+# HEIMDALL_WEBHOOK_URL, static DynamoDB keys, the console session secret and
+# the OIDC client secret are secretKeyRef entries on the Deployments.
+# HEIMDALL_MEMBERSHIPS is omitted on purpose: it is an authorization grant
+# list, and an empty list denies every authenticated caller.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: heimdall-api
+  namespace: heimdall
+  labels:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: heimdall
+data:
+  HEIMDALL_HOSTED: "true"
+  # Hosted mode requires oidc. The process reads HEIMDALL_OIDC_JWKS_URL
+  # (not HEIMDALL_OIDC_JWKS_URI). example.invalid is a reserved placeholder
+  # domain, not a live issuer.
+  HEIMDALL_AUTH_MODE: "oidc"
+  HEIMDALL_DEV_OWNER_AUTH: "false"
+  HEIMDALL_OIDC_ISSUER: "https://oidc.example.invalid"
+  HEIMDALL_OIDC_AUDIENCE: "heimdall-api"
+  HEIMDALL_OIDC_JWKS_URL: "https://oidc.example.invalid/keys"
+  HEIMDALL_OIDC_CLIENT_ID: "heimdall-console"
+  HEIMDALL_HTTP_ADDR: ":8080"
+  HEIMDALL_LOG_LEVEL: "info"
+  # Match terminationGracePeriodSeconds on the API Deployment (~30s).
+  HEIMDALL_SHUTDOWN_TIMEOUT: "30s"
+  HEIMDALL_MONITOR_STORE: "dynamodb"
+  HEIMDALL_DYNAMODB_LOCAL: "false"
+  HEIMDALL_DYNAMODB_REGION: "us-east-1"
+  # PLACEHOLDER table names. Point these at the names from an approved
+  # Terraform plan. The plan-only module defaults are heimdall-monitors,
+  # heimdall-checks, heimdall-incidents and heimdall-alert-events.
+  # Do not point this manifest at DynamoDB Local.
+  HEIMDALL_DYNAMODB_MONITORS_TABLE: "placeholder-monitors"
+  HEIMDALL_DYNAMODB_CHECKS_TABLE: "placeholder-checks"
+  HEIMDALL_DYNAMODB_INCIDENTS_TABLE: "placeholder-incidents"
+  HEIMDALL_DYNAMODB_ALERT_EVENTS_TABLE: "placeholder-alert-events"
+  # Hosted default is scheduler off. One replica (see api-deployment) is the
+  # only scheduler. Do not raise replicas until a lease exists (ADR-0008).
+  HEIMDALL_SCHEDULER_ENABLED: "true"
+  HEIMDALL_SCHEDULER_WORKERS: "32"
+  HEIMDALL_SCHEDULER_TICK: "1s"
+  HEIMDALL_CHECK_RETENTION_DAYS: "7"
+  HEIMDALL_PROBE_TLS_INSECURE: "false"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: heimdall-web
+  namespace: heimdall
+  labels:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/component: web
+    app.kubernetes.io/part-of: heimdall
+data:
+  NODE_ENV: "production"
+  NEXT_TELEMETRY_DISABLED: "1"
+  PORT: "3000"
+  HOSTNAME: "0.0.0.0"
+  TMPDIR: "/tmp"
+  # ClusterIP Service created by api-service.yaml.
+  HEIMDALL_API_PROXY: "http://heimdall-api.heimdall.svc.cluster.local:8080"
+  # Same placeholder issuer as the API ConfigMap. Not a live provider.
+  HEIMDALL_OIDC_ISSUER: "https://oidc.example.invalid"
+  HEIMDALL_OIDC_CLIENT_ID: "heimdall-console"

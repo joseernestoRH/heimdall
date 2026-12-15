@@ -12,8 +12,10 @@ RUN go mod download
 
 COPY . .
 
+# Production image: no demolab tag — fixture allowlist constructors are stubs.
+ARG HEIMDALL_BUILD_TAGS=
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -trimpath -ldflags="-s -w" -o /out/heimdall ./cmd/heimdall
+    go build -tags "${HEIMDALL_BUILD_TAGS}" -trimpath -ldflags="-s -w" -o /out/heimdall ./cmd/heimdall
 
 FROM debian:bookworm-slim AS runtime
 

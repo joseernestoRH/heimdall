@@ -15,6 +15,8 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/devfixtures"
 	httpserver "github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/http"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/scheduler"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/audit"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/authn"
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/httpprobe"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
@@ -55,10 +57,11 @@ func run() error {
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	defer rootCancel()
 
-	probe, err := httpprobe.New(httpprobe.Options{
-		MaxConcurrent: cfg.SchedulerWorkers,
-		TLSInsecure:   cfg.ProbeTLSInsecure,
-	})
+	demoAllow, err := cfg.DemoAllowlist()
+	if err != nil {
+		return fmt.Errorf("demo allowlist: %w", err)
+	}
+	probe, err := newProbeClient(cfg, demoAllow)
 	if err != nil {
 		return fmt.Errorf("probe client: %w", err)
 	}
@@ -83,7 +86,7 @@ func run() error {
 
 	var notify ports.NotificationPort
 	if cfg.WebhookURL != "" {
-		wh, err := webhook.New(webhook.Options{})
+		wh, err := newWebhookClient(cfg, demoAllow)
 		if err != nil {
 			return fmt.Errorf("webhook client: %w", err)
 		}
@@ -118,8 +121,9 @@ func run() error {
 			"owners", []string{devfixtures.PrimaryOwner, devfixtures.SecondaryOwner})
 	}
 
+	enableAPI := cfg.AuthMode == config.AuthModeDev || cfg.AuthMode == config.AuthModeOIDC
 	var monitorsAPI *httpserver.MonitorAPI
-	if cfg.DevOwnerAuth {
+	if enableAPI {
 		monitorsAPI = &httpserver.MonitorAPI{
 			Create:  usecases.NewCreateMonitor(monitorsRepo, clk, ids, 50),
 			Get:     usecases.NewGetMonitor(monitorsRepo),
@@ -134,12 +138,16 @@ func run() error {
 			MonitorIncidents: usecases.NewListMonitorIncidents(incidentsRepo, monitorsRepo, clk),
 			Overview:         usecases.NewGetOverview(monitorsRepo, checksRepo, incidentsRepo, clk, retention, usecases.DefaultOverviewLimits()),
 		}
-		logger.Info("monitor API enabled", "devOwnerAuth", true, "addr", cfg.HTTPAddr)
+		logger.Info("monitor API enabled", "authMode", cfg.AuthMode, "addr", cfg.HTTPAddr)
 	} else {
-		logger.Info("monitor API disabled; health endpoints only", "devOwnerAuth", false)
+		logger.Info("monitor API disabled; health endpoints only", "authMode", cfg.AuthMode)
 	}
 
-	srv := httpserver.NewServer(cfg.HTTPAddr, logger, monitorsAPI, httpserver.AuthDeps{Mode: httpserver.AuthModeDev})
+	authDeps, err := buildAuthDeps(rootCtx, cfg, logger)
+	if err != nil {
+		return err
+	}
+	srv := httpserver.NewServer(cfg.HTTPAddr, logger, monitorsAPI, authDeps)
 
 	ln, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
@@ -206,6 +214,8 @@ func run() error {
 		"incidentReconcileBatch", cfg.IncidentReconcileBatch,
 		"tlsInsecure", cfg.ProbeTLSInsecure,
 		"hosted", cfg.Hosted,
+		"authMode", cfg.AuthMode,
+		"demoLab", cfg.DemoLab,
 		"note", "single-instance scheduler/outbox; webhook delivery is at-least-once",
 	)
 
@@ -258,6 +268,71 @@ func run() error {
 type incidentStore interface {
 	ports.IncidentRepository
 	ports.IncidentReader
+}
+
+func newProbeClient(cfg config.Config, allow *netpolicy.Allowlist) (*httpprobe.Client, error) {
+	opts := httpprobe.Options{
+		MaxConcurrent: cfg.SchedulerWorkers,
+		TLSInsecure:   cfg.ProbeTLSInsecure,
+	}
+	if cfg.DemoLab {
+		return httpprobe.NewDemo(opts, allow)
+	}
+	return httpprobe.New(opts)
+}
+
+func newWebhookClient(cfg config.Config, allow *netpolicy.Allowlist) (*webhook.Client, error) {
+	if cfg.DemoLab {
+		return webhook.NewDemo(webhook.Options{}, allow)
+	}
+	return webhook.New(webhook.Options{})
+}
+
+func newOIDCVerifier(ctx context.Context, cfg config.Config) (*authn.JWTVerifier, error) {
+	var last error
+	for attempt := 1; attempt <= 30; attempt++ {
+		verifier, err := authn.NewJWTVerifier(ctx, authn.JWTConfig{
+			Issuer:   cfg.OIDCIssuer,
+			Audience: cfg.OIDCAudience,
+			JWKSURL:  cfg.OIDCJWKSURL,
+		})
+		if err == nil {
+			return verifier, nil
+		}
+		last = err
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+	return nil, last
+}
+
+func buildAuthDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (httpserver.AuthDeps, error) {
+	auditor := audit.NewSlogAuditor(logger)
+	switch cfg.AuthMode {
+	case config.AuthModeDev:
+		return httpserver.AuthDeps{Mode: httpserver.AuthModeDev, Auditor: auditor}, nil
+	case config.AuthModeOIDC:
+		verifier, err := newOIDCVerifier(ctx, cfg)
+		if err != nil {
+			return httpserver.AuthDeps{}, fmt.Errorf("oidc verifier: %w", err)
+		}
+		members := memory.NewMembershipStore()
+		for _, g := range cfg.Memberships {
+			members.Grant(g.Subject, g.OwnerID, g.Role)
+		}
+		return httpserver.AuthDeps{
+			Mode:        httpserver.AuthModeOIDC,
+			Verifier:    verifier,
+			Memberships: members,
+			Auditor:     auditor,
+		}, nil
+	default:
+		// Health-only: any accidental protected route denies.
+		return httpserver.AuthDeps{Auditor: auditor}, nil
+	}
 }
 
 func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, ports.CheckRepository, incidentStore, error) {

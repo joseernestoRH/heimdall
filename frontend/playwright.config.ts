@@ -32,8 +32,14 @@ export default defineConfig({
       testMatch: /screenshots\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], deviceScaleFactor: 1 },
     },
+    {
+      // Requires demo compose + HEIMDALL_E2E_DEMO=1; no local webServer.
+      name: "demo-lab",
+      testMatch: /demo-lab\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:3000" },
+    },
   ],
-  webServer: [
+  webServer: process.env.HEIMDALL_E2E_DEMO === "1" ? undefined : [
     {
       command: "go run ./cmd/heimdall",
       cwd: "../backend",

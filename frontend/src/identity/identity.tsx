@@ -16,6 +16,8 @@ import { createApiClient, type ApiClient } from "@/api/client";
 import { isDevRuntime } from "@/lib/isDev";
 import { switchDevOwner } from "./actions";
 import { ownerIdSchema } from "./identity-schema";
+import { LoginGate } from "./LoginGate";
+import { switchOidcOwner } from "./oidc/actions";
 import { ProductionBlocked } from "./ProductionBlocked";
 
 export { ownerIdSchema } from "./identity-schema";
@@ -28,6 +30,8 @@ interface IdentityValue {
   switchOwner: (next: string) => Promise<void>;
   switching: boolean;
 }
+
+export type IdentityMode = "dev" | "oidc" | "none";
 
 const IdentityContext = createContext<IdentityValue | null>(null);
 
@@ -120,12 +124,74 @@ function DevIdentityProvider({ initialOwnerId, children }: { initialOwnerId: str
   return <IdentityContext value={value}>{children}</IdentityContext>;
 }
 
-/** Production identity (OIDC/RBAC) is T010. Until then production is blocked. */
-export function IdentityProvider({ initialOwnerId, children }: { initialOwnerId: string; children: ReactNode }) {
-  if (!isDevRuntime()) {
-    return <ProductionBlocked />;
+function OidcIdentityProvider({
+  initialOwnerId,
+  children,
+}: {
+  initialOwnerId: string;
+  children: ReactNode;
+}) {
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const [ownerId, setOwnerId] = useState(() => ownerIdSchema.parse(initialOwnerId));
+  const [switching, setSwitching] = useState(false);
+  const ownerRef = useRef(ownerId);
+  const switchGen = useRef(0);
+
+  useEffect(() => {
+    ownerRef.current = ownerId;
+  }, [ownerId]);
+
+  const switchOwner = useCallback(
+    async (next: string) => {
+      const parsed = ownerIdSchema.parse(next);
+      if (parsed === ownerRef.current) return;
+      const gen = ++switchGen.current;
+      setSwitching(true);
+      try {
+        await queryClient.cancelQueries();
+        queryClient.clear();
+        const result = await switchOidcOwner(parsed);
+        if (!result.ok) throw new Error(result.message);
+        if (gen !== switchGen.current) return;
+        setOwnerId(result.ownerId);
+        ownerRef.current = result.ownerId;
+        queryClient.clear();
+        router.refresh();
+      } finally {
+        if (gen === switchGen.current) setSwitching(false);
+      }
+    },
+    [queryClient, router],
+  );
+
+  const value = useMemo(
+    () => ({ ownerId, api: createApiClient(ownerId), switchOwner, switching }),
+    [ownerId, switchOwner, switching],
+  );
+  return <IdentityContext value={value}>{children}</IdentityContext>;
+}
+
+/** Dev stub, OIDC session, or production-blocked when auth is not configured. */
+export function IdentityProvider({
+  mode = isDevRuntime() ? "dev" : "none",
+  initialOwnerId,
+  authenticated = true,
+  children,
+}: {
+  mode?: IdentityMode;
+  initialOwnerId: string;
+  authenticated?: boolean;
+  children: ReactNode;
+}) {
+  if (mode === "oidc") {
+    if (!authenticated) return <LoginGate />;
+    return <OidcIdentityProvider initialOwnerId={initialOwnerId}>{children}</OidcIdentityProvider>;
   }
-  return <DevIdentityProvider initialOwnerId={initialOwnerId}>{children}</DevIdentityProvider>;
+  if (mode === "dev" || isDevRuntime()) {
+    return <DevIdentityProvider initialOwnerId={initialOwnerId}>{children}</DevIdentityProvider>;
+  }
+  return <ProductionBlocked />;
 }
 
 export function useIdentity(): IdentityValue {

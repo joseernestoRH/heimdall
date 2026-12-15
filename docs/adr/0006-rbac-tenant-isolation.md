@@ -14,7 +14,7 @@ Monitors and incidents are already keyed by `ownerId`. Production must map an au
    - **operator:** viewer + create/update/pause/resume monitors
    - **admin:** operator + delete monitors + manage memberships (future UI)
 4. Every HTTP use-case path carries `ownerId` from verified membership; cross-owner IDs return 404/403 without leakage.
-5. In-memory membership adapter for tests/local Dex users; DynamoDB adapter for AWS.
+5. In-memory membership adapter for tests/local Keycloak users (env grants); DynamoDB adapter for AWS.
 
 ## Alternatives
 | Option | Trade-off |

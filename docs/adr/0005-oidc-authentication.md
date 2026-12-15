@@ -9,9 +9,9 @@ T009 used a development-only `X-Heimdall-Owner-Id` stub. Production must authent
 ## Decision
 1. Use **OpenID Connect Authorization Code flow with PKCE** for the Next.js console (server-side session cookies).
 2. Remain **provider-agnostic**: configure issuer, audience, client ID and JWKS URI via environment / Secrets Manager.
-3. Local reproducible IdP fixture: **Dex** (OIDC-compliant, Compose-friendly). Production may use Cognito, Auth0, Keycloak or any standards-compliant issuer.
+3. **Reference local IdP: Keycloak** (pinned Compose image + realm import with two owners and viewer/operator/admin fixtures). Dex remains available under an optional Compose profile for legacy wiring but is not the T010 reference. Production may use Cognito, Auth0, Keycloak or any standards-compliant issuer; other providers are not claimed tested in T010.
 4. The Go API validates **access tokens** (JWT): signature via JWKS, issuer, audience, expiry and allow-listed algorithms (`RS256`/`ES256`). Bounded JWKS cache refresh.
-5. `HEIMDALL_DEV_OWNER_AUTH` remains available **only** on loopback with explicit config; production builds fail closed if enabled.
+5. `HEIMDALL_DEV_OWNER_AUTH` remains available **only** on loopback with explicit config; production/hosted builds fail closed if enabled.
 
 ## Alternatives
 | Option | Trade-off |
