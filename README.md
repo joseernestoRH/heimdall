@@ -57,7 +57,7 @@ Without `HEIMDALL_DEV_OWNER_AUTH`, only `/health/*` is served (monitor routes ar
 
 **Dev owner stub (local monitor API):** set `HEIMDALL_DEV_OWNER_AUTH=true` **and** bind to loopback, e.g. `HEIMDALL_HTTP_ADDR=127.0.0.1:8080`. Non-loopback binds are rejected when the stub is enabled. Every `/api/v1/*` request must send `X-Heimdall-Owner-Id`. Never enable in hosted production. See [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
 
-**Probe client (T005):** constructed at process start for later scheduling (T006). There is no HTTP “run check” endpoint yet. Optional envs: `HEIMDALL_PROBE_MAX_CONCURRENT` (default `32`), `HEIMDALL_PROBE_TLS_INSECURE` (default off), `HEIMDALL_HOSTED=true` (forbids insecure TLS). Connection-time SSRF policy denies private/loopback destinations by default (including NAT64/6to4/Teredo-embedded IPv4); production `httpprobe.New` rejects allowlists — tests use `NewForTest` only.
+**Probe client (T005):** constructed at process start for later scheduling (T006). There is no HTTP “run check” endpoint yet. Optional envs: `HEIMDALL_PROBE_MAX_CONCURRENT` (default `32`), `HEIMDALL_PROBE_TLS_INSECURE` (default off), `HEIMDALL_HOSTED=true` (forbids insecure TLS). Connection-time SSRF policy denies private/loopback destinations by default (including NAT64/6to4/Teredo-embedded IPv4). Production `httpprobe.New` has no fixture allowlist; tests use `NewForTest` with exact `IP:port` entries only.
 
 Monitor persistence is selected with `HEIMDALL_MONITOR_STORE` (`memory` default, or `dynamodb`). Local/endpoint flags no longer switch the store implicitly.
 

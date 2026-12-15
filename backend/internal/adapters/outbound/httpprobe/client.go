@@ -3,14 +3,14 @@ package httpprobe
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
-	"sync"
+	"strconv"
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
@@ -34,12 +34,12 @@ type Resolver interface {
 type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)
 
 // Options configures the hardened HTTP probe client.
+// Fixture allowlists are not part of production Options; use NewForTest from tests.
 type Options struct {
 	MaxConcurrent int
 	MaxRedirects  int
 	MaxBodyBytes  int64
 	TLSInsecure   bool
-	Allowlist     *netpolicy.Allowlist
 	Resolver      Resolver
 	DialContext   DialFunc
 	Now           func() time.Time
@@ -55,9 +55,6 @@ type Client struct {
 	now          func() time.Time
 	sem          chan struct{}
 	httpClient   *http.Client
-
-	mu          sync.Mutex
-	dialedAddrs []string // test observation
 }
 
 var _ ports.ProbeClient = (*Client)(nil)
@@ -68,21 +65,12 @@ func (stdResolver) LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr,
 	return net.DefaultResolver.LookupIPAddr(ctx, host)
 }
 
-// New constructs a production probe client. Allowlist must be nil.
+// New constructs a production probe client with full SSRF protections (no fixture allowlist).
 func New(opts Options) (*Client, error) {
-	if opts.Allowlist != nil {
-		return nil, fmt.Errorf("httpprobe: Allowlist is test-only; use NewForTest")
-	}
-	return newClient(opts)
+	return newClient(opts, nil)
 }
 
-// NewForTest constructs a probe client that may use a destination allowlist
-// for local fixtures. Do not call from production wiring.
-func NewForTest(opts Options) (*Client, error) {
-	return newClient(opts)
-}
-
-func newClient(opts Options) (*Client, error) {
+func newClient(opts Options, allow *netpolicy.Allowlist) (*Client, error) {
 	if opts.TLSInsecure {
 		// Caller must enforce hosted-profile rejection before enabling this.
 	}
@@ -115,7 +103,7 @@ func newClient(opts Options) (*Client, error) {
 	c := &Client{
 		maxRedirects: maxRedirects,
 		maxBodyBytes: maxBody,
-		allowlist:    opts.Allowlist,
+		allowlist:    allow,
 		resolver:     resolver,
 		dialContext:  dial,
 		now:          now,
@@ -138,7 +126,8 @@ func newClient(opts Options) (*Client, error) {
 	c.httpClient = &http.Client{
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= c.maxRedirects {
+			// Allow exactly maxRedirects hops; reject the next (via holds prior requests).
+			if len(via) > c.maxRedirects {
 				return errRedirectCap
 			}
 			if err := netpolicy.ValidateProbeURL(req.URL.String(), c.allowlist); err != nil {
@@ -154,16 +143,9 @@ var (
 	errRedirectCap    = errors.New("redirect cap exceeded")
 	errRedirectDenied = errors.New("redirect denied by policy")
 	errPolicyDenied   = errors.New("destination denied by policy")
+	errDNS            = errors.New("dns")
+	errConnect        = errors.New("connect")
 )
-
-// DialedAddresses returns addresses dialed since construction (tests).
-func (c *Client) DialedAddresses() []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := make([]string, len(c.dialedAddrs))
-	copy(out, c.dialedAddrs)
-	return out
-}
 
 // Check performs one bounded probe.
 func (c *Client) Check(ctx context.Context, req ports.ProbeRequest) (check.Result, error) {
@@ -204,10 +186,8 @@ func (c *Client) Check(ctx context.Context, req ports.ProbeRequest) (check.Resul
 
 	limited := io.LimitReader(resp.Body, c.maxBodyBytes+1)
 	n, readErr := io.Copy(io.Discard, limited)
-	if readErr != nil && !errors.Is(readErr, context.Canceled) && !errors.Is(readErr, context.DeadlineExceeded) {
-		if ctx.Err() != nil {
-			return check.Unhealthy(classifyCtx(ctx), statusPtr(resp.StatusCode), c.now().Sub(started), started), nil
-		}
+	if readErr != nil {
+		return check.Unhealthy(classifyBodyRead(readErr, ctx), statusPtr(resp.StatusCode), c.now().Sub(started), started), nil
 	}
 	if n > c.maxBodyBytes {
 		return check.Unhealthy(check.ReasonResponseTooLarge, statusPtr(resp.StatusCode), c.now().Sub(started), started), nil
@@ -229,9 +209,13 @@ func (c *Client) Check(ctx context.Context, req ports.ProbeRequest) (check.Resul
 }
 
 func (c *Client) policyDialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
+	host, portStr, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid port", errConnect)
 	}
 
 	var addrs []net.IPAddr
@@ -240,16 +224,16 @@ func (c *Client) policyDialContext(ctx context.Context, network, address string)
 	} else {
 		addrs, err = c.resolver.LookupIPAddr(ctx, host)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", errDNS, err)
+			return nil, fmt.Errorf("%w: %w", errDNS, err)
 		}
 	}
-	if err := netpolicy.ValidateResolvedAddrs(addrs, c.allowlist); err != nil {
-		return nil, fmt.Errorf("%w: %v", errPolicyDenied, err)
+	if err := netpolicy.ValidateResolvedAddrs(addrs, port, c.allowlist); err != nil {
+		return nil, fmt.Errorf("%w: %w", errPolicyDenied, err)
 	}
 
 	var first error
 	for _, addr := range addrs {
-		target := net.JoinHostPort(addr.IP.String(), port)
+		target := net.JoinHostPort(addr.IP.String(), portStr)
 		conn, dialErr := c.dialContext(ctx, network, target)
 		if dialErr != nil {
 			if first == nil {
@@ -257,67 +241,81 @@ func (c *Client) policyDialContext(ctx context.Context, network, address string)
 			}
 			continue
 		}
-		c.mu.Lock()
-		c.dialedAddrs = append(c.dialedAddrs, target)
-		c.mu.Unlock()
 		return conn, nil
 	}
 	if first == nil {
 		first = errPolicyDenied
 	}
-	return nil, fmt.Errorf("%w: %v", errConnect, first)
+	return nil, fmt.Errorf("%w: %w", errConnect, first)
 }
 
-var (
-	errDNS     = errors.New("dns")
-	errConnect = errors.New("connect")
-)
+func classifyBodyRead(err error, ctx context.Context) check.FailureReason {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return check.ReasonTimeout
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+		return check.ReasonCanceled
+	}
+	return check.ReasonConnect
+}
 
 func classifyTransport(err error, ctx context.Context) check.FailureReason {
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) && urlErr.Err != nil {
 		err = urlErr.Err
 	}
+
+	// Prefer deadline/cancellation over generic DNS/connect classification.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return check.ReasonTimeout
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+		return check.ReasonCanceled
+	}
+
 	if errors.Is(err, errRedirectCap) || errors.Is(err, errRedirectDenied) {
 		return check.ReasonRedirectDenied
 	}
 	if errors.Is(err, errPolicyDenied) {
 		return check.ReasonPolicyDenied
 	}
-	if errors.Is(err, errDNS) {
-		return check.ReasonDNS
-	}
 	var denied *netpolicy.ErrDenied
 	if errors.As(err, &denied) {
 		return check.ReasonPolicyDenied
 	}
-	msg := err.Error()
-	if strings.Contains(msg, "dns") || strings.Contains(msg, "no such host") {
+	if errors.Is(err, errDNS) {
 		return check.ReasonDNS
 	}
-	if errors.Is(err, errConnect) || strings.Contains(msg, "connect") {
-		// Prefer more specific reasons below.
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return check.ReasonDNS
 	}
-	var tlsErr *tls.RecordHeaderError
-	if errors.As(err, &tlsErr) || strings.Contains(msg, "tls:") || strings.Contains(msg, "certificate") {
+	if isTLSError(err) {
 		return check.ReasonTLS
 	}
-	if ctx.Err() != nil {
-		return classifyCtx(ctx)
+	if errors.Is(err, errConnect) {
+		return check.ReasonConnect
 	}
-	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(msg, "Timeout") || strings.Contains(msg, "timeout") {
-		return check.ReasonTimeout
-	}
-	if errors.Is(err, context.Canceled) {
-		return check.ReasonCanceled
-	}
-	if strings.Contains(msg, "redirect") {
-		return check.ReasonRedirectDenied
-	}
-	if strings.Contains(msg, "policy") || strings.Contains(msg, "not allowed") {
-		return check.ReasonPolicyDenied
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		return check.ReasonConnect
 	}
 	return check.ReasonConnect
+}
+
+func isTLSError(err error) bool {
+	var (
+		certInvalid x509.CertificateInvalidError
+		unknownAuth x509.UnknownAuthorityError
+		hostnameErr x509.HostnameError
+		sysRoots    x509.SystemRootsError
+		recordHdr   tls.RecordHeaderError
+	)
+	return errors.As(err, &certInvalid) ||
+		errors.As(err, &unknownAuth) ||
+		errors.As(err, &hostnameErr) ||
+		errors.As(err, &sysRoots) ||
+		errors.As(err, &recordHdr)
 }
 
 func classifyCtx(ctx context.Context) check.FailureReason {

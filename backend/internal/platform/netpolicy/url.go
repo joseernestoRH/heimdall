@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -40,8 +41,8 @@ func ValidateMonitorURL(raw string) error {
 }
 
 // ValidateProbeURL applies connection-time URL shape rules. When allow is
-// non-nil and the host is an allowlisted literal IP, port restrictions are
-// relaxed so local test fixtures (e.g. httptest on an ephemeral port) can run.
+// non-nil and the host:port is an exact allowlisted fixture, port allowlist
+// restrictions are relaxed for that destination only (httptest).
 // Production probes pass a nil allowlist.
 func ValidateProbeURL(raw string, allow *Allowlist) error {
 	return validateURL(raw, allow, true)
@@ -80,21 +81,6 @@ func validateURL(raw string, allow *Allowlist, probe bool) error {
 		}
 	}
 
-	fixtureIP := false
-	if ip := net.ParseIP(host); ip != nil {
-		if allow != nil && allow.Contains(ip) {
-			fixtureIP = true
-		} else if blockedIP(ip) {
-			return &ErrDenied{Field: "url", Reason: "literal address is not allowed"}
-		}
-	} else if looksLikeIPLiteral(host) {
-		return &ErrDenied{Field: "url", Reason: "host is not a valid address or hostname"}
-	}
-
-	if fixtureIP && probe {
-		return nil
-	}
-
 	port := parsed.Port()
 	if port == "" {
 		switch scheme {
@@ -104,6 +90,26 @@ func validateURL(raw string, allow *Allowlist, probe bool) error {
 			port = "443"
 		}
 	}
+	portNum, portErr := strconv.Atoi(port)
+	if portErr != nil {
+		return &ErrDenied{Field: "url", Reason: "port is not allowlisted"}
+	}
+
+	fixtureExact := false
+	if ip := net.ParseIP(host); ip != nil {
+		if allow != nil && allow.Contains(ip, portNum) {
+			fixtureExact = true
+		} else if blockedIP(ip) {
+			return &ErrDenied{Field: "url", Reason: "literal address is not allowed"}
+		}
+	} else if looksLikeIPLiteral(host) {
+		return &ErrDenied{Field: "url", Reason: "host is not a valid address or hostname"}
+	}
+
+	if fixtureExact && probe {
+		return nil
+	}
+
 	if _, ok := allowedPorts[port]; !ok {
 		return &ErrDenied{Field: "url", Reason: "port is not allowlisted"}
 	}

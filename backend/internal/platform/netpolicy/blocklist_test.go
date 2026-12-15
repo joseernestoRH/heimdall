@@ -26,7 +26,7 @@ func TestBlockedEmbeddedIPv6(t *testing.T) {
 			if ip == nil {
 				t.Fatalf("parse %q", tc.ip)
 			}
-			err := netpolicy.ValidateResolvedIP(ip, nil)
+			err := netpolicy.ValidateResolvedIP(ip, 443, nil)
 			if tc.deny && err == nil {
 				t.Fatalf("expected deny for %s", tc.ip)
 			}
