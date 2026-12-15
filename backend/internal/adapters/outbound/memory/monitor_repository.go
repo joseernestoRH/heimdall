@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
@@ -64,6 +65,9 @@ func (r *MonitorRepository) GetByID(ctx context.Context, id string) (monitor.Mon
 }
 
 // Update replaces a monitor when m.Version matches the stored version.
+// Scheduling state (NextCheckAt) is preserved when the monitor stays enabled so
+// stale CRUD reads cannot rewind an advanced claim. Disable clears schedule;
+// enable-from-disabled applies m.NextCheckAt (typically now).
 func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -87,6 +91,14 @@ func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error
 	updated.CreatedAt = current.CreatedAt
 	updated.OwnerID = current.OwnerID
 	updated.Version = m.Version + 1
+	switch {
+	case !m.Enabled:
+		updated.NextCheckAt = time.Time{}
+	case current.Enabled && !current.NextCheckAt.IsZero():
+		updated.NextCheckAt = current.NextCheckAt
+	default:
+		updated.NextCheckAt = m.NextCheckAt.UTC()
+	}
 	r.items[m.ID] = updated
 	return nil
 }
@@ -167,6 +179,120 @@ func (r *MonitorRepository) ListByOwner(ctx context.Context, ownerID string, lim
 		page.Items = append(page.Items, m)
 	}
 
+	return page, nil
+}
+
+// ListDue returns enabled monitors whose NextCheckAt is at or before asOf.
+func (r *MonitorRepository) ListDue(ctx context.Context, asOf time.Time, limit int) ([]monitor.Monitor, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = ports.DefaultMonitorListLimit
+	}
+	asOf = asOf.UTC()
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	due := make([]monitor.Monitor, 0)
+	for _, m := range r.items {
+		if !m.Enabled || m.NextCheckAt.IsZero() {
+			continue
+		}
+		if m.NextCheckAt.After(asOf) {
+			continue
+		}
+		due = append(due, m)
+	}
+	sort.Slice(due, func(i, j int) bool {
+		if due[i].NextCheckAt.Equal(due[j].NextCheckAt) {
+			return due[i].ID < due[j].ID
+		}
+		return due[i].NextCheckAt.Before(due[j].NextCheckAt)
+	})
+	if len(due) > limit {
+		due = due[:limit]
+	}
+	return due, nil
+}
+
+// ClaimDue advances NextCheckAt when enabled, expectedDue, and expectedVersion match.
+// Configuration Version is not incremented. Returns the pre-claim monitor.
+func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time, expectedVersion int) (monitor.Monitor, error) {
+	if err := ctx.Err(); err != nil {
+		return monitor.Monitor{}, err
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return monitor.Monitor{}, ports.ErrNotFound
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	current, ok := r.items[id]
+	if !ok {
+		return monitor.Monitor{}, ports.ErrNotFound
+	}
+	if !current.Enabled || current.Version != expectedVersion {
+		return monitor.Monitor{}, ports.ErrConflict
+	}
+	if current.NextCheckAt.IsZero() || !current.NextCheckAt.Equal(expectedDue.UTC()) {
+		return monitor.Monitor{}, ports.ErrConflict
+	}
+	claimed := current
+	current.NextCheckAt = nextDue.UTC()
+	current.UpdatedAt = time.Now().UTC()
+	// Version intentionally unchanged — claims are not configuration updates.
+	r.items[id] = current
+	return claimed, nil
+}
+
+// ReconcileMissingSchedules backfills one page of enabled monitors lacking nextCheckAt.
+// Cursor is the last processed monitor ID (lexicographic); empty starts from the beginning.
+func (r *MonitorRepository) ReconcileMissingSchedules(ctx context.Context, now time.Time, cursor string, limit int) (ports.ScheduleReconcilePage, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.ScheduleReconcilePage{}, err
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	now = now.UTC()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	ids := make([]string, 0, len(r.items))
+	for id := range r.items {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	page := ports.ScheduleReconcilePage{}
+	started := cursor == ""
+	var lastID string
+	for _, id := range ids {
+		if !started {
+			if id == cursor {
+				started = true
+			}
+			continue
+		}
+		if page.Examined >= limit {
+			page.NextCursor = lastID
+			return page, nil
+		}
+		page.Examined++
+		lastID = id
+		m := r.items[id]
+		if !m.Enabled || !m.NextCheckAt.IsZero() {
+			continue
+		}
+		m.NextCheckAt = now
+		r.items[id] = m
+		page.Updated++
+	}
 	return page, nil
 }
 

@@ -113,6 +113,27 @@ func (r *fakeRepo) ListByOwner(_ context.Context, ownerID string, limit int, cur
 	return page, nil
 }
 
+func (r *fakeRepo) ListDue(_ context.Context, asOf time.Time, limit int) ([]monitor.Monitor, error) {
+	_ = asOf
+	_ = limit
+	return nil, nil
+}
+
+func (r *fakeRepo) ClaimDue(_ context.Context, id string, expectedDue, nextDue time.Time, expectedVersion int) (monitor.Monitor, error) {
+	_ = id
+	_ = expectedDue
+	_ = nextDue
+	_ = expectedVersion
+	return monitor.Monitor{}, ports.ErrNotFound
+}
+
+func (r *fakeRepo) ReconcileMissingSchedules(_ context.Context, now time.Time, cursor string, limit int) (ports.ScheduleReconcilePage, error) {
+	_ = now
+	_ = cursor
+	_ = limit
+	return ports.ScheduleReconcilePage{}, nil
+}
+
 func TestCreateMonitorPersistsNormalizedConfiguration(t *testing.T) {
 	repo := newFakeRepo()
 	now := time.Date(2026, 12, 10, 15, 4, 5, 0, time.FixedZone("EST", -5*3600))

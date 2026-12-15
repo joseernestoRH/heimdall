@@ -96,6 +96,128 @@ func RunMonitorRepositoryWithOptions(t *testing.T, repo ports.MonitorRepository,
 		}
 	})
 
+	t.Run("list_due_and_claim", func(t *testing.T) {
+		dueAt := time.Date(2026, 12, 13, 11, 0, 0, 0, time.UTC)
+		id := uniqueID(t, "due")
+		m := mustMonitor(t, id, "owner-due", dueAt)
+		if err := repo.Create(ctx, m); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		waitOwner := opts.WaitForOwnerCount
+		if waitOwner != nil {
+			// Give sparse due GSI a moment when eventually consistent.
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				due, err := repo.ListDue(ctx, dueAt, 10)
+				if err != nil {
+					t.Fatalf("ListDue: %v", err)
+				}
+				found := false
+				for _, d := range due {
+					if d.ID == id {
+						found = true
+						break
+					}
+				}
+				if found {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("ListDue did not observe monitor")
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		} else {
+			due, err := repo.ListDue(ctx, dueAt, 10)
+			if err != nil {
+				t.Fatalf("ListDue: %v", err)
+			}
+			found := false
+			for _, d := range due {
+				if d.ID == id {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatal("ListDue missing monitor")
+			}
+		}
+		next := dueAt.Add(30 * time.Second)
+		claimed, err := repo.ClaimDue(ctx, id, dueAt, next, m.Version)
+		if err != nil {
+			t.Fatalf("ClaimDue: %v", err)
+		}
+		if claimed.URL != m.URL {
+			t.Fatalf("claimed URL=%q want %q", claimed.URL, m.URL)
+		}
+		if claimed.Version != m.Version {
+			t.Fatalf("claim must not bump version: got %d want %d", claimed.Version, m.Version)
+		}
+		gotAfterClaim, err := repo.GetByID(ctx, id)
+		if err != nil {
+			t.Fatalf("GetByID after claim: %v", err)
+		}
+		if gotAfterClaim.Version != m.Version {
+			t.Fatalf("stored version after claim=%d want %d", gotAfterClaim.Version, m.Version)
+		}
+		if _, err := repo.ClaimDue(ctx, id, dueAt, next, m.Version); !errors.Is(err, ports.ErrConflict) {
+			t.Fatalf("second ClaimDue error = %v, want conflict", err)
+		}
+		got, err := repo.GetByID(ctx, id)
+		if err != nil {
+			t.Fatalf("GetByID: %v", err)
+		}
+		if !got.NextCheckAt.Equal(next) {
+			t.Fatalf("NextCheckAt=%v want %v", got.NextCheckAt, next)
+		}
+	})
+
+	t.Run("claim_rejects_stale_configuration_version", func(t *testing.T) {
+		dueAt := time.Date(2026, 12, 13, 11, 30, 0, 0, time.UTC)
+		id := uniqueID(t, "stale-cfg")
+		m := mustMonitor(t, id, "owner-stale", dueAt)
+		if err := repo.Create(ctx, m); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		updated := m
+		updated.URL = "https://example.com/after-update"
+		updated.Interval = 60 * time.Second
+		updated.Timeout = 3 * time.Second
+		updated.UpdatedAt = dueAt.Add(time.Minute)
+		if err := repo.Update(ctx, updated); err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		// Simulate stale ListDue projection still carrying pre-update version + fields.
+		next := dueAt.Add(30 * time.Second)
+		if _, err := repo.ClaimDue(ctx, id, dueAt, next, m.Version); !errors.Is(err, ports.ErrConflict) {
+			t.Fatalf("ClaimDue stale version error = %v, want conflict", err)
+		}
+		got, err := repo.GetByID(ctx, id)
+		if err != nil {
+			t.Fatalf("GetByID: %v", err)
+		}
+		if got.Version != 2 {
+			t.Fatalf("version=%d want 2", got.Version)
+		}
+		if !got.NextCheckAt.Equal(dueAt) {
+			t.Fatalf("NextCheckAt advanced despite stale claim: %v", got.NextCheckAt)
+		}
+		claimed, err := repo.ClaimDue(ctx, id, dueAt, next, got.Version)
+		if err != nil {
+			t.Fatalf("ClaimDue current version: %v", err)
+		}
+		if claimed.URL != "https://example.com/after-update" {
+			t.Fatalf("ALL_OLD URL=%q", claimed.URL)
+		}
+		if claimed.Interval != 60*time.Second || claimed.Timeout != 3*time.Second {
+			t.Fatalf("ALL_OLD interval=%v timeout=%v", claimed.Interval, claimed.Timeout)
+		}
+		if claimed.Version != 2 {
+			t.Fatalf("claim must not bump version: %d", claimed.Version)
+		}
+	})
+
 	t.Run("delete_success", func(t *testing.T) {
 		id := uniqueID(t, "delete-ok")
 		m := mustMonitor(t, id, "owner-a", time.Date(2026, 12, 13, 10, 3, 30, 0, time.UTC))
@@ -363,16 +485,17 @@ func uniqueID(t *testing.T, suffix string) string {
 func mustMonitor(t *testing.T, id, owner string, created time.Time) monitor.Monitor {
 	t.Helper()
 	m, err := monitor.NewMonitor(monitor.NewMonitorInput{
-		ID:        id,
-		OwnerID:   owner,
-		Name:      "API",
-		URL:       "https://example.com/health",
-		Interval:  30 * time.Second,
-		Timeout:   5 * time.Second,
-		Enabled:   true,
-		CreatedAt: created,
-		UpdatedAt: created,
-		Version:   1,
+		ID:          id,
+		OwnerID:     owner,
+		Name:        "API",
+		URL:         "https://example.com/health",
+		Interval:    30 * time.Second,
+		Timeout:     5 * time.Second,
+		Enabled:     true,
+		NextCheckAt: created,
+		CreatedAt:   created,
+		UpdatedAt:   created,
+		Version:     1,
 	})
 	if err != nil {
 		t.Fatalf("NewMonitor: %v", err)
@@ -391,7 +514,8 @@ func assertMonitorsEqual(t *testing.T, got, want monitor.Monitor) {
 		got.Enabled != want.Enabled ||
 		got.Version != want.Version ||
 		!got.CreatedAt.Equal(want.CreatedAt) ||
-		!got.UpdatedAt.Equal(want.UpdatedAt) {
+		!got.UpdatedAt.Equal(want.UpdatedAt) ||
+		!got.NextCheckAt.Equal(want.NextCheckAt) {
 		t.Fatalf("got %#v, want %#v", got, want)
 	}
 }

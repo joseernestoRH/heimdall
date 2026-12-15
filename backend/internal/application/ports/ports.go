@@ -39,12 +39,41 @@ type MonitorListPage struct {
 //
 // Delete removes a monitor when expectedVersion matches the stored version.
 // Missing IDs return ErrNotFound; a stale expectedVersion returns ErrConflict.
+//
+// ScheduleReconcilePage is one batch of pre-T006 schedule backfill work.
+// NextCursor empty means reconciliation is complete for this pass.
+type ScheduleReconcilePage struct {
+	Updated    int
+	Examined   int
+	Conflicts  int // expected conditional races; not failures
+	NextCursor string
+}
+
+// ListDue returns enabled monitors with NextCheckAt <= asOf, ordered by NextCheckAt.
+// ClaimDue advances NextCheckAt when enabled, expectedDue, and expectedVersion still
+// match the stored item, and returns the authoritative pre-claim configuration
+// (ALL_OLD). Claims must not increment configuration Version. Conflict means the
+// monitor changed after ListDue (version/due/enabled) or another claim won.
+// ReconcileMissingSchedules backfills enabled monitors lacking nextCheckAt in
+// resumable pages (caller loops until NextCursor is empty).
 type MonitorRepository interface {
 	Create(ctx context.Context, m monitor.Monitor) error
 	GetByID(ctx context.Context, id string) (monitor.Monitor, error)
 	Update(ctx context.Context, m monitor.Monitor) error
 	Delete(ctx context.Context, id string, expectedVersion int) error
 	ListByOwner(ctx context.Context, ownerID string, limit int, cursor string) (MonitorListPage, error)
+	ListDue(ctx context.Context, asOf time.Time, limit int) ([]monitor.Monitor, error)
+	ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time, expectedVersion int) (monitor.Monitor, error)
+	ReconcileMissingSchedules(ctx context.Context, now time.Time, cursor string, limit int) (ScheduleReconcilePage, error)
+}
+
+// CheckRepository appends idempotent check outcomes.
+// Put is idempotent on Record.ID (stable per monitor+scheduledAt).
+// ListByMonitor returns non-expired records ordered by ScheduledAt descending
+// (not CheckedAt). Deleted monitors' history is retained until TTL/eviction.
+type CheckRepository interface {
+	Put(ctx context.Context, rec check.Record) error
+	ListByMonitor(ctx context.Context, monitorID string, limit int) ([]check.Record, error)
 }
 
 // Clock provides the current time for deterministic tests.

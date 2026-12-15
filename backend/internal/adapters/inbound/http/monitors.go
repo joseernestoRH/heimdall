@@ -42,16 +42,17 @@ type patchMonitorRequest struct {
 }
 
 type monitorResponse struct {
-	ID              string `json:"id"`
-	OwnerID         string `json:"ownerId"`
-	Name            string `json:"name"`
-	URL             string `json:"url"`
-	IntervalSeconds int64  `json:"intervalSeconds"`
-	TimeoutSeconds  int64  `json:"timeoutSeconds"`
-	Enabled         bool   `json:"enabled"`
-	Version         int    `json:"version"`
-	CreatedAt       string `json:"createdAt"`
-	UpdatedAt       string `json:"updatedAt"`
+	ID              string  `json:"id"`
+	OwnerID         string  `json:"ownerId"`
+	Name            string  `json:"name"`
+	URL             string  `json:"url"`
+	IntervalSeconds int64   `json:"intervalSeconds"`
+	TimeoutSeconds  int64   `json:"timeoutSeconds"`
+	Enabled         bool    `json:"enabled"`
+	NextCheckAt     *string `json:"nextCheckAt,omitempty"`
+	Version         int     `json:"version"`
+	CreatedAt       string  `json:"createdAt"`
+	UpdatedAt       string  `json:"updatedAt"`
 }
 
 type monitorListResponse struct {
@@ -279,7 +280,7 @@ func (s *Server) handleDeleteMonitor(w stdhttp.ResponseWriter, r *stdhttp.Reques
 }
 
 func toMonitorResponse(m monitor.Monitor) monitorResponse {
-	return monitorResponse{
+	resp := monitorResponse{
 		ID:              m.ID,
 		OwnerID:         m.OwnerID,
 		Name:            m.Name,
@@ -291,6 +292,11 @@ func toMonitorResponse(m monitor.Monitor) monitorResponse {
 		CreatedAt:       m.CreatedAt.UTC().Format(time.RFC3339Nano),
 		UpdatedAt:       m.UpdatedAt.UTC().Format(time.RFC3339Nano),
 	}
+	if !m.NextCheckAt.IsZero() {
+		s := m.NextCheckAt.UTC().Format(time.RFC3339Nano)
+		resp.NextCheckAt = &s
+	}
+	return resp
 }
 
 func decodeJSONBody(w stdhttp.ResponseWriter, r *stdhttp.Request, dst any) error {

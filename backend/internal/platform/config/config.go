@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -14,6 +15,7 @@ const (
 	defaultShutdownTimeout       = 10 * time.Second
 	defaultDynamoDBRegion        = "us-east-1"
 	defaultMonitorsTable         = "heimdall-monitors"
+	defaultChecksTable           = "heimdall-checks"
 	defaultDynamoDBLocalEndpoint = "http://127.0.0.1:8000"
 	defaultMonitorStore          = MonitorStoreMemory
 
@@ -28,14 +30,24 @@ const (
 	envDynamoDBEndpoint    = "HEIMDALL_DYNAMODB_ENDPOINT"
 	envDynamoDBRegion      = "HEIMDALL_DYNAMODB_REGION"
 	envDynamoDBTable       = "HEIMDALL_DYNAMODB_MONITORS_TABLE"
+	envDynamoDBChecksTable = "HEIMDALL_DYNAMODB_CHECKS_TABLE"
 	envDynamoDBAccessKeyID = "HEIMDALL_DYNAMODB_ACCESS_KEY_ID"
 	envDynamoDBSecretKey   = "HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY"
 	envDevOwnerAuth        = "HEIMDALL_DEV_OWNER_AUTH"
 	envHosted              = "HEIMDALL_HOSTED"
 	envProbeTLSInsecure    = "HEIMDALL_PROBE_TLS_INSECURE"
 	envProbeMaxConcurrent  = "HEIMDALL_PROBE_MAX_CONCURRENT"
+	envSchedulerWorkers    = "HEIMDALL_SCHEDULER_WORKERS"
+	envSchedulerTick       = "HEIMDALL_SCHEDULER_TICK"
+	envSchedulerEnabled    = "HEIMDALL_SCHEDULER_ENABLED"
+	envCheckRetentionDays  = "HEIMDALL_CHECK_RETENTION_DAYS"
 
-	defaultProbeMaxConcurrent = 32
+	defaultSchedulerWorkers   = 32
+	defaultSchedulerTick      = time.Second
+	defaultCheckRetentionDays = 7
+
+	maxSchedulerWorkers   = 10_000
+	maxCheckRetentionDays = 3650
 )
 
 // Config holds process-level runtime settings loaded from the environment.
@@ -64,6 +76,7 @@ type Config struct {
 	DynamoDBEndpoint        string
 	DynamoDBRegion          string
 	DynamoDBMonitorsTable   string
+	DynamoDBChecksTable     string
 	DynamoDBAccessKeyID     string
 	DynamoDBSecretAccessKey string
 
@@ -73,8 +86,21 @@ type Config struct {
 	// ProbeTLSInsecure disables TLS certificate verification for probes.
 	// Default false; forbidden when Hosted is true.
 	ProbeTLSInsecure bool
-	// ProbeMaxConcurrent bounds in-flight probes in the ProbeClient adapter.
+	// ProbeMaxConcurrent mirrors SchedulerWorkers for the probe adapter.
+	// HEIMDALL_PROBE_MAX_CONCURRENT is accepted only as a deprecated alias for
+	// HEIMDALL_SCHEDULER_WORKERS; conflicting values are rejected.
 	ProbeMaxConcurrent int
+
+	// SchedulerEnabled starts the inbound scheduler. Default true for local/dev;
+	// when Hosted=true the default is false unless explicitly set (safe deploy).
+	SchedulerEnabled bool
+	// SchedulerWorkers is the single concurrency bound for due-check workers
+	// and the probe client semaphore.
+	SchedulerWorkers int
+	// SchedulerTick is how often the scheduler polls for due monitors.
+	SchedulerTick time.Duration
+	// CheckRetentionDays controls check history TTL (expiresAt).
+	CheckRetentionDays int
 }
 
 // Load reads configuration from process environment variables.
@@ -118,6 +144,10 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	if table == "" {
 		table = defaultMonitorsTable
 	}
+	checksTable := strings.TrimSpace(getenv(envDynamoDBChecksTable))
+	if checksTable == "" {
+		checksTable = defaultChecksTable
+	}
 
 	store, err := parseMonitorStore(getenv(envMonitorStore))
 	if err != nil {
@@ -148,13 +178,53 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	probeMaxConcurrent := defaultProbeMaxConcurrent
-	if raw := strings.TrimSpace(getenv(envProbeMaxConcurrent)); raw != "" {
-		var n int
-		if _, scanErr := fmt.Sscanf(raw, "%d", &n); scanErr != nil || n <= 0 {
-			return Config{}, fmt.Errorf("invalid %s: %q", envProbeMaxConcurrent, raw)
+	schedulerWorkers := defaultSchedulerWorkers
+	workersFromScheduler := false
+	if raw := strings.TrimSpace(getenv(envSchedulerWorkers)); raw != "" {
+		n, parseErr := parsePositiveInt(envSchedulerWorkers, raw, maxSchedulerWorkers)
+		if parseErr != nil {
+			return Config{}, parseErr
 		}
-		probeMaxConcurrent = n
+		schedulerWorkers = n
+		workersFromScheduler = true
+	}
+	if raw := strings.TrimSpace(getenv(envProbeMaxConcurrent)); raw != "" {
+		n, parseErr := parsePositiveInt(envProbeMaxConcurrent, raw, maxSchedulerWorkers)
+		if parseErr != nil {
+			return Config{}, parseErr
+		}
+		if workersFromScheduler && n != schedulerWorkers {
+			return Config{}, fmt.Errorf("%s (%d) conflicts with %s (%d); use %s only",
+				envProbeMaxConcurrent, n, envSchedulerWorkers, schedulerWorkers, envSchedulerWorkers)
+		}
+		if !workersFromScheduler {
+			schedulerWorkers = n
+		}
+	}
+
+	schedulerTick := defaultSchedulerTick
+	if raw := strings.TrimSpace(getenv(envSchedulerTick)); raw != "" {
+		parsed, parseErr := time.ParseDuration(raw)
+		if parseErr != nil || parsed <= 0 {
+			return Config{}, fmt.Errorf("invalid %s: %q", envSchedulerTick, raw)
+		}
+		schedulerTick = parsed
+	}
+
+	retentionDays := defaultCheckRetentionDays
+	if raw := strings.TrimSpace(getenv(envCheckRetentionDays)); raw != "" {
+		n, parseErr := parsePositiveInt(envCheckRetentionDays, raw, maxCheckRetentionDays)
+		if parseErr != nil {
+			return Config{}, parseErr
+		}
+		retentionDays = n
+	}
+
+	// Safe deploy default: hosted deployments leave scheduler off unless explicit.
+	schedulerEnabledDefault := !hosted
+	schedulerEnabled, err := parseBoolEnvDefault(envSchedulerEnabled, getenv(envSchedulerEnabled), schedulerEnabledDefault)
+	if err != nil {
+		return Config{}, err
 	}
 
 	cfg := Config{
@@ -167,11 +237,16 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		DynamoDBEndpoint:        dynamoEndpoint,
 		DynamoDBRegion:          region,
 		DynamoDBMonitorsTable:   table,
+		DynamoDBChecksTable:     checksTable,
 		DynamoDBAccessKeyID:     accessKey,
 		DynamoDBSecretAccessKey: secretKey,
 		Hosted:                  hosted,
 		ProbeTLSInsecure:        probeTLSInsecure,
-		ProbeMaxConcurrent:      probeMaxConcurrent,
+		ProbeMaxConcurrent:      schedulerWorkers,
+		SchedulerEnabled:        schedulerEnabled,
+		SchedulerWorkers:        schedulerWorkers,
+		SchedulerTick:           schedulerTick,
+		CheckRetentionDays:      retentionDays,
 	}
 	if err := cfg.validateStoreConsistency(); err != nil {
 		return Config{}, err
@@ -215,4 +290,18 @@ func parseMonitorStore(raw string) (string, error) {
 	default:
 		return "", fmt.Errorf("invalid %s: %q (supported: %s, %s)", envMonitorStore, raw, MonitorStoreMemory, MonitorStoreDynamoDB)
 	}
+}
+
+func parsePositiveInt(envName, raw string, max int) (int, error) {
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s: %q", envName, raw)
+	}
+	if n <= 0 {
+		return 0, fmt.Errorf("invalid %s: must be greater than zero", envName)
+	}
+	if n > max {
+		return 0, fmt.Errorf("invalid %s: must be <= %d", envName, max)
+	}
+	return n, nil
 }

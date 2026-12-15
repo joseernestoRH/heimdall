@@ -2,7 +2,7 @@
 
 **The guardian that never sleeps.**
 
-> **Status: Monitor CRUD REST + hardened probe client.** Local/dev process exposes `/api/v1/monitors` behind `HEIMDALL_DEV_OWNER_AUTH=true` and header `X-Heimdall-Owner-Id`. A SSRF-aware `ProbeClient` is wired at startup (no run-check HTTP API yet). Scheduler and dashboard are not implemented yet.
+> **Status: Monitor CRUD REST + hardened probe + single-instance scheduler.** Local/dev process exposes `/api/v1/monitors` behind `HEIMDALL_DEV_OWNER_AUTH=true` and header `X-Heimdall-Owner-Id`. A SSRF-aware `ProbeClient` and bounded scheduler persist check results. Dashboard and multi-scheduler coordination are not implemented yet.
 
 Heimdall is an open-source, infrastructure-agnostic monitoring and observability platform named after the guardian of the Bifröst in Norse mythology. Its first release will check HTTP(S) endpoints, track latency and availability, detect incidents, and deliver webhook notifications.
 
@@ -57,7 +57,7 @@ Without `HEIMDALL_DEV_OWNER_AUTH`, only `/health/*` is served (monitor routes ar
 
 **Dev owner stub (local monitor API):** set `HEIMDALL_DEV_OWNER_AUTH=true` **and** bind to loopback, e.g. `HEIMDALL_HTTP_ADDR=127.0.0.1:8080`. Non-loopback binds are rejected when the stub is enabled. Every `/api/v1/*` request must send `X-Heimdall-Owner-Id`. Never enable in hosted production. See [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
 
-**Probe client (T005):** constructed at process start for later scheduling (T006). There is no HTTP “run check” endpoint yet. Optional envs: `HEIMDALL_PROBE_MAX_CONCURRENT` (default `32`), `HEIMDALL_PROBE_TLS_INSECURE` (default off), `HEIMDALL_HOSTED=true` (forbids insecure TLS). Connection-time SSRF policy denies private/loopback destinations by default (including NAT64/6to4/Teredo-embedded IPv4). Production `httpprobe.New` has no fixture allowlist; tests use `NewForTest` with exact `IP:port` entries only.
+**Probe + scheduler (T005/T006):** optional **single-instance** scheduler (not multi-replica safe). Enable with `HEIMDALL_SCHEDULER_ENABLED` (default **on** for non-hosted; default **off** when `HEIMDALL_HOSTED=true`). Catch-up: at most one overdue check, then `nextCheckAt = now + interval`. Workers: `HEIMDALL_SCHEDULER_WORKERS` (default `32`; sole concurrency bound — also used as probe semaphore; do not set a conflicting `HEIMDALL_PROBE_MAX_CONCURRENT`). Tick: `HEIMDALL_SCHEDULER_TICK` (default `1s`). Check TTL: `HEIMDALL_CHECK_RETENTION_DAYS` (default `7`). Checks table: `HEIMDALL_DYNAMODB_CHECKS_TABLE`. Claim advances schedule before persistence (at-most-once under crash). No public run-check HTTP API.
 
 Monitor persistence is selected with `HEIMDALL_MONITOR_STORE` (`memory` default, or `dynamodb`). Local/endpoint flags no longer switch the store implicitly.
 

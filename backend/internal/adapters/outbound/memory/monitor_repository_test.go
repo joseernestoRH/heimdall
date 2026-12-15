@@ -59,3 +59,86 @@ func TestMonitorRepositoryConcurrentCreate(t *testing.T) {
 		}
 	}
 }
+
+func TestReconcileMissingSchedules_PaginatedOver1000(t *testing.T) {
+	repo := NewMonitorRepository()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 14, 20, 0, 0, 0, time.UTC)
+	const total = 1100
+	for i := 0; i < total; i++ {
+		m, err := monitor.NewMonitor(monitor.NewMonitorInput{
+			ID: fmt.Sprintf("mig-%04d", i), OwnerID: "owner", Name: "n",
+			URL: "https://example.com/", Interval: 30 * time.Second, Timeout: 2 * time.Second,
+			Enabled: true, CreatedAt: now, UpdatedAt: now, Version: 1,
+			// Pre-T006: enabled without schedule.
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !m.NextCheckAt.IsZero() {
+			t.Fatal("fixture must lack nextCheckAt")
+		}
+		if err := repo.Create(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Mix in already-scheduled and disabled so Examined > Updated.
+	scheduled, _ := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: "mig-scheduled", OwnerID: "owner", Name: "n", URL: "https://example.com/",
+		Interval: 30 * time.Second, Timeout: 2 * time.Second, Enabled: true,
+		NextCheckAt: now.Add(time.Hour), CreatedAt: now, UpdatedAt: now, Version: 1,
+	})
+	_ = repo.Create(ctx, scheduled)
+	disabled, _ := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: "mig-disabled", OwnerID: "owner", Name: "n", URL: "https://example.com/",
+		Interval: 30 * time.Second, Timeout: 2 * time.Second, Enabled: false,
+		CreatedAt: now, UpdatedAt: now, Version: 1,
+	})
+	_ = repo.Create(ctx, disabled)
+
+	cursor := ""
+	examined, updated := 0, 0
+	pages := 0
+	for {
+		page, err := repo.ReconcileMissingSchedules(ctx, now, cursor, 100)
+		if err != nil {
+			t.Fatalf("page %d: %v", pages, err)
+		}
+		pages++
+		examined += page.Examined
+		updated += page.Updated
+		if page.NextCursor == "" {
+			break
+		}
+		cursor = page.NextCursor
+	}
+	if examined < total {
+		t.Fatalf("examined=%d want >= %d across pages=%d", examined, total, pages)
+	}
+	if updated != total {
+		t.Fatalf("updated=%d want %d", updated, total)
+	}
+	if pages < 11 {
+		t.Fatalf("pages=%d want >= 11 for page size 100 over 1100+", pages)
+	}
+	for i := 0; i < total; i++ {
+		got, err := repo.GetByID(ctx, fmt.Sprintf("mig-%04d", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.NextCheckAt.Equal(now) {
+			t.Fatalf("%s NextCheckAt=%v want %v", got.ID, got.NextCheckAt, now)
+		}
+		if got.Version != 1 {
+			t.Fatalf("migration must not bump version: %s version=%d", got.ID, got.Version)
+		}
+	}
+	sched, _ := repo.GetByID(ctx, "mig-scheduled")
+	if !sched.NextCheckAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("already-scheduled monitor was rewritten: %v", sched.NextCheckAt)
+	}
+	dis, _ := repo.GetByID(ctx, "mig-disabled")
+	if !dis.NextCheckAt.IsZero() {
+		t.Fatalf("disabled monitor gained schedule: %v", dis.NextCheckAt)
+	}
+}

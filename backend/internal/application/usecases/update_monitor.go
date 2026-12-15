@@ -79,17 +79,29 @@ func (uc *UpdateMonitor) Execute(ctx context.Context, in UpdateMonitorInput) (mo
 	}
 
 	now := uc.clock.Now().UTC()
+	nextCheckAt := current.NextCheckAt
+	switch {
+	case !enabled:
+		nextCheckAt = time.Time{}
+	case enabled && !current.Enabled:
+		// Re-enable: due immediately.
+		nextCheckAt = now
+	case enabled && current.NextCheckAt.IsZero():
+		nextCheckAt = now
+	}
+
 	next, err := monitor.NewMonitor(monitor.NewMonitorInput{
-		ID:        current.ID,
-		OwnerID:   current.OwnerID,
-		Name:      name,
-		URL:       rawURL,
-		Interval:  interval,
-		Timeout:   timeout,
-		Enabled:   enabled,
-		CreatedAt: current.CreatedAt,
-		UpdatedAt: now,
-		Version:   current.Version,
+		ID:          current.ID,
+		OwnerID:     current.OwnerID,
+		Name:        name,
+		URL:         rawURL,
+		Interval:    interval,
+		Timeout:     timeout,
+		Enabled:     enabled,
+		NextCheckAt: nextCheckAt,
+		CreatedAt:   current.CreatedAt,
+		UpdatedAt:   now,
+		Version:     current.Version,
 	})
 	if err != nil {
 		return monitor.Monitor{}, err

@@ -23,28 +23,36 @@ const (
 	attrCreatedAt       = "createdAt"
 	attrUpdatedAt       = "updatedAt"
 	attrOwnerCreatedSK  = "ownerCreatedSk"
+	attrNextCheckAt     = "nextCheckAt"
+	attrDueBucket       = "dueBucket"
+	attrDueSK           = "dueSk"
 
 	ownerCreatedAtIndex = "ownerId-createdAt-index"
+	dueNextCheckAtIndex = "due-nextCheckAt-index"
+	dueBucketValue      = "due"
 	timeLayout          = "2006-01-02T15:04:05.000000000Z"
 )
 
 type monitorItem struct {
-	MonitorID       string `dynamodbav:"monitorId"`
-	OwnerID         string `dynamodbav:"ownerId"`
-	Name            string `dynamodbav:"name"`
-	URL             string `dynamodbav:"url"`
-	IntervalSeconds int64  `dynamodbav:"intervalSeconds"`
-	TimeoutSeconds  int64  `dynamodbav:"timeoutSeconds"`
-	Enabled         bool   `dynamodbav:"enabled"`
-	Version         int    `dynamodbav:"version"`
-	CreatedAt       string `dynamodbav:"createdAt"`
-	UpdatedAt       string `dynamodbav:"updatedAt"`
-	OwnerCreatedSK  string `dynamodbav:"ownerCreatedSk"`
+	MonitorID       string  `dynamodbav:"monitorId"`
+	OwnerID         string  `dynamodbav:"ownerId"`
+	Name            string  `dynamodbav:"name"`
+	URL             string  `dynamodbav:"url"`
+	IntervalSeconds int64   `dynamodbav:"intervalSeconds"`
+	TimeoutSeconds  int64   `dynamodbav:"timeoutSeconds"`
+	Enabled         bool    `dynamodbav:"enabled"`
+	Version         int     `dynamodbav:"version"`
+	CreatedAt       string  `dynamodbav:"createdAt"`
+	UpdatedAt       string  `dynamodbav:"updatedAt"`
+	OwnerCreatedSK  string  `dynamodbav:"ownerCreatedSk"`
+	NextCheckAt     *string `dynamodbav:"nextCheckAt,omitempty"`
+	DueBucket       *string `dynamodbav:"dueBucket,omitempty"`
+	DueSK           *string `dynamodbav:"dueSk,omitempty"`
 }
 
 func toItem(m monitor.Monitor) monitorItem {
 	created := m.CreatedAt.UTC().Format(timeLayout)
-	return monitorItem{
+	item := monitorItem{
 		MonitorID:       m.ID,
 		OwnerID:         m.OwnerID,
 		Name:            m.Name,
@@ -57,6 +65,15 @@ func toItem(m monitor.Monitor) monitorItem {
 		UpdatedAt:       m.UpdatedAt.UTC().Format(timeLayout),
 		OwnerCreatedSK:  ownerCreatedSortKey(created, m.ID),
 	}
+	if m.Enabled && !m.NextCheckAt.IsZero() {
+		next := m.NextCheckAt.UTC().Format(timeLayout)
+		dueSK := dueSortKey(m.NextCheckAt, m.ID)
+		bucket := dueBucketValue
+		item.NextCheckAt = &next
+		item.DueBucket = &bucket
+		item.DueSK = &dueSK
+	}
+	return item
 }
 
 func fromItem(item monitorItem) (monitor.Monitor, error) {
@@ -68,23 +85,35 @@ func fromItem(item monitorItem) (monitor.Monitor, error) {
 	if err != nil {
 		return monitor.Monitor{}, fmt.Errorf("parse updatedAt: %w", err)
 	}
+	var nextCheckAt time.Time
+	if item.NextCheckAt != nil && *item.NextCheckAt != "" {
+		nextCheckAt, err = time.Parse(timeLayout, *item.NextCheckAt)
+		if err != nil {
+			return monitor.Monitor{}, fmt.Errorf("parse nextCheckAt: %w", err)
+		}
+	}
 
 	return monitor.NewMonitor(monitor.NewMonitorInput{
-		ID:        item.MonitorID,
-		OwnerID:   item.OwnerID,
-		Name:      item.Name,
-		URL:       item.URL,
-		Interval:  time.Duration(item.IntervalSeconds) * time.Second,
-		Timeout:   time.Duration(item.TimeoutSeconds) * time.Second,
-		Enabled:   item.Enabled,
-		CreatedAt: createdAt,
-		UpdatedAt: updatedAt,
-		Version:   item.Version,
+		ID:          item.MonitorID,
+		OwnerID:     item.OwnerID,
+		Name:        item.Name,
+		URL:         item.URL,
+		Interval:    time.Duration(item.IntervalSeconds) * time.Second,
+		Timeout:     time.Duration(item.TimeoutSeconds) * time.Second,
+		Enabled:     item.Enabled,
+		NextCheckAt: nextCheckAt,
+		CreatedAt:   createdAt,
+		UpdatedAt:   updatedAt,
+		Version:     item.Version,
 	})
 }
 
 func ownerCreatedSortKey(createdAt, monitorID string) string {
 	return createdAt + "#" + monitorID
+}
+
+func dueSortKey(nextCheckAt time.Time, monitorID string) string {
+	return nextCheckAt.UTC().Format(timeLayout) + "#" + monitorID
 }
 
 func marshalItem(m monitor.Monitor) (map[string]types.AttributeValue, error) {

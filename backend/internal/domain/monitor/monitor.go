@@ -18,30 +18,32 @@ const (
 
 // Monitor is a validated HTTP(S) check definition.
 type Monitor struct {
-	ID        string
-	OwnerID   string
-	Name      string
-	URL       string
-	Interval  time.Duration
-	Timeout   time.Duration
-	Enabled   bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Version   int
+	ID          string
+	OwnerID     string
+	Name        string
+	URL         string
+	Interval    time.Duration
+	Timeout     time.Duration
+	Enabled     bool
+	NextCheckAt time.Time // zero when disabled / not scheduled
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Version     int
 }
 
 // NewMonitorInput carries the values required to construct a Monitor.
 type NewMonitorInput struct {
-	ID        string
-	OwnerID   string
-	Name      string
-	URL       string
-	Interval  time.Duration
-	Timeout   time.Duration
-	Enabled   bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Version   int
+	ID          string
+	OwnerID     string
+	Name        string
+	URL         string
+	Interval    time.Duration
+	Timeout     time.Duration
+	Enabled     bool
+	NextCheckAt time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	Version     int
 }
 
 // NewMonitor validates and normalizes monitor configuration.
@@ -98,17 +100,23 @@ func NewMonitor(in NewMonitorInput) (Monitor, error) {
 		return Monitor{}, invalid("version", "must be at least 1")
 	}
 
+	var nextCheckAt time.Time
+	if !in.NextCheckAt.IsZero() {
+		nextCheckAt = in.NextCheckAt.UTC()
+	}
+
 	return Monitor{
-		ID:        id,
-		OwnerID:   ownerID,
-		Name:      name,
-		URL:       normalizedURL,
-		Interval:  in.Interval,
-		Timeout:   in.Timeout,
-		Enabled:   in.Enabled,
-		CreatedAt: in.CreatedAt.UTC(),
-		UpdatedAt: in.UpdatedAt.UTC(),
-		Version:   version,
+		ID:          id,
+		OwnerID:     ownerID,
+		Name:        name,
+		URL:         normalizedURL,
+		Interval:    in.Interval,
+		Timeout:     in.Timeout,
+		Enabled:     in.Enabled,
+		NextCheckAt: nextCheckAt,
+		CreatedAt:   in.CreatedAt.UTC(),
+		UpdatedAt:   in.UpdatedAt.UTC(),
+		Version:     version,
 	}, nil
 }
 

@@ -100,3 +100,10 @@ func parseBoolEnv(name, raw string) (bool, error) {
 		return false, fmt.Errorf("invalid %s: %q (supported: true/false, 1/0, yes/no, on/off)", name, raw)
 	}
 }
+
+func parseBoolEnvDefault(name, raw string, defaultValue bool) (bool, error) {
+	if strings.TrimSpace(raw) == "" {
+		return defaultValue, nil
+	}
+	return parseBoolEnv(name, raw)
+}
