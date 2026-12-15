@@ -68,6 +68,9 @@ func TestEvaluateIncident_AC01_TwoFailuresOpenOneEvent(t *testing.T) {
 	if err != nil || ev.State != incident.DeliveryPending {
 		t.Fatalf("event=%+v err=%v", ev, err)
 	}
+	if ev.Destination != incident.DestinationID("https://hooks.example/hook") {
+		t.Fatalf("event destination=%q not bound to configured webhook", ev.Destination)
+	}
 	putEligible(t, checks, "m1", historyNow.Add(-30*time.Second), false)
 	if err := uc.Execute(ctx, "m1"); err != nil {
 		t.Fatal(err)

@@ -11,12 +11,20 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
 )
 
+// LastErrorDestinationMismatch is stored on events dead-lettered because the
+// configured webhook destination changed after they were enqueued.
+const LastErrorDestinationMismatch = "destination_mismatch"
+
+// ErrDestinationMismatch reports a pending event bound to another destination.
+var ErrDestinationMismatch = errors.New("alert event bound to a different webhook destination")
+
 // DeliverAlerts polls due outbox events and delivers them (at-least-once).
 type DeliverAlerts struct {
 	incidents   ports.IncidentRepository
 	notify      ports.NotificationPort
 	clock       ports.Clock
 	webhookURL  string
+	destination string
 	maxAttempts int
 	backoffBase time.Duration
 	backoffMax  time.Duration
@@ -67,6 +75,7 @@ func NewDeliverAlerts(incidents ports.IncidentRepository, notify ports.Notificat
 		notify:      notify,
 		clock:       clock,
 		webhookURL:  opts.WebhookURL,
+		destination: incident.DestinationID(opts.WebhookURL),
 		maxAttempts: maxAttempts,
 		backoffBase: base,
 		backoffMax:  max,
@@ -123,6 +132,9 @@ func (uc *DeliverAlerts) deliverOne(ctx context.Context, eventID string) error {
 	if ev.State != incident.DeliveryPending || ev.NextAttempt.After(uc.clock.Now().UTC()) {
 		return nil
 	}
+	if ev.Destination != uc.destination {
+		return uc.rejectDestination(ctx, ev)
+	}
 	body, err := json.Marshal(ev.Payload)
 	if err != nil {
 		return fmt.Errorf("marshal payload: %w", err)
@@ -162,6 +174,28 @@ func (uc *DeliverAlerts) deliverOne(ctx context.Context, eventID string) error {
 		return fmt.Errorf("record delivery result: %w", err)
 	}
 	return nil
+}
+
+// rejectDestination dead-letters an event enqueued for a different webhook
+// destination (configuration changed while it was pending). Nothing is sent
+// and no attempt is counted; the error is returned so the poller logs it.
+func (uc *DeliverAlerts) rejectDestination(ctx context.Context, ev incident.Event) error {
+	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), uc.persistTimeout)
+	defer cancel()
+	now := uc.clock.Now().UTC()
+	err := uc.incidents.MarkAttempt(persistCtx, ev.ID, ev.Attempts, ports.DeliveryAttempt{
+		Attempts:   ev.Attempts,
+		LastError:  LastErrorDestinationMismatch,
+		DeadLetter: true,
+		At:         now,
+	})
+	if errors.Is(err, ports.ErrConflict) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("record destination mismatch: %w", err)
+	}
+	return fmt.Errorf("%w: event destination %q, configured %q", ErrDestinationMismatch, ev.Destination, uc.destination)
 }
 
 // sanitizedDeliveryError keeps only the adapter's classification. Anything

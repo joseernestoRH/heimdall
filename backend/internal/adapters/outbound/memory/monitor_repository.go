@@ -296,6 +296,32 @@ func (r *MonitorRepository) ReconcileMissingSchedules(ctx context.Context, now t
 	return page, nil
 }
 
+// ListMonitorIDs pages monitor IDs in lexicographic order. Cursor is the last
+// returned ID (exclusive).
+func (r *MonitorRepository) ListMonitorIDs(ctx context.Context, cursor string, limit int) (ports.MonitorIDPage, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.MonitorIDPage{}, err
+	}
+	if limit <= 0 || limit > ports.MaxMonitorIDPageLimit {
+		limit = min(max(limit, 50), ports.MaxMonitorIDPageLimit)
+	}
+	r.mu.Lock()
+	ids := make([]string, 0, len(r.items))
+	for id := range r.items {
+		if id > cursor {
+			ids = append(ids, id)
+		}
+	}
+	r.mu.Unlock()
+	sort.Strings(ids)
+	page := ports.MonitorIDPage{IDs: ids}
+	if len(ids) > limit {
+		page.IDs = ids[:limit]
+		page.NextCursor = ids[limit-1]
+	}
+	return page, nil
+}
+
 const timeLayout = "2006-01-02T15:04:05.000000000Z"
 
 func normalizeLimit(limit int) int {

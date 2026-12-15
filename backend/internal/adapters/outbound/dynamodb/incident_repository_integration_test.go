@@ -7,6 +7,7 @@ import (
 	"time"
 
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/repocontract"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
 )
@@ -36,6 +37,10 @@ func TestIncidentRepositoryIntegration_AtomicOpenAndConflict(t *testing.T) {
 	}
 
 	now := time.Now().UTC().Truncate(time.Millisecond)
+
+	t.Run("contract", func(t *testing.T) {
+		repocontract.RunIncidentRepository(t, repo, now)
+	})
 
 	empty, err := repo.GetTracker(ctx, "mon-1")
 	if err != nil || empty.Version != 0 || empty.LastCheckSK != "" {
@@ -86,9 +91,18 @@ func TestIncidentRepositoryIntegration_AtomicOpenAndConflict(t *testing.T) {
 		t.Fatalf("failed transaction must not advance tracker: %+v", gotTr)
 	}
 
-	due, err := repo.ListDueEvents(ctx, now.Add(time.Second), 10)
-	if err != nil || len(due) != 1 || due[0].ID != ev.ID {
-		t.Fatalf("due=%v err=%v", due, err)
+	due, err := repo.ListDueEvents(ctx, now.Add(time.Second), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matches := 0
+	for _, d := range due {
+		if d.ID == ev.ID {
+			matches++
+		}
+	}
+	if matches != 1 {
+		t.Fatalf("event %s appears %d times in due list", ev.ID, matches)
 	}
 
 	resolved, err := got.Resolve(now.Add(time.Minute), got.Version)

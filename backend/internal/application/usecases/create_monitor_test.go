@@ -134,6 +134,10 @@ func (r *fakeRepo) ReconcileMissingSchedules(_ context.Context, now time.Time, c
 	return ports.ScheduleReconcilePage{}, nil
 }
 
+func (r *fakeRepo) ListMonitorIDs(context.Context, string, int) (ports.MonitorIDPage, error) {
+	return ports.MonitorIDPage{}, nil
+}
+
 func TestCreateMonitorPersistsNormalizedConfiguration(t *testing.T) {
 	repo := newFakeRepo()
 	now := time.Date(2026, 12, 10, 15, 4, 5, 0, time.FixedZone("EST", -5*3600))

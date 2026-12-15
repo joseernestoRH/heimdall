@@ -70,7 +70,20 @@ type MonitorRepository interface {
 	ListDue(ctx context.Context, asOf time.Time, limit int) ([]monitor.Monitor, error)
 	ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time, expectedVersion int) (monitor.Monitor, error)
 	ReconcileMissingSchedules(ctx context.Context, now time.Time, cursor string, limit int) (ScheduleReconcilePage, error)
+	// ListMonitorIDs returns one bounded page of monitor IDs (enabled and
+	// paused) for background sweeps. Order is store-defined but stable while
+	// paging; NextCursor empty means the pass is complete.
+	ListMonitorIDs(ctx context.Context, cursor string, limit int) (MonitorIDPage, error)
 }
+
+// MonitorIDPage is one page of a monitor ID sweep.
+type MonitorIDPage struct {
+	IDs        []string
+	NextCursor string
+}
+
+// MaxMonitorIDPageLimit caps ListMonitorIDs pages.
+const MaxMonitorIDPageLimit = 1000
 
 const (
 	// DefaultCheckPageLimit is used when ListPage is called with Limit <= 0.

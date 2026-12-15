@@ -99,6 +99,7 @@ type eventItem struct {
 	NextAttempt string `dynamodbav:"nextAttemptAt"`
 	Payload     string `dynamodbav:"payload"`
 	LastError   string `dynamodbav:"lastError,omitempty"`
+	Destination string `dynamodbav:"destination,omitempty"`
 	CreatedAt   string `dynamodbav:"createdAt"`
 	UpdatedAt   string `dynamodbav:"updatedAt"`
 	DueBucket   string `dynamodbav:"dueBucket,omitempty"`
@@ -554,6 +555,7 @@ func toEventItem(ev incident.Event) eventItem {
 		NextAttempt: ev.NextAttempt.UTC().Format(timeLayoutInc),
 		Payload:     string(payload),
 		LastError:   ev.LastError,
+		Destination: ev.Destination,
 		CreatedAt:   ev.CreatedAt.UTC().Format(timeLayoutInc),
 		UpdatedAt:   ev.UpdatedAt.UTC().Format(timeLayoutInc),
 	}
@@ -621,6 +623,7 @@ func fromEventItemMap(m map[string]types.AttributeValue) (incident.Event, error)
 		NextAttempt: next,
 		Payload:     payload,
 		LastError:   item.LastError,
+		Destination: item.Destination,
 		CreatedAt:   created,
 		UpdatedAt:   updated,
 	}, nil

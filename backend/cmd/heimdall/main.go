@@ -20,6 +20,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/webhook"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/clock"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/config"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/idgen"
@@ -120,7 +121,7 @@ func run() error {
 		name string
 		err  error
 	}
-	errCh := make(chan result, 3)
+	errCh := make(chan result, 4)
 
 	go func() {
 		logger.Info("http server starting", "addr", ln.Addr().String(), "devOwnerAuth", cfg.DevOwnerAuth)
@@ -149,6 +150,15 @@ func run() error {
 			err := outbox.Run(rootCtx)
 			errCh <- result{name: "outbox", err: err}
 		}()
+		reconciler := scheduler.NewIncidentReconciler(
+			usecases.NewReconcileIncidents(monitorsRepo, evaluate, cfg.IncidentReconcileBatch),
+			scheduler.ReconcilerOptions{Interval: cfg.IncidentReconcileInterval, Logger: logger},
+		)
+		background++
+		go func() {
+			err := reconciler.Run(rootCtx)
+			errCh <- result{name: "incident-reconciler", err: err}
+		}()
 	} else {
 		logger.Info("scheduler disabled", "hint", "set HEIMDALL_SCHEDULER_ENABLED=true to start")
 	}
@@ -162,6 +172,9 @@ func run() error {
 		"incidentResolveAfter", cfg.IncidentResolveAfter,
 		"webhookConfigured", cfg.WebhookURL != "",
 		"webhookMaxAttempts", cfg.WebhookMaxAttempts,
+		"webhookDestination", incident.DestinationID(cfg.WebhookURL),
+		"incidentReconcileInterval", cfg.IncidentReconcileInterval.String(),
+		"incidentReconcileBatch", cfg.IncidentReconcileBatch,
 		"tlsInsecure", cfg.ProbeTLSInsecure,
 		"hosted", cfg.Hosted,
 		"note", "single-instance scheduler/outbox; webhook delivery is at-least-once",

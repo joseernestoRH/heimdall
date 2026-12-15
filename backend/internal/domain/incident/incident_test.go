@@ -2,6 +2,7 @@ package incident_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,22 @@ import (
 )
 
 var now = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+
+func TestDestinationID_StableNonSecretAndDistinct(t *testing.T) {
+	a := incident.DestinationID("https://hooks.example.test/services/SECRETTOKEN?k=SECRETQUERY")
+	if a == "" || a != incident.DestinationID(" https://hooks.example.test/services/SECRETTOKEN?k=SECRETQUERY ") {
+		t.Fatalf("not stable: %q", a)
+	}
+	if strings.Contains(a, "SECRET") || strings.Contains(a, "hooks.example") {
+		t.Fatalf("leaks url: %q", a)
+	}
+	if a == incident.DestinationID("https://hooks.example.test/services/OTHERTOKEN?k=SECRETQUERY") {
+		t.Fatal("different URLs must have different identities")
+	}
+	if incident.DestinationID("") != "" {
+		t.Fatal("empty URL has no identity")
+	}
+}
 
 func TestTracker_ObserveOldestFirst(t *testing.T) {
 	oldestFirst := []check.Record{

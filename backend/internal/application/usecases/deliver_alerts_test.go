@@ -49,6 +49,7 @@ func seedPendingEventFor(t *testing.T, repo *memory.IncidentRepository, monitorI
 	if err != nil {
 		t.Fatal(err)
 	}
+	ev.Destination = incident.DestinationID(secretHookURL)
 	tr, err := repo.GetTracker(context.Background(), inc.MonitorID)
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +69,7 @@ func TestDeliverAlerts_AC04_RetriesThenDeadLetter(t *testing.T) {
 	ev := seedPendingEvent(t, repo, historyNow)
 	notify := &stubNotify{failN: 100}
 	opts := usecases.DeliverAlertsOptions{
-		WebhookURL: "https://hooks.example/hook", MaxAttempts: 3,
+		WebhookURL: secretHookURL, MaxAttempts: 3,
 		BackoffBase: time.Millisecond, BackoffMax: time.Second,
 	}
 	uc := usecases.NewDeliverAlerts(repo, notify, clk, opts)
@@ -97,7 +98,7 @@ func TestDeliverAlerts_SuccessMarksDelivered(t *testing.T) {
 	ev := seedPendingEvent(t, repo, historyNow)
 	notify := &stubNotify{}
 	uc := usecases.NewDeliverAlerts(repo, notify, clk, usecases.DeliverAlertsOptions{
-		WebhookURL: "https://hooks.example/hook", MaxAttempts: 8,
+		WebhookURL: secretHookURL, MaxAttempts: 8,
 	})
 	if err := uc.Tick(context.Background()); err != nil {
 		t.Fatal(err)
@@ -290,6 +291,52 @@ func TestDeliverAlerts_ParentCancelDoesNotCountAttempt(t *testing.T) {
 	got, _ := repo.GetEvent(context.Background(), ev.ID)
 	if got.Attempts != 0 || got.State != incident.DeliveryPending {
 		t.Fatalf("event=%+v: interrupted attempt must not be counted", got)
+	}
+}
+
+func TestDeliverAlerts_DestinationChangeIsRefusedAndObservable(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.NewIncidentRepository()
+	ev := seedPendingEvent(t, repo, historyNow) // bound to secretHookURL
+	notify := &stubNotify{}
+	const newURL = "https://other-hooks.example/services/NEWTOKEN"
+	uc := usecases.NewDeliverAlerts(repo, notify, fixedClock{now: historyNow},
+		usecases.DeliverAlertsOptions{WebhookURL: newURL, MaxAttempts: 8})
+	err := uc.Tick(ctx)
+	if !errors.Is(err, usecases.ErrDestinationMismatch) {
+		t.Fatalf("err=%v want ErrDestinationMismatch", err)
+	}
+	if strings.Contains(err.Error(), "SECRET") || strings.Contains(err.Error(), "NEWTOKEN") || strings.Contains(err.Error(), "hooks.example") {
+		t.Fatalf("mismatch error leaks a URL: %q", err.Error())
+	}
+	if notify.calls != 0 {
+		t.Fatalf("calls=%d: event must not be sent to a different destination", notify.calls)
+	}
+	got, _ := repo.GetEvent(ctx, ev.ID)
+	if got.State != incident.DeliveryDeadLettered || got.LastError != usecases.LastErrorDestinationMismatch || got.Attempts != 0 {
+		t.Fatalf("event=%+v want dead_lettered destination_mismatch without an attempt", got)
+	}
+	if err := uc.Tick(ctx); err != nil {
+		t.Fatalf("second tick err=%v: mismatch is reported once", err)
+	}
+}
+
+func TestDeliverAlerts_EventWithoutDestinationIsRefused(t *testing.T) {
+	ctx := context.Background()
+	repo := memory.NewIncidentRepository()
+	inc, _ := incident.NewOpen("m1", historyNow.Add(-time.Hour))
+	ev, _ := incident.NewEvent(inc, incident.EventOpened, historyNow)
+	tr, _ := repo.GetTracker(ctx, "m1")
+	if err := repo.ApplyTransition(ctx, ports.IncidentTransition{
+		Action: incident.ActionOpen, Incident: inc, Event: ev, Enqueue: true, Tracker: tr,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	notify := &stubNotify{}
+	uc := usecases.NewDeliverAlerts(repo, notify, fixedClock{now: historyNow},
+		usecases.DeliverAlertsOptions{WebhookURL: secretHookURL, MaxAttempts: 8})
+	if err := uc.Tick(ctx); !errors.Is(err, usecases.ErrDestinationMismatch) || notify.calls != 0 {
+		t.Fatalf("err=%v calls=%d", err, notify.calls)
 	}
 }
 

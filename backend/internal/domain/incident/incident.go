@@ -56,6 +56,9 @@ type Event struct {
 	NextAttempt time.Time
 	Payload     Payload
 	LastError   string
+	// Destination is the DestinationID of the webhook configured at enqueue
+	// time. Delivery is refused if the current destination differs.
+	Destination string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }

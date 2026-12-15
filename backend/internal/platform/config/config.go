@@ -27,6 +27,11 @@ const (
 	defaultWebhookBackoffMax     = 15 * time.Minute
 	maxIncidentThreshold         = 1000
 	maxWebhookMaxAttempts        = 32
+	defaultReconcileInterval     = time.Minute
+	minReconcileInterval         = time.Second
+	maxReconcileInterval         = time.Hour
+	defaultReconcileBatch        = 100
+	maxReconcileBatch            = 1000
 
 	MonitorStoreMemory   = "memory"
 	MonitorStoreDynamoDB = "dynamodb"
@@ -48,6 +53,8 @@ const (
 	envWebhookMaxAttempts       = "HEIMDALL_WEBHOOK_MAX_ATTEMPTS"
 	envWebhookBackoffBase       = "HEIMDALL_WEBHOOK_BACKOFF_BASE"
 	envWebhookBackoffMax        = "HEIMDALL_WEBHOOK_BACKOFF_MAX"
+	envReconcileInterval        = "HEIMDALL_INCIDENT_RECONCILE_INTERVAL"
+	envReconcileBatch           = "HEIMDALL_INCIDENT_RECONCILE_BATCH"
 	envDynamoDBAccessKeyID      = "HEIMDALL_DYNAMODB_ACCESS_KEY_ID"
 	envDynamoDBSecretKey        = "HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY"
 	envDevOwnerAuth             = "HEIMDALL_DEV_OWNER_AUTH"
@@ -108,6 +115,9 @@ type Config struct {
 	WebhookMaxAttempts int
 	WebhookBackoffBase time.Duration
 	WebhookBackoffMax  time.Duration
+	// IncidentReconcileInterval / Batch bound the background incident sweep.
+	IncidentReconcileInterval time.Duration
+	IncidentReconcileBatch    int
 
 	// Hosted marks a production/hosted deployment profile. When true,
 	// HEIMDALL_PROBE_TLS_INSECURE must not be enabled.
@@ -230,6 +240,22 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	if webhookBackoffBase > webhookBackoffMax {
 		return Config{}, fmt.Errorf("%s must be <= %s", envWebhookBackoffBase, envWebhookBackoffMax)
 	}
+	reconcileInterval := defaultReconcileInterval
+	if raw := strings.TrimSpace(getenv(envReconcileInterval)); raw != "" {
+		parsed, parseErr := time.ParseDuration(raw)
+		if parseErr != nil || parsed < minReconcileInterval || parsed > maxReconcileInterval {
+			return Config{}, fmt.Errorf("invalid %s: %q (want %s..%s)", envReconcileInterval, raw, minReconcileInterval, maxReconcileInterval)
+		}
+		reconcileInterval = parsed
+	}
+	reconcileBatch := defaultReconcileBatch
+	if raw := strings.TrimSpace(getenv(envReconcileBatch)); raw != "" {
+		n, parseErr := parsePositiveInt(envReconcileBatch, raw, maxReconcileBatch)
+		if parseErr != nil {
+			return Config{}, parseErr
+		}
+		reconcileBatch = n
+	}
 
 	store, err := parseMonitorStore(getenv(envMonitorStore))
 	if err != nil {
@@ -330,13 +356,16 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		WebhookMaxAttempts:       webhookMaxAttempts,
 		WebhookBackoffBase:       webhookBackoffBase,
 		WebhookBackoffMax:        webhookBackoffMax,
-		Hosted:                   hosted,
-		ProbeTLSInsecure:         probeTLSInsecure,
-		ProbeMaxConcurrent:       schedulerWorkers,
-		SchedulerEnabled:         schedulerEnabled,
-		SchedulerWorkers:         schedulerWorkers,
-		SchedulerTick:            schedulerTick,
-		CheckRetentionDays:       retentionDays,
+
+		IncidentReconcileInterval: reconcileInterval,
+		IncidentReconcileBatch:    reconcileBatch,
+		Hosted:                    hosted,
+		ProbeTLSInsecure:          probeTLSInsecure,
+		ProbeMaxConcurrent:        schedulerWorkers,
+		SchedulerEnabled:          schedulerEnabled,
+		SchedulerWorkers:          schedulerWorkers,
+		SchedulerTick:             schedulerTick,
+		CheckRetentionDays:        retentionDays,
 	}
 	if err := cfg.validateStoreConsistency(); err != nil {
 		return Config{}, err
