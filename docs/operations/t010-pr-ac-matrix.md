@@ -8,7 +8,7 @@ Local evidence (branch `feat/t010-production-readiness`):
 - `cd frontend && npx tsc --noEmit` — exit 0
 - `cd frontend && npx vitest run` — 20 files, 105 tests passed
 - Workflows: `.github/workflows/t010-release.yml` (SBOM/Trivy via `aquasec/trivy:0.58.2` OCI/kubeconform/UID API+web/k6 api-smoke + resource-sample), `.github/workflows/terraform-plan.yml` (OIDC plan-only), `.github/workflows/demo-lab.yml` (Keycloak PKCE E2E + screenshots artifact)
-- Evidence SHA: `73ca25a`. DynamoDB Local compose healthcheck gates API start.
+- Evidence SHA: `85a920a`. DynamoDB Local compose healthcheck gates API start.
 
 | ID | Criterion | Status | Evidence |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ Local evidence (branch `feat/t010-production-readiness`):
 | AC-11 | At most one scheduler; durable state/outbox | Partial | Recreate + deferred scheduler; Demo Lab DynamoDB restart |
 | AC-12 | Terraform describes target; plan before apply | Partial | Plan workflow OIDC; validate on PR |
 | AC-13 | Dependency failure in telemetry; no sensitive labels | Updated | Probe/reconcile/migration OTel metrics; RED route+status only |
-| AC-14 | CI suites/scans; staging deploy manual | Workflow authored | Release + plan-only dispatch; Trivy via `aquasec/trivy:0.58.2`; DynamoDB Local healthy before API |
+| AC-14 | CI suites/scans; staging deploy manual | Met for CI | Go/Frontend/Demo Lab/T010 release green on `$SHA` (images Trivy+UID, k6). Staging deploy still manual/blocked |
 | AC-15 | Local load: throughput, latency, errors, resources | Job authored | `loadtests/api-smoke.js` + `sample-resources.sh` → k6-summary + resource-sample artifacts |
 | AC-16 | Approved staging end-to-end | Blocked | Unverified |
 | AC-17 | PR lists limitations; no unpaid production exposure | Met as docs | `known-limitations.md` |
