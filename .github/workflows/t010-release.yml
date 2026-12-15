@@ -89,24 +89,28 @@ jobs:
         run: docker build -t heimdall-api:local -f backend/Dockerfile backend
       - name: Build web image
         run: docker build -t heimdall-web:local -f frontend/Dockerfile frontend
+      # Use the Trivy OCI image — aquasecurity/trivy-action install scripts have
+      # been brittle after tag migrations; docker run keeps CRITICAL gating.
       - name: Trivy API image
-        uses: aquasecurity/trivy-action@v0.33.1
-        with:
-          image-ref: heimdall-api:local
-          format: table
-          output: trivy-api.txt
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/out" \
+            aquasec/trivy:0.58.2 image \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            --format table -o /out/trivy-api.txt \
+            heimdall-api:local
       - name: Trivy web image
-        uses: aquasecurity/trivy-action@v0.33.1
-        with:
-          image-ref: heimdall-web:local
-          format: table
-          output: trivy-web.txt
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/out" \
+            aquasec/trivy:0.58.2 image \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            --format table -o /out/trivy-web.txt \
+            heimdall-web:local
       - name: SBOM API image
         uses: anchore/sbom-action@v0
         with:

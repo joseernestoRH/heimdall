@@ -41,6 +41,17 @@ services:
       - demo-dynamodb-data:/data
     ports:
       - "127.0.0.1:8000:8000"
+    # API EnsureTable fails fast if the JVM port is not listening yet.
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8000'",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 15s
     networks:
       - default
       - demo
@@ -128,7 +139,7 @@ services:
       - "127.0.0.1:8080:8080"
     depends_on:
       dynamodb-local:
-        condition: service_started
+        condition: service_healthy
     init: true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/live"]
@@ -154,7 +165,7 @@ services:
       - "127.0.0.1:8080:8080"
     depends_on:
       dynamodb-local:
-        condition: service_started
+        condition: service_healthy
       keycloak:
         condition: service_started
       demo-fixtures:

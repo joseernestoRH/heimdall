@@ -69,7 +69,9 @@ jobs:
         run: npm ci
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: |
+          npx playwright install --with-deps chromium \
+            || npx playwright install chromium
 
       # Local synthetic fixture stack only; the scheduler is disabled, so no
       # outbound probes run. Demo Lab (Keycloak PKCE, real probes, persisted

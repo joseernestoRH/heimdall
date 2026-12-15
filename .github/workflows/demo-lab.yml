@@ -33,7 +33,11 @@ jobs:
         run: npm ci
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: |
+          # --with-deps can fail on runner apt mirrors (e.g. packages.microsoft.com 403);
+          # fall back to browser-only install when system deps are already present.
+          npx playwright install --with-deps chromium \
+            || npx playwright install chromium
 
       - name: Build and start Demo Lab
         working-directory: infrastructure/local

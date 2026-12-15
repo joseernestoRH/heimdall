@@ -7,8 +7,8 @@ Local evidence (branch `feat/t010-production-readiness`):
 - `cd backend && go test ./... -count=1` — all packages ok (including `monitorquota`, `otel`, `httpprobe`, `cmd/heimdall`)
 - `cd frontend && npx tsc --noEmit` — exit 0
 - `cd frontend && npx vitest run` — 20 files, 105 tests passed
-- Workflows: `.github/workflows/t010-release.yml` (SBOM/Trivy `@v0.33.1`/kubeconform/UID API+web/k6 api-smoke + resource-sample), `.github/workflows/terraform-plan.yml` (OIDC plan-only), `.github/workflows/demo-lab.yml` (Keycloak PKCE E2E + screenshots artifact)
-- Evidence SHA: `87d0bf2` (trivy pin + second-review findings). CI job outcomes belong to that SHA's Actions run.
+- Workflows: `.github/workflows/t010-release.yml` (SBOM/Trivy via `aquasec/trivy:0.58.2` OCI/kubeconform/UID API+web/k6 api-smoke + resource-sample), `.github/workflows/terraform-plan.yml` (OIDC plan-only), `.github/workflows/demo-lab.yml` (Keycloak PKCE E2E + screenshots artifact)
+- Evidence SHA: update after the CI-green push. DynamoDB Local compose healthcheck gates API start.
 
 | ID | Criterion | Status | Evidence |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ Local evidence (branch `feat/t010-production-readiness`):
 | AC-11 | At most one scheduler; durable state/outbox | Partial | Recreate + deferred scheduler; Demo Lab DynamoDB restart |
 | AC-12 | Terraform describes target; plan before apply | Partial | Plan workflow OIDC; validate on PR |
 | AC-13 | Dependency failure in telemetry; no sensitive labels | Updated | Probe/reconcile/migration OTel metrics; RED route+status only |
-| AC-14 | CI suites/scans; staging deploy manual | Workflow authored | Release + plan-only dispatch on `87d0bf2`; Trivy pinned `@v0.33.1` |
+| AC-14 | CI suites/scans; staging deploy manual | Workflow authored | Release + plan-only dispatch; Trivy via `aquasec/trivy:0.58.2`; DynamoDB Local healthy before API |
 | AC-15 | Local load: throughput, latency, errors, resources | Job authored | `loadtests/api-smoke.js` + `sample-resources.sh` → k6-summary + resource-sample artifacts |
 | AC-16 | Approved staging end-to-end | Blocked | Unverified |
 | AC-17 | PR lists limitations; no unpaid production exposure | Met as docs | `known-limitations.md` |
