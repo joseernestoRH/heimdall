@@ -67,11 +67,13 @@ func run() error {
 	var monitorsAPI *httpserver.MonitorAPI
 	if cfg.DevOwnerAuth {
 		monitorsAPI = &httpserver.MonitorAPI{
-			Create: usecases.NewCreateMonitor(monitorsRepo, clk, ids),
-			Get:    usecases.NewGetMonitor(monitorsRepo),
-			List:   usecases.NewListMonitors(monitorsRepo),
-			Update: usecases.NewUpdateMonitor(monitorsRepo, clk),
-			Delete: usecases.NewDeleteMonitor(monitorsRepo),
+			Create:  usecases.NewCreateMonitor(monitorsRepo, clk, ids),
+			Get:     usecases.NewGetMonitor(monitorsRepo),
+			List:    usecases.NewListMonitors(monitorsRepo),
+			Update:  usecases.NewUpdateMonitor(monitorsRepo, clk),
+			Delete:  usecases.NewDeleteMonitor(monitorsRepo),
+			Checks:  usecases.NewListMonitorChecks(monitorsRepo, checksRepo, clk, retention),
+			Summary: usecases.NewGetMonitorSummary(monitorsRepo, checksRepo, clk, retention),
 		}
 		logger.Info("monitor API enabled", "devOwnerAuth", true, "addr", cfg.HTTPAddr)
 	} else {

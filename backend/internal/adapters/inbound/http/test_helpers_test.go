@@ -2,8 +2,10 @@ package http
 
 import (
 	"testing"
+	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
+	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/clock"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/idgen"
@@ -21,6 +23,16 @@ func newTestMonitorAPI(t *testing.T) (*MonitorAPI, *memory.MonitorRepository) {
 		Delete: usecases.NewDeleteMonitor(repo),
 	}
 	return api, repo
+}
+
+// newTestHistoryServer wires history endpoints with a fixed clock and shared stores.
+func newTestHistoryServer(t *testing.T, clk ports.Clock) (*Server, *memory.MonitorRepository, *memory.CheckRepository) {
+	t.Helper()
+	api, repo := newTestMonitorAPI(t)
+	checks := memory.NewCheckRepositoryWithOptions(memory.CheckRepositoryOptions{Clock: clk})
+	api.Checks = usecases.NewListMonitorChecks(repo, checks, clk, 7*24*time.Hour)
+	api.Summary = usecases.NewGetMonitorSummary(repo, checks, clk, 7*24*time.Hour)
+	return NewServer(":0", nil, api), repo, checks
 }
 
 func newTestServer(t *testing.T) *Server {

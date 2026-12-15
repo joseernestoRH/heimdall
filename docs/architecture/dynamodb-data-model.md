@@ -1,6 +1,6 @@
 # DynamoDB access patterns
 
-**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local. Incident/alert tables remain design-only until later tasks.
+**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local; T007 adds history/summary range queries on the checks table. Incident/alert tables remain design-only until later tasks.
 
 Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read/write patterns.
 
@@ -10,8 +10,8 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 | --- | --- |
 | Fetch a monitor | `GetItem` by `monitorId` (**strongly consistent**) |
 | List monitors for an owner | Query `ownerId-createdAt-index` (GSI), paginated (eventually consistent) |
-| List recent checks for one monitor | Query by `monitorId`, sort key `checkedAt#checkId` descending, limit 50 |
-| Query checks in a time window | Same monitor partition with sort key `BETWEEN` |
+| List recent checks for one monitor | Query by `monitorId`, sort key `scheduledAt#checkId` descending, limit 50 (max 100) |
+| Query checks in a time window | Same monitor partition with sort key `BETWEEN` (T007 history + summary) |
 | Read incident history for a monitor | Query incident partition by monitor ID, descending timestamp |
 | Find notifications eligible for retry | Query `deliveryState-nextAttemptAt-index` (sparse GSI), bounded page |
 | Find due monitors | Query a dedicated due bucket index or future schedule queue; **do not scan all monitors every second** |
@@ -27,7 +27,7 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 
 **GSI `due-nextCheckAt-index` (T006):** HASH `dueBucket`, RANGE `dueSk` — query due monitors without table scans. Disabled monitors omit sparse keys.
 
-**Deferred:** `health` status aggregation (T007+). Do not invent health semantics beyond check history.
+**Health status (T007):** derived at read time from check history; nothing is stored on the monitor row. See "History and summary queries" below.
 
 ## Implemented table (T006): `heimdall-checks`
 
@@ -41,6 +41,14 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 **History ordering:** queries return items by **ScheduledAt** descending (not CheckedAt). Replaying the same scheduled attempt with a different `checkedAt` is idempotent (one item).
 
 **Deleted monitors:** check history is retained until TTL/eviction; T007+ APIs should treat missing monitors as empty/not found without requiring cascade deletes.
+
+### History and summary queries (T007)
+
+- **History page** (`GET /monitors/{id}/checks`): `Query` on the monitor partition with `checkSk BETWEEN :from AND :to#~`, `ScanIndexForward=false`. Order is ScheduledAt descending, ties by check ID descending (sort-key order). The opaque cursor encodes the last consumed `checkSk`; a cursor outside the requested range is rejected. Logically expired items (TTL not yet applied) are skipped and the page refilled within a bounded number of reads. `from`/`to` default to the retention window ending now.
+- **Summary** (`GET /monitors/{id}/summary?window=1h|24h|7d`): reads the window's pages (cap 25,000 samples, `truncated=true` beyond that) plus the newest 100 checks for current status. No table scans.
+- **Semantics:** UTC throughout. `status` is `paused` (monitor disabled), `pending` (no eligible check), or the newest eligible check's outcome. Eligible samples exclude `canceled` checks (shutdown, not target health). Uptime = healthy / eligible; `null` when there are no eligible samples (never 100% by default). Paused or missing intervals produce no samples and are **not** in the denominator — there is no pause audit trail, so gaps are reported as uncounted rather than estimated. Latency (min/avg/p50/p95/max, nearest-rank) uses healthy samples only. Responses include `calculatedAt` and `retentionDays`.
+- **Cost note:** a 7-day window at the 30 s minimum interval reads ~20k items per request. Pre-aggregated snapshots are the follow-up if summary reads become costly.
+- **Deleted monitors:** owner check fails first, so history of a deleted monitor returns 404 even before TTL removes it.
 
 **Due GSI capacity:** the schedule index uses a single `dueBucket="due"` partition for the single-instance MVP. Before multi-tenant or high-cardinality scale-out, shard buckets (for example by hash of `monitorId` or time window) and document lease ownership.
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/repocontract"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 )
 
@@ -55,4 +56,30 @@ func TestCheckRepositoryIntegration_PutListIdempotent(t *testing.T) {
 	if len(listed) != 1 || listed[0].ID != rec.ID {
 		t.Fatalf("listed=%#v", listed)
 	}
+}
+
+func TestCheckRepositoryIntegration_PagingContract(t *testing.T) {
+	ctx := context.Background()
+	endpoint, terminate := startDynamoDBLocal(t, ctx)
+	defer terminate()
+
+	client, err := ddbadapter.NewClient(ctx, ddbadapter.ClientConfig{
+		Region:          "us-east-1",
+		Endpoint:        endpoint,
+		AccessKeyID:     "local",
+		SecretAccessKey: "local",
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	table := "heimdall-checks-paging-it"
+	if err := ddbadapter.EnsureChecksTable(ctx, client, table); err != nil {
+		t.Fatalf("EnsureChecksTable: %v", err)
+	}
+	repo, err := ddbadapter.NewCheckRepository(client, table)
+	if err != nil {
+		t.Fatalf("NewCheckRepository: %v", err)
+	}
+	base := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour)
+	repocontract.RunCheckRepositoryPaging(t, repo, base)
 }

@@ -1,13 +1,16 @@
 openapi: 3.0.3
 info:
   title: Heimdall API
-  version: 0.2.0
+  version: 0.3.0
   description: |
-    Monitor CRUD REST API (T004). Production identity is out of scope.
+    Monitor CRUD REST API (T004) plus check history and summary (T007).
+    Production identity is out of scope.
     Local/dev owner stub requires header X-Heimdall-Owner-Id, process flag
     HEIMDALL_DEV_OWNER_AUTH=true, and a loopback HEIMDALL_HTTP_ADDR.
-    Without the stub, only health endpoints are served. Check history is later (T007).
+    Without the stub, only health endpoints are served.
     Unknown or inaccessible monitors both return 404.
+    All timestamps are UTC (RFC 3339). Check history is retained for
+    HEIMDALL_CHECK_RETENTION_DAYS (default 7) and expires via TTL.
 servers:
   - url: http://localhost:8080/api/v1
 security:
@@ -119,6 +122,79 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /monitors/{monitorId}/checks:
+    parameters:
+      - $ref: '#/components/parameters/MonitorId'
+    get:
+      summary: Paginated check history for one monitor
+      description: |
+        Newest first by scheduledAt (ties by check id). Monitor-partition range
+        query; no table scans. from/to bound scheduledAt inclusively and default
+        to the retention window ending now. A cursor is only valid for the same
+        monitor and a range that still contains it.
+      operationId: listMonitorChecks
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: cursor
+          in: query
+          schema: {type: string}
+        - name: from
+          in: query
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          schema: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Check history page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /monitors/{monitorId}/summary:
+    parameters:
+      - $ref: '#/components/parameters/MonitorId'
+    get:
+      summary: Current status and windowed uptime/latency
+      description: |
+        status is paused when the monitor is disabled, pending when no eligible
+        check exists, otherwise the outcome of the newest eligible check.
+        Eligible samples are completed checks in the window excluding
+        canceled ones (process shutdown, not target health). Uptime is
+        healthy / eligible; paused or missing intervals produce no samples and
+        are never counted. uptimeRatio and latencyMs are null when there is
+        nothing to compute from (never a default 100%). Latency uses healthy
+        samples only, nearest-rank percentiles. At most 25000 samples are read;
+        truncated=true means older samples in the window were not included.
+      operationId: getMonitorSummary
+      parameters:
+        - name: window
+          in: query
+          schema:
+            type: string
+            enum: ['1h', '24h', '7d']
+            default: '24h'
+      responses:
+        '200':
+          description: Monitor summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonitorSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   parameters:
     MonitorId:
@@ -172,9 +248,88 @@ components:
         intervalSeconds: {type: integer}
         timeoutSeconds: {type: integer}
         enabled: {type: boolean}
+        nextCheckAt:
+          type: string
+          format: date-time
+          description: Next scheduled check; omitted when paused
         version: {type: integer, minimum: 1}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
+    Check:
+      type: object
+      required: [id, monitorId, scheduledAt, checkedAt, outcome, statusCode, durationMs, failureReason]
+      properties:
+        id: {type: string}
+        monitorId: {type: string}
+        scheduledAt: {type: string, format: date-time}
+        checkedAt: {type: string, format: date-time}
+        outcome:
+          type: string
+          enum: [healthy, unhealthy]
+        statusCode: {type: integer, nullable: true}
+        durationMs: {type: integer}
+        failureReason:
+          type: string
+          nullable: true
+          enum: [dns, policy_denied, connect, tls, timeout, redirect_denied, response_too_large, http_4xx, http_5xx, invalid_url, canceled]
+    CheckList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Check'
+        nextCursor:
+          type: string
+          description: Opaque cursor; empty when no further page
+    MonitorSummary:
+      type: object
+      required: [monitorId, status, latestCheck, window, samples, uptimeRatio, latencyMs, truncated, calculatedAt, retentionDays]
+      properties:
+        monitorId: {type: string}
+        status:
+          type: string
+          enum: [pending, paused, healthy, unhealthy]
+        latestCheck:
+          allOf:
+            - $ref: '#/components/schemas/Check'
+          nullable: true
+        window:
+          type: object
+          required: [duration, from, to]
+          properties:
+            duration: {type: string, enum: ['1h', '24h', '7d']}
+            from: {type: string, format: date-time}
+            to: {type: string, format: date-time}
+        samples:
+          type: object
+          required: [eligible, healthy, unhealthy, excluded]
+          properties:
+            eligible: {type: integer}
+            healthy: {type: integer}
+            unhealthy: {type: integer}
+            excluded:
+              type: integer
+              description: Canceled checks in the window (not counted in uptime)
+        uptimeRatio:
+          type: number
+          nullable: true
+          minimum: 0
+          maximum: 1
+        latencyMs:
+          type: object
+          nullable: true
+          required: [min, avg, p50, p95, max]
+          properties:
+            min: {type: integer}
+            avg: {type: number}
+            p50: {type: integer}
+            p95: {type: integer}
+            max: {type: integer}
+        truncated: {type: boolean}
+        calculatedAt: {type: string, format: date-time}
+        retentionDays: {type: integer}
     MonitorList:
       type: object
       required: [items, nextCursor]
