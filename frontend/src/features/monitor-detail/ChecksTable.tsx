@@ -47,7 +47,7 @@ export function ChecksTable({
   window: TimeWindow;
   fixedRange?: FixedRange;
 }) {
-  const { ownerId, api } = useIdentity();
+  const { ownerId, api, switching } = useIdentity();
   const [range, setRange] = useState<FixedRange>(() => fixedRange ?? rangeFor(window));
   const [cursors, setCursors] = useState<string[]>([""]);
   const cursor = cursors.at(-1) ?? "";
@@ -56,6 +56,7 @@ export function ChecksTable({
     queryKey: queryKeys.checks(ownerId, monitorId, range.from, range.to, cursor),
     queryFn: ({ signal }) =>
       api.listChecks(monitorId, { ...range, limit: CHECKS_PAGE_SIZE, cursor: cursor || undefined }, signal),
+    enabled: !switching,
     staleTime: Infinity,
   });
 

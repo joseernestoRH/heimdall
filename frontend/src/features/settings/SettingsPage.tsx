@@ -10,12 +10,13 @@ import { POLL_INTERVAL_MS } from "@/lib/query";
 import { useTheme } from "@/theme/theme";
 
 function IdentityForm() {
-  const { ownerId, switchOwner } = useIdentity();
+  const { ownerId, switchOwner, switching } = useIdentity();
   const [value, setValue] = useState(ownerId);
   const [error, setError] = useState<string | null>(null);
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (switching) return;
     const parsed = ownerIdSchema.safeParse(value);
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "Invalid identity.");
@@ -39,11 +40,12 @@ function IdentityForm() {
             className="max-w-xs font-mono"
             autoComplete="off"
             spellCheck={false}
+            disabled={switching}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? "owner-id-error owner-id-help" : "owner-id-help"}
           />
-          <Button type="submit" variant="secondary">
-            Switch identity
+          <Button type="submit" variant="secondary" disabled={switching} aria-busy={switching || undefined}>
+            {switching ? "Switching…" : "Switch identity"}
           </Button>
         </div>
         {error && (

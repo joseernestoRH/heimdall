@@ -104,7 +104,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
 
-      <div className="lg:flex">
+      <div className={cn("lg:flex", switching && "pointer-events-none")} aria-busy={switching || undefined}>
         <aside className="hidden w-60 shrink-0 border-r bg-sidebar text-sidebar-foreground lg:block">
           <div className="sticky top-0 flex h-dvh flex-col">
             <div className="flex h-14 items-center border-b px-4">

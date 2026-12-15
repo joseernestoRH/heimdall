@@ -47,11 +47,12 @@ function DeliveryRow({ d }: { d: Delivery }) {
 export default function IncidentDetailPage() {
   const incidentId = pathParam(useParams().incidentId);
   const [window] = useTimeWindow();
-  const { ownerId, api } = useIdentity();
+  const { ownerId, api, switching } = useIdentity();
   const now = useNow(30_000);
   const query = useQuery({
     queryKey: queryKeys.incident(ownerId, incidentId),
     queryFn: ({ signal }) => api.getIncident(incidentId, signal),
+    enabled: !switching,
     ...pollingOptions,
   });
 

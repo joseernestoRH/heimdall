@@ -31,13 +31,14 @@ function parseFilter(raw: string | null): IncidentStatusFilter {
 
 /** One filter's cursor-paged list; the parent remounts it when the filter changes. */
 function IncidentList({ status, window }: { status: IncidentStatusFilter; window: TimeWindow }) {
-  const { ownerId, api } = useIdentity();
+  const { ownerId, api, switching } = useIdentity();
   const [cursors, setCursors] = useState<string[]>([""]);
   const cursor = cursors.at(-1) ?? "";
   const now = useNow(30_000);
   const query = useQuery({
     queryKey: queryKeys.incidents(ownerId, status, cursor),
     queryFn: ({ signal }) => api.listIncidents({ status, limit: INCIDENTS_PAGE_SIZE, cursor: cursor || undefined }, signal),
+    enabled: !switching,
     ...(cursor === "" ? pollingOptions : { staleTime: Infinity }),
   });
   const incidentHref = (id: string) => withWindow(`/incidents/${encodeURIComponent(id)}`, window);

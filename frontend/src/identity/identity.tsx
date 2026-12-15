@@ -1,6 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import {
   createContext,
   use,
@@ -9,7 +10,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useTransition,
   type ReactNode,
 } from "react";
 import { createApiClient, type ApiClient } from "@/api/client";
@@ -33,9 +33,9 @@ const IdentityContext = createContext<IdentityValue | null>(null);
 
 function DevIdentityProvider({ initialOwnerId, children }: { initialOwnerId: string; children: ReactNode }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [ownerId, setOwnerId] = useState(() => ownerIdSchema.parse(initialOwnerId));
   const [switching, setSwitching] = useState(false);
-  const [, startTransition] = useTransition();
   const ownerRef = useRef(ownerId);
   const switchGen = useRef(0);
 
@@ -58,7 +58,14 @@ function DevIdentityProvider({ initialOwnerId, children }: { initialOwnerId: str
           const result = await switchDevOwner(parsed);
           if (!result.ok) throw new Error(result.message);
           if (gen !== switchGen.current) return;
-          startTransition(() => setOwnerId(result.ownerId));
+          // Synchronous — not startTransition. Next.js navigations also use
+          // transitions and can interrupt a deferred setOwnerId, leaving the
+          // httpOnly cookie on the new owner while React/Expected-Owner lag on
+          // the old one (409 identity_mismatch + stale primary-owner data).
+          setOwnerId(result.ownerId);
+          ownerRef.current = result.ownerId;
+          queryClient.clear();
+          router.refresh();
           try {
             const bc = new BroadcastChannel(IDENTITY_CHANNEL);
             bc.postMessage({ ownerId: result.ownerId });
@@ -68,13 +75,15 @@ function DevIdentityProvider({ initialOwnerId, children }: { initialOwnerId: str
           }
         } else {
           if (gen !== switchGen.current) return;
-          startTransition(() => setOwnerId(parsed));
+          setOwnerId(parsed);
+          ownerRef.current = parsed;
+          queryClient.clear();
         }
       } finally {
         if (gen === switchGen.current) setSwitching(false);
       }
     },
-    [queryClient],
+    [queryClient, router],
   );
 
   const switchOwner = useCallback(

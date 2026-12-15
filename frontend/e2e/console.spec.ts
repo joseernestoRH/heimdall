@@ -195,13 +195,15 @@ test.describe("identity", () => {
   test("switching dev identity shows only that owner's data", async ({ page }) => {
     await page.goto("/settings");
     await page.getByLabel("Owner ID").fill(SECONDARY_OWNER);
+    // Click switch then immediately navigate — regression for cookie/React races
+    // under CI load (Expected-Owner lag → 409 + stale primary-owner monitors).
     await page.getByRole("button", { name: "Switch identity" }).click();
     await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Monitors" }).click();
+    await expect(page.getByRole("link", { name: /Development identity dev-owner-b/ })).toBeVisible();
     await settle(page);
     const table = desktopTable(page);
     await expect(table.getByRole("link", { name: "Fixture: Other tenant API", exact: true })).toBeVisible();
     await expect(table.getByRole("link", { name: /Payments API|Reporting API/ })).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /Development identity dev-owner-b/ })).toBeVisible();
 
     await page.goto("/monitors/fx-reporting");
     await expect(page.getByText("Monitor not found")).toBeVisible();

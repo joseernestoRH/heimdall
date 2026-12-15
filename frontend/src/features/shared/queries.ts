@@ -9,37 +9,40 @@ import { WINDOW_MS } from "@/lib/timeWindow";
 export const CHECK_PAGE_SIZE = 100;
 
 export function useOverviewQuery(window: TimeWindow, cursor: string) {
-  const { ownerId, api } = useIdentity();
+  const { ownerId, api, switching } = useIdentity();
   return useQuery({
     queryKey: queryKeys.overview(ownerId, window, cursor),
     queryFn: ({ signal }) => api.getOverview({ window, cursor: cursor || undefined }, signal),
+    enabled: !switching,
     ...pollingOptions,
   });
 }
 
 export function useMonitorQuery(monitorId: string) {
-  const { ownerId, api } = useIdentity();
+  const { ownerId, api, switching } = useIdentity();
   return useQuery({
     queryKey: queryKeys.monitor(ownerId, monitorId),
     queryFn: ({ signal }) => api.getMonitor(monitorId, signal),
+    enabled: !switching,
   });
 }
 
 export function useSummaryQuery(monitorId: string, window: TimeWindow) {
-  const { ownerId, api } = useIdentity();
+  const { ownerId, api, switching } = useIdentity();
   return useQuery({
     queryKey: queryKeys.summary(ownerId, monitorId, window),
     queryFn: ({ signal }) => api.getSummary(monitorId, window, signal),
+    enabled: !switching,
     ...pollingOptions,
   });
 }
 
 export function useMonitorIncidentsQuery(monitorId: string | undefined, window: TimeWindow) {
-  const { ownerId, api } = useIdentity();
+  const { ownerId, api, switching } = useIdentity();
   return useQuery({
     queryKey: queryKeys.monitorIncidents(ownerId, monitorId ?? "", window),
     queryFn: ({ signal }) => api.listMonitorIncidents(monitorId ?? "", window, signal),
-    enabled: Boolean(monitorId),
+    enabled: Boolean(monitorId) && !switching,
     ...pollingOptions,
   });
 }
@@ -104,12 +107,12 @@ export function useLatencySeriesQuery(
   maxPages: number,
   rangeUtc?: UtcRange,
 ) {
-  const { ownerId, api } = useIdentity();
+  const { ownerId, api, switching } = useIdentity();
   const rangeKey = rangeUtc ? `${rangeUtc.fromMs}:${rangeUtc.toMs}` : "live";
   return useQuery({
     queryKey: [...queryKeys.series(ownerId, monitorId ?? "", window, maxPages), rangeKey],
     queryFn: ({ signal }) => loadSeries(api, monitorId ?? "", window, maxPages, signal, rangeUtc),
-    enabled: Boolean(monitorId),
+    enabled: Boolean(monitorId) && !switching,
     ...pollingOptions,
   });
 }
