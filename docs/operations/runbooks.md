@@ -16,7 +16,7 @@ Set `HEIMDALL_OTEL_ENDPOINT` to an OTLP HTTP URL (`http://collector:4318` or `ht
 
 ## Local load smoke
 
-`.github/workflows/t010-release.yml` job `k6-smoke` runs `loadtests/smoke.js` against `GET /health/live` on `127.0.0.1:8080` (memory store, scheduler off, about 45s, VUs 1→5→10→0). The k6 summary artifact for that SHA is the measurement. CPU and memory are not sampled. It is not a staging result. Do not paste those numbers into docs as a capacity claim.
+`.github/workflows/t010-release.yml` job `k6-smoke` runs `loadtests/api-smoke.js` against a loopback API with `HEIMDALL_DEV_OWNER_AUTH=true` (memory store, scheduler on, authenticated list/create/get plus `/health/live`). `loadtests/sample-resources.sh` samples CPU/RSS for the API PID into `resource-sample.json`. Artifacts: `k6-summary` and `resource-sample`. Numbers are that SHA's measurement only — not a staging capacity claim.
 
 ## API 5xx / dependency failure
 

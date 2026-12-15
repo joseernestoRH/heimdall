@@ -2,12 +2,13 @@
 
 Source: GitHub issue [#11](https://github.com/joseernestoRH/heimdall/issues/11). Staging rows stay blocked. No `terraform apply`, paid resource, or OpenShift deploy was run. Demo Lab IdP is **Keycloak** (not Dex).
 
-Local evidence (branch `feat/t010-production-readiness`, pre-push working tree for second-review findings):
+Local evidence (branch `feat/t010-production-readiness`):
 
 - `cd backend && go test ./... -count=1` — all packages ok (including `monitorquota`, `otel`, `httpprobe`, `cmd/heimdall`)
 - `cd frontend && npx tsc --noEmit` — exit 0
 - `cd frontend && npx vitest run` — 20 files, 105 tests passed
-- Workflows authored: `.github/workflows/t010-release.yml` (SBOM/Trivy/kubeconform/UID API+web/k6 api-smoke + resource-sample), `.github/workflows/terraform-plan.yml` (OIDC plan-only), `.github/workflows/demo-lab.yml` (Keycloak PKCE E2E + screenshots artifact)
+- Workflows: `.github/workflows/t010-release.yml` (SBOM/Trivy `@v0.33.1`/kubeconform/UID API+web/k6 api-smoke + resource-sample), `.github/workflows/terraform-plan.yml` (OIDC plan-only), `.github/workflows/demo-lab.yml` (Keycloak PKCE E2E + screenshots artifact)
+- Update this matrix's SHA line after each push that changes evidence; CI job outcomes belong to that SHA's Actions run
 
 | ID | Criterion | Status | Evidence |
 | --- | --- | --- | --- |
