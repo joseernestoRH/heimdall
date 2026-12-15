@@ -105,6 +105,10 @@ func run() error {
 			Delete:  usecases.NewDeleteMonitor(monitorsRepo),
 			Checks:  usecases.NewListMonitorChecks(monitorsRepo, checksRepo, clk, retention),
 			Summary: usecases.NewGetMonitorSummary(monitorsRepo, checksRepo, clk, retention),
+
+			Incidents:        usecases.NewListIncidents(incidentsRepo, monitorsRepo),
+			Incident:         usecases.NewGetIncident(incidentsRepo, incidentsRepo, monitorsRepo),
+			MonitorIncidents: usecases.NewListMonitorIncidents(incidentsRepo, monitorsRepo, clk),
 		}
 		logger.Info("monitor API enabled", "devOwnerAuth", true, "addr", cfg.HTTPAddr)
 	} else {
@@ -226,7 +230,13 @@ func run() error {
 	return nil
 }
 
-func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, ports.CheckRepository, ports.IncidentRepository, error) {
+// incidentStore is implemented by both incident adapters (write + read ports).
+type incidentStore interface {
+	ports.IncidentRepository
+	ports.IncidentReader
+}
+
+func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, ports.CheckRepository, incidentStore, error) {
 	if !cfg.UsesDynamoDBMonitorStore() {
 		logger.Info("using in-memory repositories", "store", cfg.MonitorStore)
 		return memory.NewMonitorRepository(), memory.NewCheckRepository(), memory.NewIncidentRepository(), nil

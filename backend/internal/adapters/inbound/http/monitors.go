@@ -27,6 +27,10 @@ type MonitorAPI struct {
 	Delete  *usecases.DeleteMonitor
 	Checks  *usecases.ListMonitorChecks
 	Summary *usecases.GetMonitorSummary
+	// Incident reads (T009); routes are mounted only when all are set.
+	Incidents        *usecases.ListIncidents
+	Incident         *usecases.GetIncident
+	MonitorIncidents *usecases.ListMonitorIncidents
 }
 
 type createMonitorRequest struct {

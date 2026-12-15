@@ -1,9 +1,10 @@
 openapi: 3.0.3
 info:
   title: Heimdall API
-  version: 0.4.0
+  version: 0.5.0
   description: |
-    Monitor CRUD REST API (T004) plus check history and summary (T007).
+    Monitor CRUD REST API (T004), check history and summary (T007), and
+    owner-scoped incident and overview read models (T009).
     Production identity is out of scope.
     Local/dev owner stub requires header X-Heimdall-Owner-Id, process flag
     HEIMDALL_DEV_OWNER_AUTH=true, and a loopback HEIMDALL_HTTP_ADDR.
@@ -210,6 +211,98 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /monitors/{monitorId}/incidents:
+    parameters:
+      - $ref: '#/components/parameters/MonitorId'
+    get:
+      summary: Incidents of one monitor overlapping a trailing window
+      description: |
+        Incidents whose [openedAt, resolvedAt or now] interval overlaps
+        [now-window, now], newest first. Ownership is verified before the
+        read (unknown and foreign monitors both return 404). Strongly
+        consistent monitor-partition range query; no scans. Used for chart
+        incident markers.
+      operationId: listMonitorIncidents
+      parameters:
+        - name: window
+          in: query
+          schema: {type: string, enum: ['1h', '24h', '7d'], default: '24h'}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Window-scoped incidents
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonitorIncidentList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /incidents:
+    get:
+      summary: Owner-scoped incident history
+      description: |
+        Newest first by openedAt. Reads an owner-keyed index (open incidents
+        use a sparse open-only index); no scans. The index is eventually
+        consistent, so a just-opened or just-resolved incident can take a
+        moment to appear in the matching filter. A page can hold fewer than
+        limit items while nextCursor is set (resolved filter). The cursor is
+        bound to the owner and status filter; reusing it for another owner
+        or filter returns 400. Incidents persisted before T009 carry no owner
+        and are not listed.
+      operationId: listIncidents
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string, enum: [all, open, resolved], default: all}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Incident page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /incidents/{incidentId}:
+    parameters:
+      - name: incidentId
+        in: path
+        required: true
+        description: Incident ID as returned by the API (URL-encode it; it contains ':').
+        schema: {type: string}
+    get:
+      summary: One incident with notification delivery status
+      description: |
+        Strongly consistent keyed read. Unknown, malformed and other owners'
+        incident IDs all return 404. Delivery status never includes the
+        webhook destination, URL or payload; lastError is a sanitized class
+        (for example timeout, http_status 503, destination_mismatch).
+      operationId: getIncident
+      responses:
+        '200':
+          description: Incident detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   parameters:
     MonitorId:
@@ -398,6 +491,77 @@ components:
         nextCursor:
           type: string
           description: Opaque cursor; empty when no further page
+    Incident:
+      type: object
+      required: [id, monitorId, monitorName, state, openedAt, resolvedAt, durationSeconds]
+      properties:
+        id: {type: string}
+        monitorId: {type: string}
+        monitorName:
+          type: string
+          nullable: true
+          description: Null when the monitor was deleted (incidents outlive monitors)
+        state: {type: string, enum: [open, resolved]}
+        openedAt: {type: string, format: date-time}
+        resolvedAt: {type: string, format: date-time, nullable: true}
+        durationSeconds:
+          type: number
+          nullable: true
+          description: resolvedAt - openedAt; null while open
+    IncidentList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Incident'
+        nextCursor:
+          type: string
+          description: Opaque cursor; empty when no further page
+    Delivery:
+      type: object
+      required: [type, state, attempts, lastError, nextAttemptAt, createdAt, updatedAt]
+      properties:
+        type: {type: string, enum: [opened, resolved]}
+        state: {type: string, enum: [pending, delivered, dead_lettered]}
+        attempts: {type: integer, minimum: 0}
+        lastError: {type: string, nullable: true}
+        nextAttemptAt: {type: string, format: date-time, nullable: true}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    IncidentDetail:
+      type: object
+      required: [id, monitorId, monitorName, state, openedAt, resolvedAt, durationSeconds, deliveries]
+      properties:
+        id: {type: string}
+        monitorId: {type: string}
+        monitorName: {type: string, nullable: true}
+        state: {type: string, enum: [open, resolved]}
+        openedAt: {type: string, format: date-time}
+        resolvedAt: {type: string, format: date-time, nullable: true}
+        durationSeconds: {type: number, nullable: true}
+        deliveries:
+          type: array
+          description: Empty when no webhook was configured at transition time
+          items:
+            $ref: '#/components/schemas/Delivery'
+    MonitorIncidentList:
+      type: object
+      required: [monitorId, window, items]
+      properties:
+        monitorId: {type: string}
+        window:
+          type: object
+          required: [duration, from, to]
+          properties:
+            duration: {type: string, enum: ['1h', '24h', '7d']}
+            from: {type: string, format: date-time}
+            to: {type: string, format: date-time}
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Incident'
     Error:
       type: object
       required: [error]
