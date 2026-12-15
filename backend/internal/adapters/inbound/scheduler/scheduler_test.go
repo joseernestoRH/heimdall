@@ -34,16 +34,46 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
+type manualTicker struct {
+	ch      chan time.Time
+	stopped chan struct{}
+}
+
+func (t *manualTicker) C() <-chan time.Time { return t.ch }
+func (t *manualTicker) Stop() {
+	select {
+	case <-t.stopped:
+	default:
+		close(t.stopped)
+	}
+}
+
+func (t *manualTicker) Tick() {
+	select {
+	case t.ch <- time.Now():
+	case <-t.stopped:
+	}
+}
+
 type fakeProbe struct {
 	calls     atomic.Int32
 	inFlight  atomic.Int32
 	maxFlight atomic.Int32
 	block     chan struct{}
-	delay     time.Duration
+	started   chan struct{}
+	urlSeen   atomic.Value
 }
 
 func (p *fakeProbe) Check(ctx context.Context, req ports.ProbeRequest) (check.Result, error) {
 	p.calls.Add(1)
+	p.urlSeen.Store(req.URL)
+	if p.started != nil {
+		select {
+		case <-p.started:
+		default:
+			close(p.started)
+		}
+	}
 	cur := p.inFlight.Add(1)
 	for {
 		prev := p.maxFlight.Load()
@@ -60,35 +90,48 @@ func (p *fakeProbe) Check(ctx context.Context, req ports.ProbeRequest) (check.Re
 			return check.Unhealthy(check.ReasonCanceled, nil, 0, time.Now().UTC()), nil
 		}
 	}
-	if p.delay > 0 {
-		select {
-		case <-time.After(p.delay):
-		case <-ctx.Done():
-			return check.Unhealthy(check.ReasonTimeout, nil, p.delay, time.Now().UTC()), nil
-		}
-	}
 	return check.Healthy(200, time.Millisecond, time.Now().UTC()), nil
 }
 
 func mustMonitor(t *testing.T, id string, next time.Time, interval time.Duration) monitor.Monitor {
 	t.Helper()
 	m, err := monitor.NewMonitor(monitor.NewMonitorInput{
-		ID:          id,
-		OwnerID:     "owner",
-		Name:        id,
-		URL:         "https://example.com/health",
-		Interval:    interval,
-		Timeout:     2 * time.Second,
-		Enabled:     true,
-		NextCheckAt: next,
-		CreatedAt:   next,
-		UpdatedAt:   next,
-		Version:     1,
+		ID: id, OwnerID: "owner", Name: id, URL: "https://example.com/health",
+		Interval: interval, Timeout: 2 * time.Second, Enabled: true,
+		NextCheckAt: next, CreatedAt: next, UpdatedAt: next, Version: 1,
 	})
 	if err != nil {
 		t.Fatalf("monitor: %v", err)
 	}
 	return m
+}
+
+func startSched(t *testing.T, monitors ports.MonitorRepository, checks ports.CheckRepository, probe ports.ProbeClient, clk ports.Clock, workers int, tickCh *manualTicker) context.CancelFunc {
+	t.Helper()
+	runner := usecases.NewRunDueCheck(checks, probe, clk, 7*24*time.Hour)
+	sched := scheduler.New(monitors, runner, clk, scheduler.Options{
+		Tick:    time.Hour,
+		Workers: workers,
+		Logger:  slog.Default(),
+		NewTicker: func(d time.Duration) scheduler.Ticker {
+			_ = d
+			return tickCh
+		},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { _ = sched.Run(ctx) }()
+	return cancel
+}
+
+func waitCalls(t *testing.T, probe *fakeProbe, n int32) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for probe.calls.Load() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout waiting for %d calls (have %d)", n, probe.calls.Load())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func TestScheduler_DispatchesDueOncePerInterval(t *testing.T) {
@@ -97,131 +140,174 @@ func TestScheduler_DispatchesDueOncePerInterval(t *testing.T) {
 	monitors := memory.NewMonitorRepository()
 	checks := memory.NewCheckRepository()
 	probe := &fakeProbe{}
+	_ = monitors.Create(context.Background(), mustMonitor(t, "m1", start, 30*time.Second))
 
-	m := mustMonitor(t, "m1", start, 30*time.Second)
-	if err := monitors.Create(context.Background(), m); err != nil {
-		t.Fatal(err)
-	}
-
-	runner := usecases.NewRunDueCheck(monitors, checks, probe, 7*24*time.Hour)
-	sched := scheduler.New(monitors, runner, clk, scheduler.Options{
-		Tick:    20 * time.Millisecond,
-		Workers: 2,
-		Logger:  slog.Default(),
-	})
-
-	ctx, cancel := context.WithCancel(context.Background())
+	tick := &manualTicker{ch: make(chan time.Time, 8), stopped: make(chan struct{})}
+	cancel := startSched(t, monitors, checks, probe, clk, 2, tick)
 	defer cancel()
-	go func() { _ = sched.Run(ctx) }()
 
-	deadline := time.Now().Add(2 * time.Second)
-	for probe.calls.Load() < 1 {
-		if time.Now().After(deadline) {
-			t.Fatal("timeout waiting for first probe")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	stored, err := monitors.GetByID(context.Background(), "m1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !stored.NextCheckAt.Equal(start.Add(30 * time.Second)) {
-		// catch-up uses now+interval at claim time; clock may equal start
-		if stored.NextCheckAt.Before(start.Add(29 * time.Second)) {
-			t.Fatalf("nextCheckAt=%v", stored.NextCheckAt)
-		}
-	}
-
-	// Still within same interval relative to advanced next — no second call until due again.
-	time.Sleep(80 * time.Millisecond)
+	tick.Tick()
+	waitCalls(t, probe, 1)
+	tick.Tick()
+	time.Sleep(40 * time.Millisecond)
 	if probe.calls.Load() != 1 {
-		t.Fatalf("calls=%d want 1 under normal conditions", probe.calls.Load())
+		t.Fatalf("calls=%d want 1", probe.calls.Load())
 	}
-
 	clk.Advance(30 * time.Second)
-	deadline = time.Now().Add(2 * time.Second)
-	for probe.calls.Load() < 2 {
-		if time.Now().After(deadline) {
-			t.Fatal("timeout waiting for second probe")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	cancel()
-
-	recs, err := checks.ListByMonitor(context.Background(), "m1", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(recs) < 2 {
-		t.Fatalf("persisted checks=%d want >=2", len(recs))
-	}
+	tick.Tick()
+	waitCalls(t, probe, 2)
 }
 
-func TestScheduler_RespectsWorkerLimit(t *testing.T) {
+func TestScheduler_SaturatedWorkersDoNotClaim(t *testing.T) {
 	start := time.Date(2026, 12, 14, 13, 0, 0, 0, time.UTC)
 	clk := &fakeClock{now: start}
 	monitors := memory.NewMonitorRepository()
 	checks := memory.NewCheckRepository()
 	block := make(chan struct{})
-	probe := &fakeProbe{block: block, delay: 0}
+	probe := &fakeProbe{block: block}
 
-	for i := 0; i < 6; i++ {
-		m := mustMonitor(t, fmt.Sprintf("m%d", i), start, time.Minute)
-		if err := monitors.Create(context.Background(), m); err != nil {
-			t.Fatal(err)
-		}
+	for i := 0; i < 4; i++ {
+		_ = monitors.Create(context.Background(), mustMonitor(t, fmt.Sprintf("m%d", i), start, time.Minute))
 	}
-
-	runner := usecases.NewRunDueCheck(monitors, checks, probe, 7*24*time.Hour)
-	sched := scheduler.New(monitors, runner, clk, scheduler.Options{
-		Tick:    10 * time.Millisecond,
-		Workers: 2,
-		Logger:  slog.Default(),
-	})
-	ctx, cancel := context.WithCancel(context.Background())
+	tick := &manualTicker{ch: make(chan time.Time, 8), stopped: make(chan struct{})}
+	cancel := startSched(t, monitors, checks, probe, clk, 1, tick)
 	defer cancel()
-	go func() { _ = sched.Run(ctx) }()
 
-	deadline := time.Now().Add(2 * time.Second)
-	for probe.inFlight.Load() < 2 {
-		if time.Now().After(deadline) {
-			t.Fatalf("inFlight=%d", probe.inFlight.Load())
-		}
-		time.Sleep(5 * time.Millisecond)
+	tick.Tick()
+	waitCalls(t, probe, 1)
+	due, err := monitors.ListDue(context.Background(), start, 10)
+	if err != nil {
+		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond)
-	if probe.maxFlight.Load() > 2 {
-		t.Fatalf("maxFlight=%d want <=2", probe.maxFlight.Load())
+	if len(due) < 2 {
+		t.Fatalf("due=%d want unclaimed monitors still due", len(due))
 	}
 	close(block)
-	cancel()
 }
 
-func TestScheduler_SkipsDisabled(t *testing.T) {
+func TestScheduler_NoOverlapSameMonitor(t *testing.T) {
 	start := time.Date(2026, 12, 14, 14, 0, 0, 0, time.UTC)
+	clk := &fakeClock{now: start}
+	monitors := memory.NewMonitorRepository()
+	checks := memory.NewCheckRepository()
+	block := make(chan struct{})
+	started := make(chan struct{})
+	probe := &fakeProbe{block: block, started: started}
+	_ = monitors.Create(context.Background(), mustMonitor(t, "slow", start, 30*time.Second))
+
+	tick := &manualTicker{ch: make(chan time.Time, 16), stopped: make(chan struct{})}
+	cancel := startSched(t, monitors, checks, probe, clk, 4, tick)
+	defer cancel()
+
+	tick.Tick()
+	<-started
+	clk.Advance(time.Minute)
+	tick.Tick()
+	tick.Tick()
+	time.Sleep(50 * time.Millisecond)
+	if probe.maxFlight.Load() > 1 {
+		t.Fatalf("maxFlight=%d want 1", probe.maxFlight.Load())
+	}
+	close(block)
+}
+
+func TestScheduler_UsesClaimedURLNotStaleProjection(t *testing.T) {
+	start := time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)
 	clk := &fakeClock{now: start}
 	monitors := memory.NewMonitorRepository()
 	checks := memory.NewCheckRepository()
 	probe := &fakeProbe{}
 
-	m := mustMonitor(t, "paused", start, 30*time.Second)
-	m.Enabled = false
-	m.NextCheckAt = time.Time{}
-	if err := monitors.Create(context.Background(), m); err != nil {
+	m := mustMonitor(t, "url", start, time.Minute)
+	_ = monitors.Create(context.Background(), m)
+	m.URL = "https://example.com/new"
+	m.Version = 1
+	if err := monitors.Update(context.Background(), m); err != nil {
 		t.Fatal(err)
 	}
 
-	runner := usecases.NewRunDueCheck(monitors, checks, probe, 7*24*time.Hour)
-	sched := scheduler.New(monitors, runner, clk, scheduler.Options{
-		Tick:    15 * time.Millisecond,
-		Workers: 2,
-		Logger:  slog.Default(),
-	})
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Millisecond)
+	tick := &manualTicker{ch: make(chan time.Time, 4), stopped: make(chan struct{})}
+	cancel := startSched(t, monitors, checks, probe, clk, 2, tick)
 	defer cancel()
-	_ = sched.Run(ctx)
+	tick.Tick()
+	waitCalls(t, probe, 1)
+	got, _ := probe.urlSeen.Load().(string)
+	if got != "https://example.com/new" {
+		t.Fatalf("probed URL=%q", got)
+	}
+}
+
+func TestScheduler_PauseBeforeClaim(t *testing.T) {
+	start := time.Date(2026, 12, 14, 16, 0, 0, 0, time.UTC)
+	clk := &fakeClock{now: start}
+	monitors := memory.NewMonitorRepository()
+	checks := memory.NewCheckRepository()
+	probe := &fakeProbe{}
+	m := mustMonitor(t, "pause", start, time.Minute)
+	_ = monitors.Create(context.Background(), m)
+	m.Enabled = false
+	m.NextCheckAt = time.Time{}
+	m.Version = 1
+	_ = monitors.Update(context.Background(), m)
+
+	tick := &manualTicker{ch: make(chan time.Time, 4), stopped: make(chan struct{})}
+	cancel := startSched(t, monitors, checks, probe, clk, 2, tick)
+	defer cancel()
+	tick.Tick()
+	time.Sleep(40 * time.Millisecond)
 	if probe.calls.Load() != 0 {
-		t.Fatalf("calls=%d want 0", probe.calls.Load())
+		t.Fatalf("calls=%d", probe.calls.Load())
+	}
+}
+
+func TestScheduler_CatchUpAtMostOne(t *testing.T) {
+	start := time.Date(2026, 12, 14, 17, 0, 0, 0, time.UTC)
+	clk := &fakeClock{now: start.Add(5 * time.Minute)}
+	monitors := memory.NewMonitorRepository()
+	checks := memory.NewCheckRepository()
+	probe := &fakeProbe{}
+	_ = monitors.Create(context.Background(), mustMonitor(t, "late", start, time.Minute))
+
+	tick := &manualTicker{ch: make(chan time.Time, 4), stopped: make(chan struct{})}
+	cancel := startSched(t, monitors, checks, probe, clk, 2, tick)
+	defer cancel()
+	tick.Tick()
+	waitCalls(t, probe, 1)
+	stored, _ := monitors.GetByID(context.Background(), "late")
+	if stored.NextCheckAt.Before(clk.Now()) {
+		t.Fatalf("nextCheckAt=%v should be in the future", stored.NextCheckAt)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if probe.calls.Load() != 1 {
+		t.Fatalf("catch-up must not fill gaps: calls=%d", probe.calls.Load())
+	}
+}
+
+func TestScheduler_CRUDCannotRewindNextCheckAt(t *testing.T) {
+	start := time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)
+	monitors := memory.NewMonitorRepository()
+	m := mustMonitor(t, "race", start, time.Minute)
+	_ = monitors.Create(context.Background(), m)
+	_, err := monitors.ClaimDue(context.Background(), "race", start, start.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Stale CRUD update with old NextCheckAt must not rewind schedule.
+	stale := m
+	stale.Name = "renamed"
+	stale.NextCheckAt = start
+	stale.Version = 1
+	if err := monitors.Update(context.Background(), stale); err != nil {
+		t.Fatal(err)
+	}
+	got, err := monitors.GetByID(context.Background(), "race")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.NextCheckAt.Equal(start.Add(time.Minute)) {
+		t.Fatalf("NextCheckAt rewinded to %v", got.NextCheckAt)
+	}
+	if got.Name != "renamed" {
+		t.Fatalf("name=%q", got.Name)
 	}
 }

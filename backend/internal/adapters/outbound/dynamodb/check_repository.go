@@ -27,12 +27,23 @@ const (
 	attrCheckFailureReason = "failureReason"
 	attrCheckCheckedAt     = "checkedAt"
 	attrCheckExpiresAt     = "expiresAt"
+
+	// listQueryPageCap bounds how many DynamoDB items we read while skipping
+	// logically expired rows so expired items cannot consume the full caller limit.
+	listQueryPageCap  = 100
+	listQueryMaxPages = 5
 )
 
 // CheckRepository persists check outcomes in DynamoDB.
+//
+// Primary sort key is derived from ScheduledAt + stable check ID so replaying the
+// same scheduled attempt (even with a different CheckedAt) is idempotent.
+// ListByMonitor orders by ScheduledAt descending; CheckedAt is informational only.
+// History for deleted monitors is retained until TTL deletes the items.
 type CheckRepository struct {
 	client    *awsdynamodb.Client
 	tableName string
+	now       func() time.Time
 }
 
 var _ ports.CheckRepository = (*CheckRepository)(nil)
@@ -59,10 +70,10 @@ func NewCheckRepository(client *awsdynamodb.Client, tableName string) (*CheckRep
 	if tableName == "" {
 		return nil, fmt.Errorf("table name must not be empty")
 	}
-	return &CheckRepository{client: client, tableName: tableName}, nil
+	return &CheckRepository{client: client, tableName: tableName, now: time.Now}, nil
 }
 
-// Put inserts a check when checkId/checkSk is unused (idempotent on conflict).
+// Put inserts a check when checkSk is unused (idempotent on conflict).
 func (r *CheckRepository) Put(ctx context.Context, rec check.Record) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -83,14 +94,14 @@ func (r *CheckRepository) Put(ctx context.Context, rec check.Record) error {
 	if err != nil {
 		var cond *types.ConditionalCheckFailedException
 		if errors.As(err, &cond) {
-			return nil // idempotent replay
+			return nil // idempotent replay of same scheduled check
 		}
 		return fmt.Errorf("put check: %w", err)
 	}
 	return nil
 }
 
-// ListByMonitor returns newest checks first (Query ScanIndexForward=false).
+// ListByMonitor returns non-expired checks newest-ScheduledAt-first.
 func (r *CheckRepository) ListByMonitor(ctx context.Context, monitorID string, limit int) ([]check.Record, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -103,37 +114,47 @@ func (r *CheckRepository) ListByMonitor(ctx context.Context, monitorID string, l
 		limit = 50
 	}
 
-	out, err := r.client.Query(ctx, &awsdynamodb.QueryInput{
-		TableName:              aws.String(r.tableName),
-		KeyConditionExpression: aws.String("#mid = :mid"),
-		ExpressionAttributeNames: map[string]string{
-			"#mid": attrCheckMonitorID,
-		},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":mid": &types.AttributeValueMemberS{Value: monitorID},
-		},
-		ScanIndexForward: aws.Bool(false),
-		Limit:            aws.Int32(int32(limit)),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list checks: %w", err)
-	}
-
-	now := time.Now().UTC()
-	recs := make([]check.Record, 0, len(out.Items))
-	for _, raw := range out.Items {
-		var item checkItem
-		if err := attributevalue.UnmarshalMap(raw, &item); err != nil {
-			return nil, fmt.Errorf("unmarshal check: %w", err)
-		}
-		rec, err := fromCheckItem(item)
+	now := r.now().UTC()
+	recs := make([]check.Record, 0, limit)
+	var startKey map[string]types.AttributeValue
+	for page := 0; page < listQueryMaxPages && len(recs) < limit; page++ {
+		out, err := r.client.Query(ctx, &awsdynamodb.QueryInput{
+			TableName:              aws.String(r.tableName),
+			KeyConditionExpression: aws.String("#mid = :mid"),
+			ExpressionAttributeNames: map[string]string{
+				"#mid": attrCheckMonitorID,
+			},
+			ExpressionAttributeValues: map[string]types.AttributeValue{
+				":mid": &types.AttributeValueMemberS{Value: monitorID},
+			},
+			ScanIndexForward:  aws.Bool(false),
+			Limit:             aws.Int32(int32(listQueryPageCap)),
+			ExclusiveStartKey: startKey,
+		})
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("list checks: %w", err)
 		}
-		if !rec.ExpiresAt.IsZero() && !rec.ExpiresAt.After(now) {
-			continue
+		for _, raw := range out.Items {
+			var item checkItem
+			if err := attributevalue.UnmarshalMap(raw, &item); err != nil {
+				return nil, fmt.Errorf("unmarshal check: %w", err)
+			}
+			rec, err := fromCheckItem(item)
+			if err != nil {
+				return nil, err
+			}
+			if !rec.ExpiresAt.IsZero() && !rec.ExpiresAt.After(now) {
+				continue
+			}
+			recs = append(recs, rec)
+			if len(recs) >= limit {
+				break
+			}
 		}
-		recs = append(recs, rec)
+		if len(out.LastEvaluatedKey) == 0 {
+			break
+		}
+		startKey = out.LastEvaluatedKey
 	}
 	return recs, nil
 }
@@ -141,7 +162,7 @@ func (r *CheckRepository) ListByMonitor(ctx context.Context, monitorID string, l
 func toCheckItem(rec check.Record) checkItem {
 	return checkItem{
 		MonitorID:     rec.MonitorID,
-		CheckSK:       checkSortKey(rec.CheckedAt, rec.ID),
+		CheckSK:       checkSortKey(rec.ScheduledAt, rec.ID),
 		CheckID:       rec.ID,
 		ScheduledAt:   rec.ScheduledAt.UTC().Format(timeLayout),
 		Outcome:       string(rec.Outcome),
@@ -179,6 +200,7 @@ func fromCheckItem(item checkItem) (check.Record, error) {
 	}, nil
 }
 
-func checkSortKey(checkedAt time.Time, checkID string) string {
-	return checkedAt.UTC().Format(timeLayout) + "#" + checkID
+// checkSortKey uses ScheduledAt (not CheckedAt) so idempotent replays share one item.
+func checkSortKey(scheduledAt time.Time, checkID string) string {
+	return scheduledAt.UTC().Format(timeLayout) + "#" + checkID
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
 )
 
 const (
@@ -17,22 +18,43 @@ const (
 	dueBatchFactor = 2
 )
 
+// Ticker abstracts time.Ticker for deterministic tests.
+type Ticker interface {
+	C() <-chan time.Time
+	Stop()
+}
+
+type timeTicker struct{ t *time.Ticker }
+
+func (t timeTicker) C() <-chan time.Time { return t.t.C }
+func (t timeTicker) Stop()               { t.t.Stop() }
+
 // Options configures the single-instance scheduler.
 type Options struct {
-	Tick    time.Duration
-	Workers int
-	Logger  *slog.Logger
+	Tick      time.Duration
+	Workers   int
+	Logger    *slog.Logger
+	NewTicker func(d time.Duration) Ticker // optional; defaults to time.NewTicker
 }
 
 // Scheduler polls for due monitors and runs bounded workers.
-// Only one process should run a scheduler until distributed coordination exists.
+//
+// Consistency notes (single instance only):
+//   - Worker capacity is reserved before ClaimDue so saturation never advances NextCheckAt.
+//   - ClaimDue returns authoritative monitor config; GSI projections are not used for probing.
+//   - At most one in-flight execution per monitor ID.
+//   - Crash after claim and before persistence skips that scheduled slot (at-most-once under crash).
+//   - The due GSI uses a single bucket ("due"); shard buckets before large multi-tenant scale.
 type Scheduler struct {
-	monitors ports.MonitorRepository
-	runner   *usecases.RunDueCheck
-	clock    ports.Clock
-	tick     time.Duration
-	workers  int
-	logger   *slog.Logger
+	monitors  ports.MonitorRepository
+	runner    *usecases.RunDueCheck
+	clock     ports.Clock
+	tick      time.Duration
+	workers   int
+	logger    *slog.Logger
+	newTicker func(d time.Duration) Ticker
+
+	inFlight sync.Map // monitorID -> struct{}
 }
 
 // New constructs a scheduler.
@@ -49,29 +71,42 @@ func New(monitors ports.MonitorRepository, runner *usecases.RunDueCheck, clock p
 	if logger == nil {
 		logger = slog.Default()
 	}
+	newTicker := opts.NewTicker
+	if newTicker == nil {
+		newTicker = func(d time.Duration) Ticker {
+			return timeTicker{t: time.NewTicker(d)}
+		}
+	}
 	return &Scheduler{
-		monitors: monitors,
-		runner:   runner,
-		clock:    clock,
-		tick:     tick,
-		workers:  workers,
-		logger:   logger,
+		monitors:  monitors,
+		runner:    runner,
+		clock:     clock,
+		tick:      tick,
+		workers:   workers,
+		logger:    logger,
+		newTicker: newTicker,
 	}
 }
 
 // Run blocks until ctx is cancelled, then waits for in-flight workers.
 func (s *Scheduler) Run(ctx context.Context) error {
+	if n, err := s.monitors.ReconcileMissingSchedules(ctx, s.clock.Now().UTC()); err != nil {
+		s.logger.Error("schedule reconcile failed", "err", err)
+	} else if n > 0 {
+		s.logger.Info("backfilled missing nextCheckAt", "count", n)
+	}
+
 	sem := make(chan struct{}, s.workers)
 	var wg sync.WaitGroup
 	defer wg.Wait()
 
-	ticker := time.NewTicker(s.tick)
+	ticker := s.newTicker(s.tick)
 	defer ticker.Stop()
 
 	s.logger.Info("scheduler started",
 		"tick", s.tick.String(),
 		"workers", s.workers,
-		"note", "single-instance only until distributed coordination is designed",
+		"note", "single-instance only; claim-before-probe is at-most-once under crash",
 	)
 
 	for {
@@ -80,7 +115,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			s.logger.Info("scheduler stopping", "reason", ctx.Err().Error())
 			return ctx.Err()
-		case <-ticker.C:
+		case <-ticker.C():
 		}
 	}
 }
@@ -103,9 +138,29 @@ func (s *Scheduler) dispatch(ctx context.Context, sem chan struct{}, wg *sync.Wa
 		if ctx.Err() != nil {
 			return
 		}
+		if !s.tryBeginMonitor(m.ID) {
+			continue // overlapping execution excluded
+		}
+
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			s.endMonitor(m.ID)
+			return
+		default:
+			// Saturated: do not claim / advance NextCheckAt.
+			s.endMonitor(m.ID)
+			continue
+		}
+
 		scheduledAt := m.NextCheckAt.UTC()
-		nextDue := now.Add(m.Interval) // catch-up: at most one; then now+interval
-		if err := s.monitors.ClaimDue(ctx, m.ID, scheduledAt, nextDue); err != nil {
+		claimNow := s.clock.Now().UTC()
+		nextDue := claimNow.Add(m.Interval)
+
+		claimed, err := s.monitors.ClaimDue(ctx, m.ID, scheduledAt, nextDue)
+		if err != nil {
+			<-sem
+			s.endMonitor(m.ID)
 			if errors.Is(err, ports.ErrConflict) || errors.Is(err, ports.ErrNotFound) {
 				continue
 			}
@@ -113,21 +168,27 @@ func (s *Scheduler) dispatch(ctx context.Context, sem chan struct{}, wg *sync.Wa
 			continue
 		}
 
-		select {
-		case sem <- struct{}{}:
-		case <-ctx.Done():
-			return
-		}
-
-		mon := m
+		mon := claimed
 		sched := scheduledAt
 		wg.Add(1)
-		go func() {
+		go func(mon monitor.Monitor, sched time.Time) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer s.endMonitor(mon.ID)
 			if _, err := s.runner.Execute(ctx, mon, sched); err != nil {
-				s.logger.Error("run due check failed", "monitorId", mon.ID, "err", err)
+				if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+					s.logger.Error("run due check failed", "monitorId", mon.ID, "err", err)
+				}
 			}
-		}()
+		}(mon, sched)
 	}
+}
+
+func (s *Scheduler) tryBeginMonitor(id string) bool {
+	_, loaded := s.inFlight.LoadOrStore(id, struct{}{})
+	return !loaded
+}
+
+func (s *Scheduler) endMonitor(id string) {
+	s.inFlight.Delete(id)
 }

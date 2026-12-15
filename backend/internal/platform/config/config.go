@@ -38,9 +38,9 @@ const (
 	envProbeMaxConcurrent  = "HEIMDALL_PROBE_MAX_CONCURRENT"
 	envSchedulerWorkers    = "HEIMDALL_SCHEDULER_WORKERS"
 	envSchedulerTick       = "HEIMDALL_SCHEDULER_TICK"
+	envSchedulerEnabled    = "HEIMDALL_SCHEDULER_ENABLED"
 	envCheckRetentionDays  = "HEIMDALL_CHECK_RETENTION_DAYS"
 
-	defaultProbeMaxConcurrent = 32
 	defaultSchedulerWorkers   = 32
 	defaultSchedulerTick      = time.Second
 	defaultCheckRetentionDays = 7
@@ -82,12 +82,16 @@ type Config struct {
 	// ProbeTLSInsecure disables TLS certificate verification for probes.
 	// Default false; forbidden when Hosted is true.
 	ProbeTLSInsecure bool
-	// ProbeMaxConcurrent bounds in-flight probes in the ProbeClient adapter.
-	// When SchedulerWorkers is set, main aligns probe concurrency to workers
-	// so a second independent semaphore is not introduced.
+	// ProbeMaxConcurrent mirrors SchedulerWorkers for the probe adapter.
+	// HEIMDALL_PROBE_MAX_CONCURRENT is accepted only as a deprecated alias for
+	// HEIMDALL_SCHEDULER_WORKERS; conflicting values are rejected.
 	ProbeMaxConcurrent int
 
-	// SchedulerWorkers is the single concurrency bound for due-check workers.
+	// SchedulerEnabled starts the inbound scheduler. Default true for local/dev;
+	// when Hosted=true the default is false unless explicitly set (safe deploy).
+	SchedulerEnabled bool
+	// SchedulerWorkers is the single concurrency bound for due-check workers
+	// and the probe client semaphore.
 	SchedulerWorkers int
 	// SchedulerTick is how often the scheduler polls for due monitors.
 	SchedulerTick time.Duration
@@ -170,25 +174,29 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	probeMaxConcurrent := defaultProbeMaxConcurrent
-	if raw := strings.TrimSpace(getenv(envProbeMaxConcurrent)); raw != "" {
-		var n int
-		if _, scanErr := fmt.Sscanf(raw, "%d", &n); scanErr != nil || n <= 0 {
-			return Config{}, fmt.Errorf("invalid %s: %q", envProbeMaxConcurrent, raw)
-		}
-		probeMaxConcurrent = n
-	}
-
 	schedulerWorkers := defaultSchedulerWorkers
+	workersFromScheduler := false
 	if raw := strings.TrimSpace(getenv(envSchedulerWorkers)); raw != "" {
 		var n int
 		if _, scanErr := fmt.Sscanf(raw, "%d", &n); scanErr != nil || n <= 0 {
 			return Config{}, fmt.Errorf("invalid %s: %q", envSchedulerWorkers, raw)
 		}
 		schedulerWorkers = n
+		workersFromScheduler = true
 	}
-	// Align probe semaphore to scheduler workers (single bound).
-	probeMaxConcurrent = schedulerWorkers
+	if raw := strings.TrimSpace(getenv(envProbeMaxConcurrent)); raw != "" {
+		var n int
+		if _, scanErr := fmt.Sscanf(raw, "%d", &n); scanErr != nil || n <= 0 {
+			return Config{}, fmt.Errorf("invalid %s: %q", envProbeMaxConcurrent, raw)
+		}
+		if workersFromScheduler && n != schedulerWorkers {
+			return Config{}, fmt.Errorf("%s (%d) conflicts with %s (%d); use %s only",
+				envProbeMaxConcurrent, n, envSchedulerWorkers, schedulerWorkers, envSchedulerWorkers)
+		}
+		if !workersFromScheduler {
+			schedulerWorkers = n
+		}
+	}
 
 	schedulerTick := defaultSchedulerTick
 	if raw := strings.TrimSpace(getenv(envSchedulerTick)); raw != "" {
@@ -208,6 +216,13 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		retentionDays = n
 	}
 
+	// Safe deploy default: hosted deployments leave scheduler off unless explicit.
+	schedulerEnabledDefault := !hosted
+	schedulerEnabled, err := parseBoolEnvDefault(envSchedulerEnabled, getenv(envSchedulerEnabled), schedulerEnabledDefault)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		HTTPAddr:                addr,
 		LogLevel:                level,
@@ -223,7 +238,8 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		DynamoDBSecretAccessKey: secretKey,
 		Hosted:                  hosted,
 		ProbeTLSInsecure:        probeTLSInsecure,
-		ProbeMaxConcurrent:      probeMaxConcurrent,
+		ProbeMaxConcurrent:      schedulerWorkers,
+		SchedulerEnabled:        schedulerEnabled,
 		SchedulerWorkers:        schedulerWorkers,
 		SchedulerTick:           schedulerTick,
 		CheckRetentionDays:      retentionDays,

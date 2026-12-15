@@ -34,9 +34,17 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 | Key / index | Definition |
 | --- | --- |
 | Table PK | `monitorId` (S) |
-| Table SK | `checkSk` (S) = `{checkedAt}#{checkId}` |
+| Table SK | `checkSk` (S) = `{scheduledAt}#{checkId}` |
 
-**Attributes:** `checkId` (stable `{monitorId}:{scheduledAt}`), `scheduledAt`, `outcome`, `statusCode`, `durationMs`, `failureReason`, `checkedAt`, `expiresAt` (epoch seconds, DynamoDB TTL).
+**Attributes:** `checkId` (stable `{monitorId}:{scheduledAt}`), `scheduledAt`, `outcome`, `statusCode`, `durationMs`, `failureReason`, `checkedAt` (informational), `expiresAt` (epoch seconds, DynamoDB TTL).
+
+**History ordering:** queries return items by **ScheduledAt** descending (not CheckedAt). Replaying the same scheduled attempt with a different `checkedAt` is idempotent (one item).
+
+**Deleted monitors:** check history is retained until TTL/eviction; T007+ APIs should treat missing monitors as empty/not found without requiring cascade deletes.
+
+**Due GSI capacity:** the schedule index uses a single `dueBucket="due"` partition for the single-instance MVP. Before multi-tenant or high-cardinality scale-out, shard buckets (for example by hash of `monitorId` or time window) and document lease ownership.
+
+**Migration (pre-T006 monitors):** enabled rows missing `nextCheckAt` are backfilled by `ReconcileMissingSchedules` at scheduler start (bounded Scan). Existing Local tables without the due GSI can receive it via `EnsureDueIndex` (UpdateTable) without recreating data. Production should prefer Terraform for indexes.
 
 ### Consistency choices
 

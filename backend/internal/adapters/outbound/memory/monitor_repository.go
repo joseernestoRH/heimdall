@@ -65,6 +65,9 @@ func (r *MonitorRepository) GetByID(ctx context.Context, id string) (monitor.Mon
 }
 
 // Update replaces a monitor when m.Version matches the stored version.
+// Scheduling state (NextCheckAt) is preserved when the monitor stays enabled so
+// stale CRUD reads cannot rewind an advanced claim. Disable clears schedule;
+// enable-from-disabled applies m.NextCheckAt (typically now).
 func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -88,6 +91,14 @@ func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error
 	updated.CreatedAt = current.CreatedAt
 	updated.OwnerID = current.OwnerID
 	updated.Version = m.Version + 1
+	switch {
+	case !m.Enabled:
+		updated.NextCheckAt = time.Time{}
+	case current.Enabled && !current.NextCheckAt.IsZero():
+		updated.NextCheckAt = current.NextCheckAt
+	default:
+		updated.NextCheckAt = m.NextCheckAt.UTC()
+	}
 	r.items[m.ID] = updated
 	return nil
 }
@@ -207,13 +218,14 @@ func (r *MonitorRepository) ListDue(ctx context.Context, asOf time.Time, limit i
 }
 
 // ClaimDue advances NextCheckAt when the stored due still matches expectedDue.
-func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time) error {
+// Returns the authoritative pre-claim monitor (URL/timeout/interval) for probing.
+func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time) (monitor.Monitor, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return monitor.Monitor{}, err
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return ports.ErrNotFound
+		return monitor.Monitor{}, ports.ErrNotFound
 	}
 
 	r.mu.Lock()
@@ -221,18 +233,39 @@ func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue
 
 	current, ok := r.items[id]
 	if !ok {
-		return ports.ErrNotFound
+		return monitor.Monitor{}, ports.ErrNotFound
 	}
 	if !current.Enabled {
-		return ports.ErrConflict
+		return monitor.Monitor{}, ports.ErrConflict
 	}
 	if current.NextCheckAt.IsZero() || !current.NextCheckAt.Equal(expectedDue.UTC()) {
-		return ports.ErrConflict
+		return monitor.Monitor{}, ports.ErrConflict
 	}
+	claimed := current
 	current.NextCheckAt = nextDue.UTC()
 	current.UpdatedAt = time.Now().UTC()
 	r.items[id] = current
-	return nil
+	return claimed, nil
+}
+
+// ReconcileMissingSchedules sets nextCheckAt=now for enabled monitors lacking a schedule.
+func (r *MonitorRepository) ReconcileMissingSchedules(ctx context.Context, now time.Time) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	now = now.UTC()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for id, m := range r.items {
+		if !m.Enabled || !m.NextCheckAt.IsZero() {
+			continue
+		}
+		m.NextCheckAt = now
+		r.items[id] = m
+		n++
+	}
+	return n, nil
 }
 
 const timeLayout = "2006-01-02T15:04:05.000000000Z"

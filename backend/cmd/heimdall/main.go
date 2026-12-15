@@ -47,7 +47,7 @@ func run() error {
 	defer rootCancel()
 
 	probe, err := httpprobe.New(httpprobe.Options{
-		MaxConcurrent: cfg.SchedulerWorkers, // single concurrency bound
+		MaxConcurrent: cfg.SchedulerWorkers,
 		TLSInsecure:   cfg.ProbeTLSInsecure,
 	})
 	if err != nil {
@@ -62,12 +62,7 @@ func run() error {
 	clk := clock.System{}
 	ids := idgen.UUID{}
 	retention := time.Duration(cfg.CheckRetentionDays) * 24 * time.Hour
-	runDue := usecases.NewRunDueCheck(monitorsRepo, checksRepo, probe, retention)
-	sched := scheduler.New(monitorsRepo, runDue, clk, scheduler.Options{
-		Tick:    cfg.SchedulerTick,
-		Workers: cfg.SchedulerWorkers,
-		Logger:  logger,
-	})
+	runDue := usecases.NewRunDueCheck(checksRepo, probe, clk, retention)
 
 	var monitorsAPI *httpserver.MonitorAPI
 	if cfg.DevOwnerAuth {
@@ -90,38 +85,60 @@ func run() error {
 		return fmt.Errorf("listen %s: %w", cfg.HTTPAddr, err)
 	}
 
-	errCh := make(chan error, 2)
+	// One overall shutdown deadline shared by HTTP drain + scheduler wait.
+	type result struct {
+		name string
+		err  error
+	}
+	errCh := make(chan result, 2)
+
 	go func() {
 		logger.Info("http server starting", "addr", ln.Addr().String(), "devOwnerAuth", cfg.DevOwnerAuth)
-		errCh <- srv.Serve(ln)
-	}()
-	go func() {
-		err := sched.Run(rootCtx)
-		if err != nil && !errors.Is(err, context.Canceled) {
-			errCh <- fmt.Errorf("scheduler: %w", err)
-			return
-		}
-		errCh <- nil
+		err := srv.Serve(ln)
+		errCh <- result{name: "http", err: err}
 	}()
 
-	logger.Info("probe+scheduler ready",
+	schedulerStarted := false
+	if cfg.SchedulerEnabled {
+		sched := scheduler.New(monitorsRepo, runDue, clk, scheduler.Options{
+			Tick:    cfg.SchedulerTick,
+			Workers: cfg.SchedulerWorkers,
+			Logger:  logger,
+		})
+		schedulerStarted = true
+		go func() {
+			err := sched.Run(rootCtx)
+			errCh <- result{name: "scheduler", err: err}
+		}()
+	} else {
+		logger.Info("scheduler disabled", "hint", "set HEIMDALL_SCHEDULER_ENABLED=true to start")
+	}
+
+	logger.Info("runtime ready",
+		"schedulerEnabled", cfg.SchedulerEnabled,
 		"workers", cfg.SchedulerWorkers,
 		"tick", cfg.SchedulerTick.String(),
 		"checkRetentionDays", cfg.CheckRetentionDays,
 		"tlsInsecure", cfg.ProbeTLSInsecure,
 		"hosted", cfg.Hosted,
-		"note", "single-instance scheduler only until distributed coordination is designed",
+		"note", "single-instance scheduler; claim-before-persist is at-most-once under crash",
 	)
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 
+	expect := 1
+	if schedulerStarted {
+		expect = 2
+	}
+
 	select {
-	case err := <-errCh:
+	case res := <-errCh:
+		expect--
 		rootCancel()
-		if err != nil && !errors.Is(err, stdhttp.ErrServerClosed) {
-			return err
+		if res.err != nil && !errors.Is(res.err, stdhttp.ErrServerClosed) && !errors.Is(res.err, context.Canceled) {
+			return fmt.Errorf("%s: %w", res.name, res.err)
 		}
 	case sig := <-sigCh:
 		logger.Info("shutdown signal received", "signal", sig.String())
@@ -130,22 +147,24 @@ func run() error {
 
 	srv.SetReady(false)
 
-	ctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	defer shutdownCancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
 
-	// Drain remaining errCh messages from http + scheduler.
-	deadline := time.After(cfg.ShutdownTimeout)
-	for i := 0; i < 2; i++ {
+	for expect > 0 {
 		select {
-		case err := <-errCh:
-			if err != nil && !errors.Is(err, stdhttp.ErrServerClosed) && !errors.Is(err, context.Canceled) {
-				return err
+		case res := <-errCh:
+			expect--
+			if res.err != nil &&
+				!errors.Is(res.err, stdhttp.ErrServerClosed) &&
+				!errors.Is(res.err, context.Canceled) {
+				return fmt.Errorf("%s: %w", res.name, res.err)
 			}
-		case <-deadline:
-			logger.Warn("shutdown drain timed out")
+		case <-shutdownCtx.Done():
+			logger.Warn("shutdown drain timed out", "remaining", expect)
 			return nil
 		}
 	}
@@ -178,6 +197,9 @@ func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if cfg.DynamoDBLocal {
 		if err := ddbadapter.EnsureMonitorsTable(ctx, client, cfg.DynamoDBMonitorsTable); err != nil {
 			return nil, nil, fmt.Errorf("ensure monitors table: %w", err)
+		}
+		if err := ddbadapter.EnsureDueIndex(ctx, client, cfg.DynamoDBMonitorsTable); err != nil {
+			return nil, nil, fmt.Errorf("ensure due index: %w", err)
 		}
 		if err := ddbadapter.EnsureChecksTable(ctx, client, cfg.DynamoDBChecksTable); err != nil {
 			return nil, nil, fmt.Errorf("ensure checks table: %w", err)

@@ -41,8 +41,11 @@ type MonitorListPage struct {
 // Missing IDs return ErrNotFound; a stale expectedVersion returns ErrConflict.
 //
 // ListDue returns enabled monitors with NextCheckAt <= asOf, ordered by NextCheckAt.
-// ClaimDue advances NextCheckAt when the stored due time still equals expectedDue
-// (single-scheduler dispatch claim). Conflict means another claim won.
+// ClaimDue advances NextCheckAt when the stored due still equals expectedDue and
+// returns the authoritative pre-claim monitor configuration (URL, timeout, etc.).
+// Conflict means another claim won or the monitor is no longer claimable.
+// ReconcileMissingSchedules backfills enabled monitors that lack nextCheckAt
+// (pre-T006 rows); safe to call at scheduler start (may use a bounded scan).
 type MonitorRepository interface {
 	Create(ctx context.Context, m monitor.Monitor) error
 	GetByID(ctx context.Context, id string) (monitor.Monitor, error)
@@ -50,10 +53,14 @@ type MonitorRepository interface {
 	Delete(ctx context.Context, id string, expectedVersion int) error
 	ListByOwner(ctx context.Context, ownerID string, limit int, cursor string) (MonitorListPage, error)
 	ListDue(ctx context.Context, asOf time.Time, limit int) ([]monitor.Monitor, error)
-	ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time) error
+	ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time) (monitor.Monitor, error)
+	ReconcileMissingSchedules(ctx context.Context, now time.Time) (int, error)
 }
 
 // CheckRepository appends idempotent check outcomes.
+// Put is idempotent on Record.ID (stable per monitor+scheduledAt).
+// ListByMonitor returns non-expired records ordered by ScheduledAt descending
+// (not CheckedAt). Deleted monitors' history is retained until TTL/eviction.
 type CheckRepository interface {
 	Put(ctx context.Context, rec check.Record) error
 	ListByMonitor(ctx context.Context, monitorID string, limit int) ([]check.Record, error)

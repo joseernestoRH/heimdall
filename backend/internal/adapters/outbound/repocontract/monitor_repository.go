@@ -144,10 +144,14 @@ func RunMonitorRepositoryWithOptions(t *testing.T, repo ports.MonitorRepository,
 			}
 		}
 		next := dueAt.Add(30 * time.Second)
-		if err := repo.ClaimDue(ctx, id, dueAt, next); err != nil {
+		claimed, err := repo.ClaimDue(ctx, id, dueAt, next)
+		if err != nil {
 			t.Fatalf("ClaimDue: %v", err)
 		}
-		if err := repo.ClaimDue(ctx, id, dueAt, next); !errors.Is(err, ports.ErrConflict) {
+		if claimed.URL != m.URL {
+			t.Fatalf("claimed URL=%q want %q", claimed.URL, m.URL)
+		}
+		if _, err := repo.ClaimDue(ctx, id, dueAt, next); !errors.Is(err, ports.ErrConflict) {
 			t.Fatalf("second ClaimDue error = %v, want conflict", err)
 		}
 		got, err := repo.GetByID(ctx, id)

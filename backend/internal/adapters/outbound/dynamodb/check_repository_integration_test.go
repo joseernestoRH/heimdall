@@ -40,7 +40,12 @@ func TestCheckRepositoryIntegration_PutListIdempotent(t *testing.T) {
 	if err := repo.Put(ctx, rec); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
-	if err := repo.Put(ctx, rec); err != nil {
+	// Same scheduledAt / check ID, different CheckedAt → still one record.
+	rec2, err := check.NewRecord("mon-1", now, check.Healthy(200, time.Millisecond, now.Add(time.Second)), 7*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Put(ctx, rec2); err != nil {
 		t.Fatalf("idempotent Put: %v", err)
 	}
 	listed, err := repo.ListByMonitor(ctx, "mon-1", 10)
