@@ -1,20 +1,39 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { oidcConfig } from "@/identity/oidc/config";
-import { cookieOpts, PKCE_COOKIE, readSession, SESSION_COOKIE } from "@/identity/oidc/session";
+import { resolveEndSession } from "@/identity/oidc/end-session";
+import { clearPkceCookie, clearSessionCookie } from "@/identity/oidc/session";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+function safeHttp(raw: string): URL | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (url.username || url.password) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
 
 export async function GET(req: NextRequest) {
-  const { issuer, postLogout, clientId } = oidcConfig();
-  await readSession();
-  const res = issuer
-    ? NextResponse.redirect(
-        new URL(
-          `${issuer}/protocol/openid-connect/logout?client_id=${encodeURIComponent(clientId)}&post_logout_redirect_uri=${encodeURIComponent(postLogout)}`,
-        ),
-      )
-    : NextResponse.redirect(new URL("/", req.url));
-  res.cookies.set(SESSION_COOKIE, "", { ...cookieOpts(0), maxAge: 0 });
-  res.cookies.set(PKCE_COOKIE, "", { ...cookieOpts(0), maxAge: 0 });
+  const { clientId, postLogout } = oidcConfig();
+  const end = await resolveEndSession();
+  let dest = new URL("/", req.nextUrl.origin);
+  if (end) {
+    try {
+      const url = new URL(end);
+      url.searchParams.set("client_id", clientId);
+      const post = safeHttp(postLogout);
+      if (post) url.searchParams.set("post_logout_redirect_uri", post.toString());
+      dest = url;
+    } catch {
+      dest = new URL("/", req.nextUrl.origin);
+    }
+  }
+  const res = NextResponse.redirect(dest);
+  clearSessionCookie(res.cookies);
+  clearPkceCookie(res.cookies);
   return res;
 }

@@ -62,8 +62,55 @@ function IdentityForm() {
   );
 }
 
+function OidcOwnerForm() {
+  const { ownerId, owners, switchOwner, switching, email, subject } = useIdentity();
+  const [error, setError] = useState<string | null>(null);
+  const who = email ?? subject;
+  return (
+    <div className="space-y-3">
+      {who ? (
+        <p className="text-sm text-muted-foreground">
+          Signed in as <span className="font-medium text-foreground">{who}</span>
+        </p>
+      ) : null}
+      <div className="space-y-1.5">
+        <Label id="owner-switch-label">Owner</Label>
+        <div role="radiogroup" aria-labelledby="owner-switch-label" className="flex flex-wrap gap-2">
+          {owners.map((id) => (
+            <Button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={id === ownerId}
+              variant={id === ownerId ? "default" : "outline"}
+              disabled={switching || id === ownerId}
+              onClick={() => {
+                setError(null);
+                void switchOwner(id).catch((err: unknown) => {
+                  setError(err instanceof Error ? err.message : "Could not switch owner.");
+                });
+              }}
+            >
+              {id}
+            </Button>
+          ))}
+        </div>
+        {error ? <p className="text-sm text-unhealthy-fg">{error}</p> : null}
+        <p className="text-xs text-muted-foreground">
+          Active: <span className="font-mono">{ownerId}</span>. The API still checks that this account belongs to the
+          selected owner.
+        </p>
+      </div>
+      <a href="/api/auth/logout" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+        Sign out
+      </a>
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
+  const { mode } = useIdentity();
   return (
     <div className="space-y-5">
       <PageHeader title="Settings" description="Console preferences for this browser. Nothing here changes monitors." />
@@ -71,12 +118,16 @@ export default function SettingsPage() {
         <Panel
           title={
             <span className="inline-flex items-center gap-2">
-              <UserRound aria-hidden className="size-4" /> Development identity
+              <UserRound aria-hidden className="size-4" /> {mode === "oidc" ? "Owner" : "Development identity"}
             </span>
           }
-          description="Local development only. The backend accepts it solely with HEIMDALL_DEV_OWNER_AUTH on a loopback address."
+          description={
+            mode === "oidc"
+              ? "Choose an owner for this session. Membership is enforced by the API."
+              : "Local development only. The backend accepts it solely with HEIMDALL_DEV_OWNER_AUTH on a loopback address."
+          }
         >
-          <IdentityForm />
+          {mode === "oidc" ? <OidcOwnerForm /> : <IdentityForm />}
         </Panel>
         <Panel title="Appearance" description="Stored in this browser.">
           <div role="radiogroup" aria-label="Theme" className="flex gap-2">
@@ -106,8 +157,10 @@ export default function SettingsPage() {
             </li>
             <li>All times are shown in UTC.</li>
             <li>
-              Notification destinations are configured on the server and are not shown or editable here. Production
-              sign-in is not available yet.
+              Notification destinations are configured on the server and are not shown or editable here.
+              {mode === "oidc"
+                ? " Owner membership is enforced by the API."
+                : " Production sign-in is not available in this development stub."}
             </li>
           </ul>
         </Panel>

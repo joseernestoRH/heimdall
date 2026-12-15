@@ -64,7 +64,29 @@ function Brand() {
 }
 
 function IdentityChip() {
-  const { ownerId } = useIdentity();
+  const { ownerId, mode, email, subject } = useIdentity();
+  if (mode === "oidc") {
+    const who = email ?? subject ?? "signed in";
+    return (
+      <div className="space-y-2">
+        <Link
+          href="/settings"
+          className="flex items-center gap-2 rounded-md border border-dashed border-unknown/50 px-2.5 py-2 text-xs hover:bg-accent"
+          aria-label={`Signed in as ${who}, owner ${ownerId}. Open settings to switch owner.`}
+        >
+          <UserRound aria-hidden className="size-3.5 text-unknown-fg" />
+          <span className="font-medium text-unknown-fg">OIDC</span>
+          <span className="truncate font-mono text-muted-foreground">{ownerId}</span>
+        </Link>
+        <a
+          href="/api/auth/logout"
+          className="block px-2.5 text-xs font-medium text-muted-foreground underline-offset-4 hover:underline"
+        >
+          Sign out
+        </a>
+      </div>
+    );
+  }
   return (
     <Link
       href="/settings"
@@ -81,7 +103,7 @@ function IdentityChip() {
 export function AppShell({ children }: { children: ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { theme, toggle } = useTheme();
-  const { ownerId, switching } = useIdentity();
+  const { ownerId, switching, mode } = useIdentity();
   const queryClient = useQueryClient();
   const pathname = usePathname();
   const [refreshing, setRefreshing] = useState(false);
@@ -188,7 +210,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 aria-live="polite"
                 className="absolute inset-0 z-30 flex items-start justify-center bg-background/70 pt-24 text-sm font-medium backdrop-blur-[1px]"
               >
-                Switching development identity…
+                {mode === "oidc" ? "Switching owner…" : "Switching development identity…"}
               </div>
             )}
             {children}
