@@ -344,12 +344,24 @@ func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger
 	return monitors, checks, incidents, nil
 }
 
+// incidentOwnerReconcileTimeout bounds the entire pre-T009 owner backfill so a
+// large table cannot hang process startup indefinitely.
+const incidentOwnerReconcileTimeout = 2 * time.Minute
+
 // reconcileIncidentOwners runs the bounded, idempotent pre-T009 owner backfill
-// until the scan cursor is exhausted (DynamoDB Local / tests only).
+// until the scan cursor is exhausted (DynamoDB Local / tests only). Unresolved
+// conditional conflicts after per-row retry are reported as an error.
 func reconcileIncidentOwners(ctx context.Context, r ports.IncidentOwnerReconciler, logger *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(ctx, incidentOwnerReconcileTimeout)
+	defer cancel()
+
 	cursor := ""
 	var updated, skipped, conflicts int
 	for {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("incident owner reconcile deadline exceeded after updated=%d unattributable=%d conflicts=%d: %w",
+				updated, skipped, conflicts, err)
+		}
 		page, err := r.ReconcileMissingOwnerAttributes(ctx, cursor, 100)
 		if err != nil {
 			return err
@@ -368,6 +380,10 @@ func reconcileIncidentOwners(ctx context.Context, r ports.IncidentOwnerReconcile
 	if updated > 0 || skipped > 0 || conflicts > 0 {
 		logger.Info("reconciled incident owner attributes",
 			"updated", updated, "unattributable", skipped, "conflicts", conflicts)
+	}
+	if conflicts > 0 {
+		return fmt.Errorf("incident owner reconcile left %d unresolved conditional conflicts (updated=%d unattributable=%d); re-run migration before relying on owner indexes",
+			conflicts, updated, skipped)
 	}
 	return nil
 }

@@ -118,10 +118,22 @@ func (r *IncidentRepository) ListByOwner(ctx context.Context, ownerID string, q 
 	return ports.IncidentPage{Items: out, NextCursor: next}, nil
 }
 
+// ddbMonitorIncidentPageSize is the DynamoDB Query Limit per round-trip. It is
+// independent of the caller-facing item limit so a 1MB page boundary (non-empty
+// LastEvaluatedKey with fewer than Limit items) is followed instead of being
+// mistaken for completion.
+const ddbMonitorIncidentPageSize = 100
+
+// maxMonitorIncidentQueryRounds bounds Query pagination when DynamoDB returns
+// short pages with a LastEvaluatedKey (1MB page size). Beyond this, the page is
+// returned incomplete with a cursor on the last consumed key.
+const maxMonitorIncidentQueryRounds = 8
+
 // ListByMonitor is a strongly consistent, newest-first range query over the
 // monitor's incident rows (timestamp sort keys sort below OPEN/TRACKER).
-// When the query hits Limit while more overlapping incidents may exist,
-// Complete is false and NextCursor points at the next SK.
+// Completeness respects LastEvaluatedKey: a DynamoDB page boundary with fewer
+// than the requested items does not imply the window is exhausted. When the
+// page is truncated, NextCursor encodes the last consumed sort key.
 func (r *IncidentRepository) ListByMonitor(ctx context.Context, monitorID string, from, to time.Time, limit int) (ports.MonitorIncidentPage, error) {
 	if err := ctx.Err(); err != nil {
 		return ports.MonitorIncidentPage{}, err
@@ -133,50 +145,59 @@ func (r *IncidentRepository) ListByMonitor(ctx context.Context, monitorID string
 	monitorID = strings.TrimSpace(monitorID)
 	// '$' sorts after '#', so every openedAt#id with openedAt <= to is included.
 	hi := to.UTC().Format(timeLayoutInc) + "$"
-	page, err := r.client.Query(ctx, &awsdynamodb.QueryInput{
-		TableName:              aws.String(r.incidentsTable),
-		ConsistentRead:         aws.Bool(true),
-		KeyConditionExpression: aws.String("#m = :m AND #sk BETWEEN :lo AND :hi"),
-		ExpressionAttributeNames: map[string]string{
-			"#m":  attrIncMonitorID,
-			"#sk": attrIncSK,
-		},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":m":  &types.AttributeValueMemberS{Value: monitorID},
-			":lo": &types.AttributeValueMemberS{Value: "0"},
-			":hi": &types.AttributeValueMemberS{Value: hi},
-		},
-		ScanIndexForward: aws.Bool(false),
-		Limit:            aws.Int32(int32(limit + 1)), // probe one past the page for completeness
-	})
-	if err != nil {
-		return ports.MonitorIncidentPage{}, fmt.Errorf("list incidents by monitor: %w", err)
-	}
+
 	out := make([]incident.Incident, 0, limit)
-	stoppedEarly := false
-	for _, raw := range page.Items {
-		inc, err := fromIncidentItemMap(raw)
+	var start map[string]types.AttributeValue
+	for round := 0; round < maxMonitorIncidentQueryRounds; round++ {
+		if err := ctx.Err(); err != nil {
+			return ports.MonitorIncidentPage{}, err
+		}
+		page, err := r.client.Query(ctx, &awsdynamodb.QueryInput{
+			TableName:              aws.String(r.incidentsTable),
+			ConsistentRead:         aws.Bool(true),
+			KeyConditionExpression: aws.String("#m = :m AND #sk BETWEEN :lo AND :hi"),
+			ExpressionAttributeNames: map[string]string{
+				"#m":  attrIncMonitorID,
+				"#sk": attrIncSK,
+			},
+			ExpressionAttributeValues: map[string]types.AttributeValue{
+				":m":  &types.AttributeValueMemberS{Value: monitorID},
+				":lo": &types.AttributeValueMemberS{Value: "0"},
+				":hi": &types.AttributeValueMemberS{Value: hi},
+			},
+			ScanIndexForward:  aws.Bool(false),
+			Limit:             aws.Int32(int32(ddbMonitorIncidentPageSize)),
+			ExclusiveStartKey: start,
+		})
+		if err != nil {
+			return ports.MonitorIncidentPage{}, fmt.Errorf("list incidents by monitor: %w", err)
+		}
+		items, err := decodeIncidentItems(page.Items)
 		if err != nil {
 			return ports.MonitorIncidentPage{}, err
 		}
-		if inc.ResolvedAt != nil && inc.ResolvedAt.Before(from) {
-			stoppedEarly = true
-			break
+		hasMore := len(page.LastEvaluatedKey) > 0
+		built := assembleMonitorIncidentPage(monitorID, from, to, limit, out, items, hasMore)
+		out = built.Items
+		if built.WindowExhausted {
+			return ports.MonitorIncidentPage{Items: out, Complete: true}, nil
 		}
-		if len(out) == limit {
-			// More overlapping incidents exist beyond this page.
-			next := encodeMonitorIncidentCursor(monitorIncidentCursor{
-				MonitorID: monitorID,
-				From:      from.UTC().Format(time.RFC3339Nano),
-				To:        to.UTC().Format(time.RFC3339Nano),
-				SK:        incident.SortKey(inc.OpenedAt, inc.ID),
-			})
-			return ports.MonitorIncidentPage{Items: out, Complete: false, NextCursor: next}, nil
+		if built.FilledLimit {
+			return ports.MonitorIncidentPage{Items: out, Complete: false, NextCursor: built.NextCursor}, nil
 		}
-		out = append(out, inc)
+		if !hasMore {
+			return ports.MonitorIncidentPage{Items: out, Complete: true}, nil
+		}
+		// DynamoDB page boundary with room left under the caller limit: continue.
+		start = page.LastEvaluatedKey
 	}
-	_ = stoppedEarly
-	return ports.MonitorIncidentPage{Items: out, Complete: true}, nil
+	// Round budget exhausted while LastEvaluatedKey remained set — incomplete
+	// with a resumable cursor on the last consumed key (or empty-items truncation).
+	return ports.MonitorIncidentPage{
+		Items:      out,
+		Complete:   false,
+		NextCursor: cursorForLast(monitorID, from, to, out),
+	}, nil
 }
 
 type monitorIncidentCursor struct {
@@ -189,6 +210,21 @@ type monitorIncidentCursor struct {
 func encodeMonitorIncidentCursor(c monitorIncidentCursor) string {
 	raw, _ := json.Marshal(c)
 	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func decodeMonitorIncidentCursor(raw string) (monitorIncidentCursor, error) {
+	var c monitorIncidentCursor
+	decoded, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(decoded, &c); err != nil {
+		return c, err
+	}
+	if c.MonitorID == "" || c.SK == "" {
+		return c, ports.ErrInvalidCursor
+	}
+	return c, nil
 }
 
 // GetIncident reads one incident row with a strongly consistent GetItem.

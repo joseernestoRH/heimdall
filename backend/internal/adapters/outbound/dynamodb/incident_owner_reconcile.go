@@ -89,24 +89,35 @@ func (r *IncidentRepository) ReconcileMissingOwnerAttributes(ctx context.Context
 			vals[":oo"] = &types.AttributeValueMemberS{Value: ownerID}
 			expr += ", #oo = :oo"
 		}
-		_, err = r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
-			TableName: aws.String(r.incidentsTable),
-			Key: map[string]types.AttributeValue{
-				attrIncMonitorID: &types.AttributeValueMemberS{Value: inc.MonitorID},
-				attrIncSK:        &types.AttributeValueMemberS{Value: incident.SortKey(inc.OpenedAt, inc.ID)},
-			},
+		key := map[string]types.AttributeValue{
+			attrIncMonitorID: &types.AttributeValueMemberS{Value: inc.MonitorID},
+			attrIncSK:        &types.AttributeValueMemberS{Value: incident.SortKey(inc.OpenedAt, inc.ID)},
+		}
+		updateIn := &awsdynamodb.UpdateItemInput{
+			TableName:                 aws.String(r.incidentsTable),
+			Key:                       key,
 			ConditionExpression:       aws.String("attribute_exists(#sk) AND attribute_not_exists(#owner)"),
 			UpdateExpression:          aws.String(expr),
 			ExpressionAttributeNames:  mergeNames(names, map[string]string{"#sk": attrIncSK}),
 			ExpressionAttributeValues: vals,
-		})
+		}
+		_, err = r.client.UpdateItem(ctx, updateIn)
 		if err != nil {
 			var cond *types.ConditionalCheckFailedException
-			if errors.As(err, &cond) {
-				page.Conflicts++
+			if !errors.As(err, &cond) {
+				return page, fmt.Errorf("reconcile incident owner %s: %w", inc.ID, err)
+			}
+			// Race or concurrent backfill: re-read, then retry once if still missing.
+			resolved, retryErr := r.resolveOwnerReconcileConflict(ctx, key, updateIn)
+			if retryErr != nil {
+				return page, fmt.Errorf("reconcile incident owner %s: %w", inc.ID, retryErr)
+			}
+			if resolved {
+				page.Updated++
 				continue
 			}
-			return page, fmt.Errorf("reconcile incident owner %s: %w", inc.ID, err)
+			page.Conflicts++
+			continue
 		}
 		page.Updated++
 	}
@@ -124,6 +135,45 @@ func (r *IncidentRepository) ReconcileMissingOwnerAttributes(ctx context.Context
 		page.NextCursor = encodeOwnerReconcileCursor(ownerReconcileCursor{MonitorID: mon, SK: sk})
 	}
 	return page, nil
+}
+
+// resolveOwnerReconcileConflict re-reads after ConditionalCheckFailed. If the
+// row already has ownerId the race is resolved; otherwise one UpdateItem retry
+// is attempted. Returns resolved=false when the conflict remains unresolved.
+func (r *IncidentRepository) resolveOwnerReconcileConflict(
+	ctx context.Context,
+	key map[string]types.AttributeValue,
+	updateIn *awsdynamodb.UpdateItemInput,
+) (resolved bool, err error) {
+	got, err := r.client.GetItem(ctx, &awsdynamodb.GetItemInput{
+		TableName:      aws.String(r.incidentsTable),
+		ConsistentRead: aws.Bool(true),
+		Key:            key,
+	})
+	if err != nil {
+		return false, err
+	}
+	if len(got.Item) == 0 {
+		// Row gone — nothing left to backfill.
+		return true, nil
+	}
+	cur, err := fromIncidentItemMap(got.Item)
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(cur.OwnerID) != "" {
+		return true, nil
+	}
+	_, err = r.client.UpdateItem(ctx, updateIn)
+	if err == nil {
+		return true, nil
+	}
+	var cond *types.ConditionalCheckFailedException
+	if errors.As(err, &cond) {
+		// Still missing or deleted under the condition — unresolved.
+		return false, nil
+	}
+	return false, err
 }
 
 func (r *IncidentRepository) lookupMonitorOwner(ctx context.Context, monitorID string) (string, error) {
