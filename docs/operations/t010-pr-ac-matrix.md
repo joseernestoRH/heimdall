@@ -8,7 +8,7 @@ Local evidence (branch `feat/t010-production-readiness`):
 - `cd frontend && npx tsc --noEmit` — exit 0
 - `cd frontend && npx vitest run` — 20 files, 105 tests passed
 - Workflows: `.github/workflows/t010-release.yml` (SBOM/Trivy via `aquasec/trivy:0.58.2` OCI/kubeconform/UID API+web/k6 api-smoke + resource-sample), `.github/workflows/terraform-plan.yml` (OIDC plan-only), `.github/workflows/demo-lab.yml` (Keycloak PKCE E2E + screenshots artifact)
-- Evidence SHA: `924b4a6`. DynamoDB Local compose healthcheck gates API start.
+- Evidence SHA: `73ca25a`. DynamoDB Local compose healthcheck gates API start.
 
 | ID | Criterion | Status | Evidence |
 | --- | --- | --- | --- |
