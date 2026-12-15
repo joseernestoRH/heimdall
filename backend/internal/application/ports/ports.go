@@ -20,6 +20,8 @@ var (
 	// ErrInvalidCursor is returned when an opaque page cursor cannot be decoded
 	// or does not belong to the requested query.
 	ErrInvalidCursor = errors.New("invalid cursor")
+	// ErrQuotaExceeded is returned when an owner hits a configured resource quota.
+	ErrQuotaExceeded = errors.New("owner quota exceeded")
 )
 
 const (

@@ -1,6 +1,6 @@
-# Local development dependencies for Heimdall.
-# DynamoDB Local is for development and integration tests only — not production.
-# Production tables are provisioned externally (for example via Terraform).
+# Local development stack for Heimdall (T010).
+# DynamoDB Local and Dex are development-only — not production.
+# Do not point these services at customer networks.
 services:
   dynamodb-local:
     image: amazon/dynamodb-local:2.5.2
@@ -8,9 +8,44 @@ services:
     command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
     ports:
       - "8000:8000"
-    # No AWS credentials or customer data are required for Local.
 
-# Example process env (see docs/architecture/dynamodb-data-model.md):
-#   HEIMDALL_MONITOR_STORE=dynamodb
-#   HEIMDALL_DYNAMODB_LOCAL=true
-#   HEIMDALL_DYNAMODB_ENDPOINT=http://127.0.0.1:8000
+  dex:
+    image: ghcr.io/dexidp/dex:v2.41.1
+    container_name: heimdall-dex
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    volumes:
+      - ./dex-config.yaml:/etc/dex/config.yaml:ro
+    ports:
+      - "5556:5556"
+
+  api:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    container_name: heimdall-api
+    environment:
+      HEIMDALL_HTTP_ADDR: ":8080"
+      HEIMDALL_DEV_OWNER_AUTH: "true"
+      HEIMDALL_MONITOR_STORE: dynamodb
+      HEIMDALL_DYNAMODB_LOCAL: "true"
+      HEIMDALL_DYNAMODB_ENDPOINT: http://dynamodb-local:8000
+      HEIMDALL_SCHEDULER_ENABLED: "false"
+      HEIMDALL_DEV_FIXTURES: "console"
+    ports:
+      - "8080:8080"
+    depends_on:
+      - dynamodb-local
+
+  web:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+    container_name: heimdall-web
+    environment:
+      NODE_ENV: production
+      HEIMDALL_API_PROXY: http://api:8080
+      PORT: "3000"
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api

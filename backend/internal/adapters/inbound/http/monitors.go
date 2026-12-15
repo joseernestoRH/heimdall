@@ -377,6 +377,8 @@ func writeUseCaseError(w stdhttp.ResponseWriter, err error) {
 		writeError(w, stdhttp.StatusNotFound, codeNotFound, "monitor not found", nil)
 	case errors.Is(err, ports.ErrConflict):
 		writeError(w, stdhttp.StatusConflict, codeConflict, "monitor version conflict", nil)
+	case errors.Is(err, ports.ErrQuotaExceeded):
+		writeError(w, stdhttp.StatusTooManyRequests, "quota_exceeded", "owner monitor quota exceeded", nil)
 	case errors.Is(err, usecases.ErrInvalidVersion):
 		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid version", []fieldDetail{{
 			Field: "If-Match", Message: "must be the current monitor version",

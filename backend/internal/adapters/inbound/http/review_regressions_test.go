@@ -13,7 +13,7 @@ import (
 )
 
 func TestHealthOnlyServer_OmitsMonitorRoutes(t *testing.T) {
-	srv := NewServer(":0", nil, nil)
+	srv := NewServer(":0", nil, nil, AuthDeps{})
 
 	req := httptest.NewRequest(stdhttp.MethodGet, "/health/live", nil)
 	rec := httptest.NewRecorder()

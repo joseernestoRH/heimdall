@@ -121,7 +121,7 @@ func run() error {
 	var monitorsAPI *httpserver.MonitorAPI
 	if cfg.DevOwnerAuth {
 		monitorsAPI = &httpserver.MonitorAPI{
-			Create:  usecases.NewCreateMonitor(monitorsRepo, clk, ids),
+			Create:  usecases.NewCreateMonitor(monitorsRepo, clk, ids, 50),
 			Get:     usecases.NewGetMonitor(monitorsRepo),
 			List:    usecases.NewListMonitors(monitorsRepo),
 			Update:  usecases.NewUpdateMonitor(monitorsRepo, clk),
@@ -139,7 +139,7 @@ func run() error {
 		logger.Info("monitor API disabled; health endpoints only", "devOwnerAuth", false)
 	}
 
-	srv := httpserver.NewServer(cfg.HTTPAddr, logger, monitorsAPI)
+	srv := httpserver.NewServer(cfg.HTTPAddr, logger, monitorsAPI, httpserver.AuthDeps{Mode: httpserver.AuthModeDev})
 
 	ln, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {

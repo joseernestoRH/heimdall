@@ -21,14 +21,16 @@ type CreateMonitorInput struct {
 
 // CreateMonitor validates input, assigns identity, and persists a monitor.
 type CreateMonitor struct {
-	repo  ports.MonitorRepository
-	clock ports.Clock
-	ids   ports.IDGenerator
+	repo       ports.MonitorRepository
+	clock      ports.Clock
+	ids        ports.IDGenerator
+	maxPerOwner int
 }
 
 // NewCreateMonitor constructs the use case with required ports.
-func NewCreateMonitor(repo ports.MonitorRepository, clock ports.Clock, ids ports.IDGenerator) *CreateMonitor {
-	return &CreateMonitor{repo: repo, clock: clock, ids: ids}
+// maxPerOwner <= 0 disables the quota check.
+func NewCreateMonitor(repo ports.MonitorRepository, clock ports.Clock, ids ports.IDGenerator, maxPerOwner int) *CreateMonitor {
+	return &CreateMonitor{repo: repo, clock: clock, ids: ids, maxPerOwner: maxPerOwner}
 }
 
 // Execute creates a monitor with a generated ID and normalized configuration.
@@ -39,6 +41,27 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 
 	if err := netpolicy.ValidateMonitorURL(in.URL); err != nil {
 		return monitor.Monitor{}, err
+	}
+
+	if uc.maxPerOwner > 0 {
+		// Best-effort count under single-writer assumption (ADR-0007). Concurrent
+		// creates at the boundary may briefly exceed; documented limitation.
+		n := 0
+		cursor := ""
+		for {
+			page, err := uc.repo.ListByOwner(ctx, in.OwnerID, ports.MaxMonitorListLimit, cursor)
+			if err != nil {
+				return monitor.Monitor{}, err
+			}
+			n += len(page.Items)
+			if n >= uc.maxPerOwner {
+				return monitor.Monitor{}, ports.ErrQuotaExceeded
+			}
+			if page.NextCursor == "" {
+				break
+			}
+			cursor = page.NextCursor
+		}
 	}
 
 	id, err := uc.ids.NewID()

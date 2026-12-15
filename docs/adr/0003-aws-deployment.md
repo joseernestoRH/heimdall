@@ -1,7 +1,7 @@
 # ADR-0003: Target AWS for the first hosted deployment
 
-- **Status:** Accepted as deployment target; not implemented
-- **Date:** 2026-12-10
+- **Status:** Accepted; IaC authored in T010 (not applied without José approval)
+- **Date:** 2026-12-10 (updated 2026-12-15)
 
 ## Context
 Heimdall is an open-source Go/React monitoring system whose first hosted environment should be on AWS. The MVP is a containerized, single-scheduler application, not a serverless batch pipeline.

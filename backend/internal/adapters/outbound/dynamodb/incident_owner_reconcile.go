@@ -93,6 +93,10 @@ func (r *IncidentRepository) ReconcileMissingOwnerAttributes(ctx context.Context
 			attrIncMonitorID: &types.AttributeValueMemberS{Value: inc.MonitorID},
 			attrIncSK:        &types.AttributeValueMemberS{Value: incident.SortKey(inc.OpenedAt, inc.ID)},
 		}
+		if r.ownerReconcileDryRun {
+			page.Updated++ // would-update count under dry-run
+			continue
+		}
 		updateIn := &awsdynamodb.UpdateItemInput{
 			TableName:                 aws.String(r.incidentsTable),
 			Key:                       key,
@@ -192,6 +196,11 @@ type MonitorOwnerFunc func(ctx context.Context, monitorID string) (ownerID strin
 // ReconcileMissingOwnerAttributes. Optional until migration runs.
 func (r *IncidentRepository) SetMonitorOwnerLookup(fn MonitorOwnerFunc) {
 	r.monitorOwner = fn
+}
+
+// SetDryRun makes ReconcileMissingOwnerAttributes non-mutating (scan + count only).
+func (r *IncidentRepository) SetDryRun(dry bool) {
+	r.ownerReconcileDryRun = dry
 }
 
 func encodeOwnerReconcileCursor(c ownerReconcileCursor) string {

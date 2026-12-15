@@ -77,7 +77,7 @@ func TestAssembleMonitorIncidentPage_EmptyLEKIsComplete(t *testing.T) {
 	}
 }
 
-func TestAssembleMonitorIncidentPage_ResolvedBeforeFromExhaustsWindow(t *testing.T) {
+func TestAssembleMonitorIncidentPage_ResolvedBeforeFromIsSkippedNotExhausted(t *testing.T) {
 	t.Parallel()
 	from := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	to := from.Add(12 * time.Hour)
@@ -87,8 +87,11 @@ func TestAssembleMonitorIncidentPage_ResolvedBeforeFromExhaustsWindow(t *testing
 		{ID: "old", MonitorID: "m1", OpenedAt: from.Add(-2 * time.Hour), ResolvedAt: &resolved, State: incident.StateResolved},
 	}
 	got := assembleMonitorIncidentPage("m1", from, to, 10, nil, page, true)
-	if !got.WindowExhausted {
-		t.Fatal("expected window exhausted")
+	if got.WindowExhausted {
+		t.Fatal("resolved-before-from must not claim window exhaustion when overlaps are possible")
+	}
+	if !got.NeedsMorePages {
+		t.Fatal("expected NeedsMorePages when LastEvaluatedKey remains")
 	}
 	if len(got.Items) != 1 || got.Items[0].ID != "open" {
 		t.Fatalf("items=%#v", got.Items)

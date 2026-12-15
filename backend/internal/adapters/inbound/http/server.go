@@ -8,6 +8,8 @@ import (
 	stdhttp "net/http"
 	"sync/atomic"
 	"time"
+
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
 )
 
 const (
@@ -24,6 +26,7 @@ type Server struct {
 	ready      atomic.Bool
 	logger     *slog.Logger
 	monitors   *MonitorAPI
+	auth       AuthDeps
 }
 
 type statusResponse struct {
@@ -32,33 +35,37 @@ type statusResponse struct {
 
 // NewServer constructs an HTTP server bound to addr.
 // When monitors is nil, only health endpoints are registered.
-func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI) *Server {
+// auth defaults to AuthModeDev when Mode is empty (unit tests).
+func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth AuthDeps) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	if auth.Mode == "" {
+		auth.Mode = AuthModeDev
+	}
 
-	s := &Server{logger: logger, monitors: monitors}
+	s := &Server{logger: logger, monitors: monitors, auth: auth}
 	s.ready.Store(true)
 
 	mux := stdhttp.NewServeMux()
 	mux.HandleFunc("/health/live", s.handleLive)
 	mux.HandleFunc("/health/ready", s.handleReady)
 	if monitors != nil {
-		mux.Handle("/api/v1/monitors", requireOwner(stdhttp.HandlerFunc(s.handleMonitorsCollection)))
-		mux.Handle("/api/v1/monitors/{monitorId}", requireOwner(stdhttp.HandlerFunc(s.handleMonitorItem)))
+		mux.Handle("/api/v1/monitors", s.protect(s.handleMonitorsCollection, identity.ActionRead, identity.ActionWriteMonitor))
+		mux.Handle("/api/v1/monitors/{monitorId}", s.protectMonitorItem(s.handleMonitorItem))
 		if monitors.Checks != nil {
-			mux.Handle("/api/v1/monitors/{monitorId}/checks", requireOwner(stdhttp.HandlerFunc(s.handleMonitorChecks)))
+			mux.Handle("/api/v1/monitors/{monitorId}/checks", s.protect(s.handleMonitorChecks, identity.ActionRead, identity.ActionRead))
 		}
 		if monitors.Summary != nil {
-			mux.Handle("/api/v1/monitors/{monitorId}/summary", requireOwner(stdhttp.HandlerFunc(s.handleMonitorSummary)))
+			mux.Handle("/api/v1/monitors/{monitorId}/summary", s.protect(s.handleMonitorSummary, identity.ActionRead, identity.ActionRead))
 		}
 		if monitors.Incidents != nil && monitors.Incident != nil && monitors.MonitorIncidents != nil {
-			mux.Handle("/api/v1/incidents", requireOwner(stdhttp.HandlerFunc(s.handleIncidentsCollection)))
-			mux.Handle("/api/v1/incidents/{incidentId}", requireOwner(stdhttp.HandlerFunc(s.handleIncidentItem)))
-			mux.Handle("/api/v1/monitors/{monitorId}/incidents", requireOwner(stdhttp.HandlerFunc(s.handleMonitorIncidents)))
+			mux.Handle("/api/v1/incidents", s.protect(s.handleIncidentsCollection, identity.ActionRead, identity.ActionRead))
+			mux.Handle("/api/v1/incidents/{incidentId}", s.protect(s.handleIncidentItem, identity.ActionRead, identity.ActionRead))
+			mux.Handle("/api/v1/monitors/{monitorId}/incidents", s.protect(s.handleMonitorIncidents, identity.ActionRead, identity.ActionRead))
 		}
 		if monitors.Overview != nil {
-			mux.Handle("/api/v1/overview", requireOwner(stdhttp.HandlerFunc(s.handleOverview)))
+			mux.Handle("/api/v1/overview", s.protect(s.handleOverview, identity.ActionRead, identity.ActionRead))
 		}
 	}
 
@@ -129,4 +136,33 @@ func writeHealthJSON(w stdhttp.ResponseWriter, status int, body statusResponse) 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// protect authenticates then authorizes: readAction for GET/HEAD, writeAction otherwise.
+func (s *Server) protect(h stdhttp.HandlerFunc, readAction, writeAction identity.Action) stdhttp.Handler {
+	return s.auth.requireAuth(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		action := readAction
+		switch r.Method {
+		case stdhttp.MethodGet, stdhttp.MethodHead:
+			action = readAction
+		default:
+			action = writeAction
+		}
+		requireAction(action, h).ServeHTTP(w, r)
+	}))
+}
+
+func (s *Server) protectMonitorItem(h stdhttp.HandlerFunc) stdhttp.Handler {
+	return s.auth.requireAuth(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		var action identity.Action
+		switch r.Method {
+		case stdhttp.MethodGet, stdhttp.MethodHead:
+			action = identity.ActionRead
+		case stdhttp.MethodDelete:
+			action = identity.ActionDeleteMonitor
+		default:
+			action = identity.ActionWriteMonitor
+		}
+		requireAction(action, h).ServeHTTP(w, r)
+	}))
 }

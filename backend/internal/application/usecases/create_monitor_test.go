@@ -141,7 +141,7 @@ func (r *fakeRepo) ListMonitorIDs(context.Context, string, int) (ports.MonitorID
 func TestCreateMonitorPersistsNormalizedConfiguration(t *testing.T) {
 	repo := newFakeRepo()
 	now := time.Date(2026, 12, 10, 15, 4, 5, 0, time.FixedZone("EST", -5*3600))
-	uc := NewCreateMonitor(repo, fakeClock{now: now}, fakeIDs{id: "stable-id"})
+	uc := NewCreateMonitor(repo, fakeClock{now: now}, fakeIDs{id: "stable-id"}, 0)
 
 	got, err := uc.Execute(context.Background(), CreateMonitorInput{
 		OwnerID:  " owner-1 ",
@@ -191,7 +191,7 @@ func TestCreateMonitorPersistsNormalizedConfiguration(t *testing.T) {
 func TestCreateMonitorReturnsCreatedEntityWhenGetByIDWouldFail(t *testing.T) {
 	repo := newFakeRepo()
 	repo.getErr = errors.New("eventual consistency miss")
-	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "stable-id"})
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "stable-id"}, 0)
 
 	got, err := uc.Execute(context.Background(), CreateMonitorInput{
 		OwnerID:  "owner-1",
@@ -224,7 +224,7 @@ func TestCreateMonitorReturnsCreatedEntityWhenGetByIDWouldFail(t *testing.T) {
 
 func TestCreateMonitorRejectsInvalidInputWithoutPersisting(t *testing.T) {
 	repo := newFakeRepo()
-	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"})
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"}, 0)
 
 	_, err := uc.Execute(context.Background(), CreateMonitorInput{
 		OwnerID:  "owner-1",
@@ -246,7 +246,7 @@ func TestCreateMonitorRejectsInvalidInputWithoutPersisting(t *testing.T) {
 
 func TestCreateMonitorRejectsUnsafeURLWithoutPersisting(t *testing.T) {
 	repo := newFakeRepo()
-	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"})
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"}, 0)
 
 	_, err := uc.Execute(context.Background(), CreateMonitorInput{
 		OwnerID:  "owner-1",
@@ -266,7 +266,7 @@ func TestCreateMonitorRejectsUnsafeURLWithoutPersisting(t *testing.T) {
 func TestCreateMonitorPropagatesRepositoryError(t *testing.T) {
 	repo := newFakeRepo()
 	repo.createErr = errors.New("disk full")
-	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"})
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"}, 0)
 
 	_, err := uc.Execute(context.Background(), CreateMonitorInput{
 		OwnerID:  "owner-1",
@@ -285,7 +285,7 @@ func TestCreateMonitorPropagatesRepositoryError(t *testing.T) {
 
 func TestCreateMonitorHonorsCanceledContext(t *testing.T) {
 	repo := newFakeRepo()
-	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"})
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "id-1"}, 0)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 

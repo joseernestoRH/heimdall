@@ -26,7 +26,7 @@ func newTestIncidentServer(t *testing.T) (*Server, *memory.MonitorRepository, *m
 	srv.monitors.Incident = usecases.NewGetIncident(incidents, incidents, repo)
 	srv.monitors.MonitorIncidents = usecases.NewListMonitorIncidents(incidents, repo, clk)
 	// Routes are registered at construction; rebuild with incident use cases set.
-	return NewServer(":0", nil, srv.monitors), repo, incidents
+	return NewServer(":0", nil, srv.monitors, AuthDeps{}), repo, incidents
 }
 
 func openIncident(t *testing.T, repo *memory.IncidentRepository, owner, monitorID string, at time.Time, enqueue bool) incident.Incident {

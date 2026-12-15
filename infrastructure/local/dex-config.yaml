@@ -1,0 +1,22 @@
+# Dex OIDC fixture for local development only (ADR-0005).
+issuer: http://127.0.0.1:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+staticClients:
+  - id: heimdall-console
+    redirectURIs:
+      - http://127.0.0.1:3000/api/auth/callback
+      - http://127.0.0.1:5173/api/auth/callback
+    name: Heimdall Console
+    public: true
+enablePasswordDB: true
+staticPasswords:
+  - email: "operator@heimdall.local"
+    # bcrypt hash of "password" — local fixture only
+    hash: "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
+    username: "operator"
+    userID: "local-operator-1"
+oauth2:
+  skipApprovalScreen: true
