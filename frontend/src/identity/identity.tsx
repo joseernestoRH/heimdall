@@ -12,6 +12,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { createApiClient, type ApiClient } from "@/api/client";
 import { isDevRuntime } from "@/lib/isDev";
 import { switchDevOwner } from "./actions";
@@ -56,7 +57,9 @@ function DevIdentityProvider({ initialOwnerId, children }: { initialOwnerId: str
       const parsed = ownerIdSchema.parse(next);
       if (parsed === ownerRef.current && !persistCookie) return;
       const gen = ++switchGen.current;
-      setSwitching(true);
+      // Paint pointer-events-none before any await so a same-tick Monitors
+      // click (e2e regression) cannot navigate and abort the cookie write.
+      flushSync(() => setSwitching(true));
       try {
         // Cancel and clear under the current identity before the cookie moves,
         // so in-flight fetches cannot land under the wrong query key.
@@ -70,8 +73,10 @@ function DevIdentityProvider({ initialOwnerId, children }: { initialOwnerId: str
           // transitions and can interrupt a deferred setOwnerId, leaving the
           // httpOnly cookie on the new owner while React/Expected-Owner lag on
           // the old one (409 identity_mismatch + stale primary-owner data).
-          setOwnerId(result.ownerId);
-          ownerRef.current = result.ownerId;
+          flushSync(() => {
+            setOwnerId(result.ownerId);
+            ownerRef.current = result.ownerId;
+          });
           queryClient.clear();
           router.refresh();
           try {
@@ -83,8 +88,10 @@ function DevIdentityProvider({ initialOwnerId, children }: { initialOwnerId: str
           }
         } else {
           if (gen !== switchGen.current) return;
-          setOwnerId(parsed);
-          ownerRef.current = parsed;
+          flushSync(() => {
+            setOwnerId(parsed);
+            ownerRef.current = parsed;
+          });
           queryClient.clear();
         }
       } finally {
@@ -169,7 +176,7 @@ function OidcIdentityProvider({
       const parsed = ownerIdSchema.parse(next);
       if (parsed === ownerRef.current && !persistCookie) return;
       const gen = ++switchGen.current;
-      setSwitching(true);
+      flushSync(() => setSwitching(true));
       try {
         await queryClient.cancelQueries();
         queryClient.clear();
@@ -177,8 +184,10 @@ function OidcIdentityProvider({
           const result = await switchOidcOwner(parsed);
           if (!result.ok) throw new Error(result.message);
           if (gen !== switchGen.current) return;
-          setOwnerId(result.ownerId);
-          ownerRef.current = result.ownerId;
+          flushSync(() => {
+            setOwnerId(result.ownerId);
+            ownerRef.current = result.ownerId;
+          });
           queryClient.clear();
           router.refresh();
           try {
@@ -190,8 +199,10 @@ function OidcIdentityProvider({
           }
         } else {
           if (gen !== switchGen.current) return;
-          setOwnerId(parsed);
-          ownerRef.current = parsed;
+          flushSync(() => {
+            setOwnerId(parsed);
+            ownerRef.current = parsed;
+          });
           queryClient.clear();
         }
       } finally {
