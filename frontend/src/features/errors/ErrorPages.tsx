@@ -1,6 +1,7 @@
 "use client";
 import { Compass, TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/states/States";
 import { Button } from "@/components/ui/button";
 
@@ -21,13 +22,21 @@ export function NotFoundPage() {
 }
 
 export function RouteErrorPage() {
+  const router = useRouter();
   return (
     <main className="grid min-h-dvh place-items-center p-6">
       <EmptyState
         title="Something went wrong"
         icon={<TriangleAlert aria-hidden className="size-5" />}
         action={
-          <Button variant="outline" size="sm" onClick={() => window.location.assign("/")}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              router.push("/");
+              router.refresh();
+            }}
+          >
             Reload console
           </Button>
         }
