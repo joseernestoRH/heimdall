@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import path from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type APIResponse, type BrowserContext, type Page } from "@playwright/test";
 
@@ -225,6 +226,27 @@ async function restartApiContainer() {
   );
 }
 
+async function restartDynamoDBContainer() {
+  await execFileAsync("docker", ["restart", "heimdall-dynamodb-local"], { timeout: 120_000 });
+  // DynamoDB Local has no healthcheck; wait until the API is live again after it reconnects.
+  await waitFor(
+    "API live after DynamoDB restart",
+    async () => {
+      const res = await fetch(apiLive);
+      return res.ok;
+    },
+    { timeoutMs: 120_000, intervalMs: 3_000 },
+  );
+}
+
+async function rerunDemoSeed() {
+  await execFileAsync(
+    "docker",
+    ["compose", "--profile", "demo", "run", "--rm", "demo-seed"],
+    { timeout: 180_000, cwd: path.join(process.cwd(), "../infrastructure/local") },
+  );
+}
+
 test.describe("demo lab", () => {
   test.skip(!demoEnabled, "Set HEIMDALL_E2E_DEMO=1 with demo compose running");
   test.describe.configure({ mode: "serial" });
@@ -272,6 +294,7 @@ test.describe("demo lab", () => {
   test("API restart keeps the same checks listed", async () => {
     expect(paymentId).not.toBe("");
     expect(persistedCheckId).not.toBe("");
+    await alice().screenshot({ path: "test-results/demo-lab-before-api-restart.png", fullPage: true });
     await restartApiContainer();
 
     await waitFor("checks still listed after API restart", async () => {
@@ -280,6 +303,35 @@ test.describe("demo lab", () => {
       const checks = await listChecks(alice(), OWNER_A, paymentId);
       return checks.items.some((item) => item.id === persistedCheckId && item.monitorId === paymentId);
     });
+    await alice().screenshot({ path: "test-results/demo-lab-after-api-restart.png", fullPage: true });
+  });
+
+  test("DynamoDB restart keeps durable check history", async () => {
+    expect(paymentId).not.toBe("");
+    expect(persistedCheckId).not.toBe("");
+    await restartDynamoDBContainer();
+    await restartApiContainer();
+
+    await waitFor("checks still listed after DynamoDB restart", async () => {
+      const checks = await listChecks(alice(), OWNER_A, paymentId);
+      return checks.items.some((item) => item.id === persistedCheckId && item.monitorId === paymentId);
+    });
+    await alice().screenshot({ path: "test-results/demo-lab-after-dynamodb-restart.png", fullPage: true });
+  });
+
+  test("re-running seed does not duplicate monitors", async () => {
+    expect(paymentId).not.toBe("");
+    const before = await listMonitors(alice(), OWNER_A);
+    const paymentBefore = before.items.filter((item) => item.name === "Demo: Payment");
+    expect(paymentBefore.length).toBe(1);
+
+    await rerunDemoSeed();
+
+    const after = await listMonitors(alice(), OWNER_A);
+    const paymentAfter = after.items.filter((item) => item.name === "Demo: Payment");
+    expect(paymentAfter.length).toBe(1);
+    expect(paymentAfter[0]?.id).toBe(paymentId);
+    await alice().screenshot({ path: "test-results/demo-lab-after-seed-rerun.png", fullPage: true });
   });
 
   test("unavailable then recovery records check status and webhook event ids", async () => {

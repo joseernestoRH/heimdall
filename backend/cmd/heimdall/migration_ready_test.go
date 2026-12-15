@@ -22,7 +22,7 @@ func TestWatchMigrationReadyOpensGate(t *testing.T) {
 
 	go watchMigrationReady(ctx, 5*time.Millisecond, srv, func(context.Context) (bool, error) {
 		return calls.Add(1) >= 2, nil
-	}, slog.New(slog.NewTextHandler(io.Discard, nil)), &accept)
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)), &accept, nil)
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
@@ -45,7 +45,7 @@ func TestWatchMigrationReadyStopsOnShutdown(t *testing.T) {
 	go func() {
 		watchMigrationReady(ctx, time.Hour, srv, func(context.Context) (bool, error) {
 			return false, nil
-		}, slog.New(slog.NewTextHandler(io.Discard, nil)), &accept)
+		}, slog.New(slog.NewTextHandler(io.Discard, nil)), &accept, nil)
 		close(done)
 	}()
 	cancel()

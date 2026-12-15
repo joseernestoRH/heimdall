@@ -18,7 +18,9 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -tags "${HEIMDALL_BUILD_TAGS}" -trimpath -ldflags="-s -w" -o /out/heimdall ./cmd/heimdall \
  && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -tags "${HEIMDALL_BUILD_TAGS}" -trimpath -ldflags="-s -w" -o /out/heimdall-migrate-incident-owners ./cmd/heimdall-migrate-incident-owners \
- && chmod 755 /out/heimdall /out/heimdall-migrate-incident-owners
+ && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -tags "${HEIMDALL_BUILD_TAGS}" -trimpath -ldflags="-s -w" -o /out/heimdall-reconcile-monitor-quota ./cmd/heimdall-reconcile-monitor-quota \
+ && chmod 755 /out/heimdall /out/heimdall-migrate-incident-owners /out/heimdall-reconcile-monitor-quota
 
 FROM debian:bookworm-slim AS runtime
 
@@ -30,6 +32,7 @@ RUN apt-get update \
 
 COPY --from=build /out/heimdall /usr/local/bin/heimdall
 COPY --from=build /out/heimdall-migrate-incident-owners /heimdall-migrate-incident-owners
+COPY --from=build /out/heimdall-reconcile-monitor-quota /heimdall-reconcile-monitor-quota
 
 USER nonroot
 
@@ -47,6 +50,11 @@ ENTRYPOINT ["/usr/local/bin/heimdall"]
 #   docker build --target migrate -t heimdall-migrate .
 FROM runtime AS migrate
 ENTRYPOINT ["/heimdall-migrate-incident-owners"]
+
+# One-shot quota counter rebuild:
+#   docker build --target reconcile-quota -t heimdall-reconcile-quota .
+FROM runtime AS reconcile-quota
+ENTRYPOINT ["/heimdall-reconcile-monitor-quota"]
 
 # Default image remains the API. Keep this stage last.
 FROM runtime

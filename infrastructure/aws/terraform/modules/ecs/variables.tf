@@ -153,3 +153,15 @@ variable "oidc_audience" {
 variable "oidc_client_id" {
   type = string
 }
+
+variable "migration_required" {
+  type        = bool
+  description = "When true, API /health/ready stays closed and the scheduler stays deferred until the incident-owner migration marker exists."
+  default     = true
+}
+
+variable "migrate_checkpoint_uri" {
+  type        = string
+  description = "HEIMDALL_MIGRATE_CHECKPOINT_URI for the API readiness poll (usually the incidents table name)."
+  default     = ""
+}

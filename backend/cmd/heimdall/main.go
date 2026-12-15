@@ -9,6 +9,7 @@ import (
 	stdhttp "net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -182,15 +183,6 @@ func run() error {
 	var acceptReady atomic.Bool
 	acceptReady.Store(true)
 	srv.SetReady(ownerattr.InitialReady(cfg.MigrationRequired, satisfied))
-	if cfg.MigrationRequired && !srv.Ready() {
-		logger.Warn("readiness closed until incident-owner migration is complete",
-			"migrationRequired", true,
-			"completedEnv", cfg.MigrationCompleted,
-			"markerPath", cfg.MigrationMarkerPath,
-			"checkpointURI", cfg.MigrateCheckpointURI,
-		)
-		go watchMigrationReady(rootCtx, ownerattr.ReadyPollInterval, srv, readyCheck, logger, &acceptReady)
-	}
 
 	ln, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
@@ -201,50 +193,70 @@ func run() error {
 		name string
 		err  error
 	}
-	errCh := make(chan result, 4)
+	errCh := make(chan result, 8)
+	var bg sync.WaitGroup
+	var firstErr atomic.Value // error
 
-	go func() {
+	track := func(name string, fn func() error) {
+		bg.Add(1)
+		go func() {
+			defer bg.Done()
+			if err := fn(); err != nil &&
+				!errors.Is(err, stdhttp.ErrServerClosed) &&
+				!errors.Is(err, context.Canceled) {
+				firstErr.CompareAndSwap(nil, fmt.Errorf("%s: %w", name, err))
+			}
+			select {
+			case errCh <- result{name: name, err: err}:
+			default:
+			}
+		}()
+	}
+
+	track("http", func() error {
 		logger.Info("http server starting", "addr", ln.Addr().String(), "devOwnerAuth", cfg.DevOwnerAuth)
-		err := srv.Serve(ln)
-		errCh <- result{name: "http", err: err}
-	}()
+		return srv.Serve(ln)
+	})
 
-	background := 1 // http
-	if cfg.SchedulerEnabled {
-		sched := scheduler.New(monitorsRepo, runDue, clk, scheduler.Options{
-			Tick:    cfg.SchedulerTick,
-			Workers: cfg.SchedulerWorkers,
-			Logger:  logger,
+	var startScheduler sync.Once
+	startSchedulerWorkers := func() {
+		startScheduler.Do(func() {
+			if !cfg.SchedulerEnabled {
+				logger.Info("scheduler disabled", "hint", "set HEIMDALL_SCHEDULER_ENABLED=true to start")
+				return
+			}
+			logger.Info("starting scheduler after migration gate")
+			sched := scheduler.New(monitorsRepo, runDue, clk, scheduler.Options{
+				Tick: cfg.SchedulerTick, Workers: cfg.SchedulerWorkers, Logger: logger,
+			})
+			track("scheduler", func() error { return sched.Run(rootCtx) })
+			outbox := scheduler.NewOutboxPoller(deliver, scheduler.OutboxOptions{
+				Tick: cfg.SchedulerTick, Logger: logger,
+			})
+			track("outbox", func() error { return outbox.Run(rootCtx) })
+			reconciler := scheduler.NewIncidentReconciler(
+				usecases.NewReconcileIncidents(monitorsRepo, evaluate, cfg.IncidentReconcileBatch),
+				scheduler.ReconcilerOptions{Interval: cfg.IncidentReconcileInterval, Logger: logger},
+			)
+			track("incident-reconciler", func() error { return reconciler.Run(rootCtx) })
 		})
-		background++
-		go func() {
-			err := sched.Run(rootCtx)
-			errCh <- result{name: "scheduler", err: err}
-		}()
-		outbox := scheduler.NewOutboxPoller(deliver, scheduler.OutboxOptions{
-			Tick:   cfg.SchedulerTick,
-			Logger: logger,
-		})
-		background++
-		go func() {
-			err := outbox.Run(rootCtx)
-			errCh <- result{name: "outbox", err: err}
-		}()
-		reconciler := scheduler.NewIncidentReconciler(
-			usecases.NewReconcileIncidents(monitorsRepo, evaluate, cfg.IncidentReconcileBatch),
-			scheduler.ReconcilerOptions{Interval: cfg.IncidentReconcileInterval, Logger: logger},
+	}
+
+	if cfg.MigrationRequired && !srv.Ready() {
+		logger.Warn("readiness closed until incident-owner migration is complete; scheduler deferred",
+			"migrationRequired", true,
+			"completedEnv", cfg.MigrationCompleted,
+			"markerPath", cfg.MigrationMarkerPath,
+			"checkpointURI", cfg.MigrateCheckpointURI,
 		)
-		background++
-		go func() {
-			err := reconciler.Run(rootCtx)
-			errCh <- result{name: "incident-reconciler", err: err}
-		}()
+		go watchMigrationReady(rootCtx, ownerattr.ReadyPollInterval, srv, readyCheck, logger, &acceptReady, startSchedulerWorkers)
 	} else {
-		logger.Info("scheduler disabled", "hint", "set HEIMDALL_SCHEDULER_ENABLED=true to start")
+		startSchedulerWorkers()
 	}
 
 	logger.Info("runtime ready",
 		"schedulerEnabled", cfg.SchedulerEnabled,
+		"schedulerDeferred", cfg.MigrationRequired && !srv.Ready(),
 		"workers", cfg.SchedulerWorkers,
 		"tick", cfg.SchedulerTick.String(),
 		"checkRetentionDays", cfg.CheckRetentionDays,
@@ -266,10 +278,8 @@ func run() error {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 
-	expect := background
 	select {
 	case res := <-errCh:
-		expect--
 		acceptReady.Store(false)
 		rootCancel()
 		if res.err != nil && !errors.Is(res.err, stdhttp.ErrServerClosed) && !errors.Is(res.err, context.Canceled) {
@@ -290,21 +300,21 @@ func run() error {
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
 
-	for expect > 0 {
-		select {
-		case res := <-errCh:
-			expect--
-			if res.err != nil &&
-				!errors.Is(res.err, stdhttp.ErrServerClosed) &&
-				!errors.Is(res.err, context.Canceled) {
-				return fmt.Errorf("%s: %w", res.name, res.err)
-			}
-		case <-shutdownCtx.Done():
-			logger.Warn("shutdown drain timed out", "remaining", expect)
-			return fmt.Errorf("graceful shutdown exceeded deadline (%s): %w", cfg.ShutdownTimeout, shutdownCtx.Err())
-		}
+	done := make(chan struct{})
+	go func() {
+		bg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-shutdownCtx.Done():
+		logger.Warn("shutdown drain timed out")
+		return fmt.Errorf("graceful shutdown exceeded deadline (%s): %w", cfg.ShutdownTimeout, shutdownCtx.Err())
 	}
 
+	if v := firstErr.Load(); v != nil {
+		return v.(error)
+	}
 	logger.Info("shutdown complete")
 	return nil
 }

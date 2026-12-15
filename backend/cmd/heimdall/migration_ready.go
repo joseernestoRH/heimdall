@@ -81,8 +81,16 @@ func openMigrationMarkers(ctx context.Context, cfg config.Config) (ownerattr.Mar
 
 // watchMigrationReady polls until the gate opens or ctx is canceled.
 // acceptReady is cleared at shutdown so a late poll cannot mark the
-// process ready again.
-func watchMigrationReady(ctx context.Context, interval time.Duration, srv *httpserver.Server, check func(context.Context) (bool, error), logger *slog.Logger, acceptReady *atomic.Bool) {
+// process ready again. onOpen runs once after SetReady(true) (start scheduler).
+func watchMigrationReady(
+	ctx context.Context,
+	interval time.Duration,
+	srv *httpserver.Server,
+	check func(context.Context) (bool, error),
+	logger *slog.Logger,
+	acceptReady *atomic.Bool,
+	onOpen func(),
+) {
 	if interval <= 0 {
 		interval = ownerattr.ReadyPollInterval
 	}
@@ -110,6 +118,9 @@ func watchMigrationReady(ctx context.Context, interval time.Duration, srv *https
 				return
 			}
 			logger.Info("incident-owner migration gate open")
+			if onOpen != nil {
+				onOpen()
+			}
 			return
 		}
 	}

@@ -44,11 +44,14 @@ data:
   HEIMDALL_DYNAMODB_INCIDENTS_TABLE: "placeholder-incidents"
   HEIMDALL_DYNAMODB_ALERT_EVENTS_TABLE: "placeholder-alert-events"
   HEIMDALL_DYNAMODB_MEMBERSHIPS_TABLE: "placeholder-memberships"
-  # Hosted default is scheduler off. One replica (see api-deployment) is the
-  # only scheduler. Do not raise replicas until a lease exists (ADR-0008).
+  # One replica (see api-deployment) is the only scheduler (ADR-0008).
+  # While MIGRATION_REQUIRED is true and the marker is absent, the process
+  # keeps /health/ready 503 and does not start the scheduler/outbox/reconciler.
   HEIMDALL_SCHEDULER_ENABLED: "true"
   HEIMDALL_SCHEDULER_WORKERS: "32"
   HEIMDALL_SCHEDULER_TICK: "1s"
+  HEIMDALL_MIGRATION_REQUIRED: "true"
+  HEIMDALL_MIGRATE_CHECKPOINT_URI: "placeholder-incidents"
   HEIMDALL_CHECK_RETENTION_DAYS: "7"
   HEIMDALL_PROBE_TLS_INSECURE: "false"
 ---

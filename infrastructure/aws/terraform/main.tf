@@ -102,6 +102,8 @@ module "ecs" {
   memberships_table_name  = module.dynamodb.table_names.memberships
   memberships             = var.memberships
   owner_monitor_quota     = var.owner_monitor_quota
+  migration_required      = var.migration_required
+  migrate_checkpoint_uri  = module.dynamodb.table_names.incidents
 
   webhook_secret_arn     = module.secrets.webhook_secret_arn
   session_secret_arn     = module.secrets.session_secret_arn

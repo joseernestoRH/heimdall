@@ -13,6 +13,7 @@
 | Private API listener | HTTP on port 8080, security group limited to console tasks | Confirm before any exposure |
 | Alarms | Placeholders with empty actions | Wire notifications before paging |
 | Image, SBOM, secret, manifest, UID, k6 jobs | Defined in `.github/workflows/t010-release.yml`. Results exist only as artifacts for a SHA that ran. k6 numbers are that run's artifact, not a capacity claim. Manual `workflow_dispatch` prints a plan-only notice and does not apply | Not a staging pass |
+| Terraform plan (OIDC) | `.github/workflows/terraform-plan.yml` (`workflow_dispatch`, confirm=`plan-only`). Requires secret `AWS_PLAN_ROLE_ARN` (scoped IAM role trusted by GitHub OIDC) and optional `TF_BACKEND_CONFIG` / var `AWS_REGION`. Uploads `tfplan` + `tfplan.txt`. **Never** runs `terraform apply` | Plan evidence when secrets exist |
 | Staging end-to-end | **Unverified** | Blocked without apply authorization |
 
 Production exposure stays blocked until that staging evidence exists. DynamoDB Local in Compose is development-only and is not a substitute for the staging gate.

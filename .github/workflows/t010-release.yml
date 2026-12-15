@@ -132,40 +132,54 @@ jobs:
             sbom-heimdall-api.spdx.json
             sbom-heimdall-web.spdx.json
           if-no-files-found: warn
-      - name: Arbitrary UID health check
+      - name: Arbitrary UID health check (API + web)
         run: |
           set -euo pipefail
-          docker rm -f heimdall-uid-smoke >/dev/null 2>&1 || true
-          docker run -d --name heimdall-uid-smoke --user 12345:12345 \
+          docker rm -f heimdall-uid-api heimdall-uid-web >/dev/null 2>&1 || true
+          docker run -d --name heimdall-uid-api --user 12345:12345 \
             -p 127.0.0.1:18080:8080 \
             -e HEIMDALL_HTTP_ADDR=:8080 \
             -e HEIMDALL_SCHEDULER_ENABLED=false \
             -e HEIMDALL_MONITOR_STORE=memory \
             heimdall-api:local
-          ok=0
-          for _ in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:18080/health/live; then
-              ok=1
+          docker run -d --name heimdall-uid-web --user 12345:12345 \
+            -p 127.0.0.1:13000:3000 \
+            -e PORT=3000 \
+            -e HOSTNAME=0.0.0.0 \
+            -e HEIMDALL_AUTH_MODE=dev \
+            -e HEIMDALL_API_PROXY=http://127.0.0.1:18080 \
+            -e HEIMDALL_SESSION_SECRET=ci-uid-session-secret-not-for-production \
+            heimdall-web:local
+          api_ok=0
+          web_ok=0
+          for _ in $(seq 1 60); do
+            if [ "$api_ok" != 1 ] && curl -fsS http://127.0.0.1:18080/health/live >/dev/null; then
+              api_ok=1
+            fi
+            if [ "$web_ok" != 1 ] && curl -fsS http://127.0.0.1:13000/api/health >/dev/null; then
+              web_ok=1
+            fi
+            if [ "$api_ok" = 1 ] && [ "$web_ok" = 1 ]; then
               break
             fi
             sleep 1
           done
-          docker top heimdall-uid-smoke || true
-          if [ "$ok" != 1 ]; then
-            docker logs heimdall-uid-smoke || true
-            docker rm -f heimdall-uid-smoke || true
+          docker top heimdall-uid-api || true
+          docker top heimdall-uid-web || true
+          if [ "$api_ok" != 1 ] || [ "$web_ok" != 1 ]; then
+            docker logs heimdall-uid-api || true
+            docker logs heimdall-uid-web || true
+            docker rm -f heimdall-uid-api heimdall-uid-web || true
             exit 1
           fi
-          docker rm -f heimdall-uid-smoke
+          docker rm -f heimdall-uid-api heimdall-uid-web
 
-  # Local measurement only. The numbers that matter are the uploaded k6 files
-  # for this SHA. Assumptions:
+  # Local measurement only. Uploaded k6 + resource-sample files are the evidence.
+  # Assumptions:
   # - one GitHub-hosted runner
-  # - GET /health/live on 127.0.0.1:8080
-  # - memory store, scheduler off, auth mode none
-  # - loadtests/smoke.js ramp (about 45s, VUs 1→5→10→0, 200ms sleep)
-  # - thresholds in that script gate the run
-  # - CPU and memory are not sampled
+  # - loopback API with DEV_OWNER_AUTH, memory store, scheduler on, fixtures mixed
+  # - loadtests/api-smoke.js (live + authenticated monitors/checks/summary)
+  # - loadtests/sample-resources.sh samples /proc or ps for the API PID
   # - not a staging or AWS result
   k6-smoke:
     if: github.event_name != 'workflow_dispatch'
@@ -183,12 +197,14 @@ jobs:
           set -euo pipefail
           go build -o /tmp/heimdall ./cmd/heimdall
           HEIMDALL_HTTP_ADDR=127.0.0.1:8080 \
-            HEIMDALL_SCHEDULER_ENABLED=false \
+            HEIMDALL_SCHEDULER_ENABLED=true \
             HEIMDALL_MONITOR_STORE=memory \
+            HEIMDALL_DEV_OWNER_AUTH=true \
+            HEIMDALL_AUTH_MODE=dev \
             HEIMDALL_LOG_LEVEL=warn \
             /tmp/heimdall > /tmp/heimdall-k6.log 2>&1 &
           echo $! > /tmp/heimdall-k6.pid
-          for _ in $(seq 1 30); do
+          for _ in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:8080/health/live >/dev/null; then
               exit 0
             fi
@@ -196,14 +212,20 @@ jobs:
           done
           cat /tmp/heimdall-k6.log
           exit 1
-      - name: k6 smoke
-        run: k6 run --summary-export k6-summary.json loadtests/smoke.js | tee k6-console.txt
-      - name: Stop API
+      - name: Sample CPU/memory while k6 runs
+        run: |
+          set -euo pipefail
+          chmod +x loadtests/sample-resources.sh
+          loadtests/sample-resources.sh "$(cat /tmp/heimdall-k6.pid)" "${GITHUB_WORKSPACE}/resource-sample.json" 2 &
+          echo $! > /tmp/resource-sample.pid
+      - name: k6 API smoke
+        run: k6 run --summary-export k6-summary.json loadtests/api-smoke.js | tee k6-console.txt
+      - name: Stop sampler and API
         if: always()
         run: |
-          if [ -f /tmp/heimdall-k6.pid ]; then
-            kill "$(cat /tmp/heimdall-k6.pid)" || true
-          fi
+          if [ -f /tmp/resource-sample.pid ]; then kill "$(cat /tmp/resource-sample.pid)" || true; fi
+          if [ -f /tmp/heimdall-k6.pid ]; then kill "$(cat /tmp/heimdall-k6.pid)" || true; fi
+          sleep 2
       - name: Upload k6 output
         if: always()
         uses: actions/upload-artifact@v4
@@ -212,6 +234,7 @@ jobs:
           path: |
             k6-summary.json
             k6-console.txt
+            resource-sample.json
           if-no-files-found: warn
 
   staging-deploy:

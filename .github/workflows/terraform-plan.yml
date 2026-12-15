@@ -1,0 +1,96 @@
+# Manually triggered Terraform plan via GitHub Actions OIDC.
+# Never runs terraform apply. Requires secrets.AWS_PLAN_ROLE_ARN (scoped plan-only role).
+name: Terraform plan (OIDC)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Must stay plan-only (never apply)
+        required: true
+        default: plan-only
+        type: choice
+        options:
+          - plan-only
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infrastructure/aws/terraform
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - name: Refuse anything other than plan-only
+        if: github.event.inputs.confirm != 'plan-only'
+        run: |
+          echo "Refusing: confirm must be plan-only"
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - name: Require plan role secret
+        env:
+          AWS_PLAN_ROLE_ARN: ${{ secrets.AWS_PLAN_ROLE_ARN }}
+        run: |
+          if [ -z "${AWS_PLAN_ROLE_ARN}" ]; then
+            echo "::error::Set repository secret AWS_PLAN_ROLE_ARN to the scoped IAM role trusted by GitHub OIDC."
+            exit 1
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: heimdall-tf-plan-${{ github.run_id }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.6.6"
+          terraform_wrapper: false
+
+      - name: Terraform fmt
+        run: terraform fmt -check -recursive
+
+      - name: Terraform init
+        run: |
+          set -euo pipefail
+          # Optional remote backend via secrets (plan-only). When unset, local backend.
+          if [ -n "${{ secrets.TF_BACKEND_CONFIG }}" ]; then
+            printf '%s\n' "${{ secrets.TF_BACKEND_CONFIG }}" > /tmp/backend.hcl
+            terraform init -input=false -backend-config=/tmp/backend.hcl
+            rm -f /tmp/backend.hcl
+          else
+            terraform init -input=false -backend=false
+          fi
+
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Terraform plan
+        run: |
+          set -euo pipefail
+          terraform plan -input=false -out=tfplan
+          terraform show -no-color tfplan | tee tfplan.txt
+          # Guardrail: this job must never invoke apply.
+          if grep -Eiq 'terraform[[:space:]]+apply' <<< "${GITHUB_WORKFLOW}${GITHUB_JOB}"; then
+            echo "refuse apply references"
+            exit 1
+          fi
+
+      - name: Upload plan evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan-${{ github.sha }}
+          path: |
+            infrastructure/aws/terraform/tfplan
+            infrastructure/aws/terraform/tfplan.txt
+          if-no-files-found: error
+          retention-days: 14

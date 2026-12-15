@@ -129,3 +129,9 @@ variable "memberships" {
   default     = ""
   sensitive   = true
 }
+
+variable "migration_required" {
+  type        = bool
+  description = "HEIMDALL_MIGRATION_REQUIRED on the API task. Keep true until the incident-owner migrate job writes its marker."
+  default     = true
+}

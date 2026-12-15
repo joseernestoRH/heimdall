@@ -73,6 +73,26 @@ Build the one-shot image explicitly with `docker build --target migrate` when th
 
 Procedure: [incident-owner-migration.md](../architecture/incident-owner-migration.md).
 
+## Monitor quota counter reconcile
+
+Pre-T010 monitors created with plain `Create` do not reserve `QUOTA#ownerId`. Before relying on hosted caps, run the one-shot job (API create path stays `CreateUnderQuota` only):
+
+```bash
+docker run --rm --entrypoint /heimdall-reconcile-monitor-quota \
+  -e HEIMDALL_MONITOR_STORE=dynamodb \
+  -e HEIMDALL_DYNAMODB_REGION=us-east-1 \
+  -e HEIMDALL_DYNAMODB_MONITORS_TABLE=heimdall-monitors \
+  heimdall-api:local --dry-run
+
+docker run --rm --entrypoint /heimdall-reconcile-monitor-quota \
+  -e HEIMDALL_MONITOR_STORE=dynamodb \
+  -e HEIMDALL_DYNAMODB_REGION=us-east-1 \
+  -e HEIMDALL_DYNAMODB_MONITORS_TABLE=heimdall-monitors \
+  heimdall-api:local
+```
+
+The job Scans real monitor rows (skips `QUOTA#`), upserts each owner counter to the observed total, and sets `quotaCounted=true` so deletes decrement. Prefer `docker build --target reconcile-quota` when the entrypoint should be that binary.
+
 ## Cost alarms
 
 NAT Gateway + ALB dominate baseline cost. See [aws-cost-assumptions.md](./aws-cost-assumptions.md).

@@ -19,6 +19,7 @@ import (
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
 	"github.com/joseernestoRH/heimdall/backend/internal/migration/ownerattr"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/config"
+	platformotel "github.com/joseernestoRH/heimdall/backend/internal/platform/otel"
 )
 
 func main() {
@@ -146,6 +147,8 @@ func main() {
 		)
 	}
 	logger.Info("migration summary", args...)
+	platformotel.ObserveMigrationProgress(context.Background(),
+		int64(summary.Examined), int64(summary.Updated), int64(summary.Conflicts))
 	if runErr != nil {
 		logger.Error("migration failed", "err", runErr)
 		os.Exit(1)

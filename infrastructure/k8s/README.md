@@ -17,9 +17,23 @@ These files are packaging. They do not deploy Heimdall, create cloud resources o
 
 Replace `image:` with an immutable digest before a cluster pull. The `:local` tags exist so a developer can `docker load` the Compose images into a local cluster. `imagePullPolicy: IfNotPresent` matches that workflow.
 
-## Scheduler
+## Scheduler and migration gate
 
 The API Deployment is `replicas: 1` with `strategy: Recreate`. Kubernetes deletes the existing pod before creating the replacement, so two schedulers do not run together. Do not raise the API replica count. The console Deployment stays at one replica in this minimal set and still uses a rolling update with `maxSurge: 0` and `maxUnavailable: 1`; extra console replicas would not start another scheduler.
+
+`HEIMDALL_MIGRATION_REQUIRED=true` (ConfigMap) keeps `/health/ready` 503 and **defers** the in-process scheduler, outbox, and incident reconciler until the incident-owner migration marker exists. `/health/live` stays up. Run the one-shot job from the same OCI image:
+
+```bash
+# After images are loaded locally — plan-only; do not apply a live cluster Job without José's approval.
+docker run --rm --entrypoint /heimdall-migrate-incident-owners \
+  -e HEIMDALL_MONITOR_STORE=dynamodb \
+  -e HEIMDALL_DYNAMODB_INCIDENTS_TABLE=placeholder-incidents \
+  -e HEIMDALL_DYNAMODB_MONITORS_TABLE=placeholder-monitors \
+  -e HEIMDALL_MIGRATE_CHECKPOINT_URI=placeholder-incidents \
+  heimdall-api:local --dry-run
+```
+
+See `docs/operations/runbooks.md` and `docs/architecture/incident-owner-migration.md`.
 
 The API container `preStop` hook runs `/bin/sleep 5` before SIGTERM. `terminationGracePeriodSeconds` is `35`, which covers that sleep plus `HEIMDALL_SHUTDOWN_TIMEOUT=30s`. The process drains in-flight work after SIGTERM; when the grace period ends, kubelet sends SIGKILL.
 

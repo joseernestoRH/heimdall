@@ -73,8 +73,10 @@ resource "aws_ecs_task_definition" "api" {
       { name = "HEIMDALL_HOSTED", value = "true" },
       { name = "HEIMDALL_AUTH_MODE", value = "oidc" },
       { name = "HEIMDALL_DEMO_LAB", value = "false" },
-      # Hosted default leaves the scheduler off. ADR-0008 requires the one scheduler.
+      # ADR-0008: one scheduler. Process defers start while migration_required and not ready.
       { name = "HEIMDALL_SCHEDULER_ENABLED", value = "true" },
+      { name = "HEIMDALL_MIGRATION_REQUIRED", value = var.migration_required ? "true" : "false" },
+      { name = "HEIMDALL_MIGRATE_CHECKPOINT_URI", value = var.migrate_checkpoint_uri != "" ? var.migrate_checkpoint_uri : var.incidents_table_name },
       { name = "HEIMDALL_PROBE_TLS_INSECURE", value = "false" },
       { name = "HEIMDALL_OIDC_ISSUER", value = var.oidc_issuer },
       { name = "HEIMDALL_OIDC_JWKS_URL", value = var.oidc_jwks_uri },

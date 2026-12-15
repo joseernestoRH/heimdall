@@ -162,9 +162,15 @@ resource "aws_cloudwatch_dashboard" "this" {
       {
         type   = "text"
         width  = 24
-        height = 2
+        height = 3
         properties = {
-          markdown = "Heimdall ${var.environment}. Alarm actions are unwired until alarm_actions is set. Apply is not authorized by this file."
+          markdown = <<-EOT
+            Heimdall `${var.environment}` (plan-only dashboard). Alarm actions stay empty until `alarm_actions` is set.
+            OTel (when `HEIMDALL_OTEL_ENDPOINT` is set): `http.server.request.duration` / `.count` (route + status class),
+            `heimdall.probe.duration` (outcome), `heimdall.scheduler.lag` / `.ticks`, `heimdall.reconcile.ticks`,
+            `heimdall.migration.examined|updated|conflicts`, `heimdall.outbox.due_batch`. Export via OTLP — not native CW EMF.
+            Apply is not authorized by this file.
+          EOT
         }
       },
       {
@@ -176,6 +182,20 @@ resource "aws_cloudwatch_dashboard" "this" {
           region = data.aws_region.current.name
           metrics = [
             ["AWS/ECS", "CPUUtilization", "ClusterName", var.cluster_name, "ServiceName", var.api_service_name],
+          ]
+          period = 300
+          stat   = "Average"
+        }
+      },
+      {
+        type   = "metric"
+        width  = 12
+        height = 6
+        properties = {
+          title  = "API memory"
+          region = data.aws_region.current.name
+          metrics = [
+            ["AWS/ECS", "MemoryUtilization", "ClusterName", var.cluster_name, "ServiceName", var.api_service_name],
           ]
           period = 300
           stat   = "Average"

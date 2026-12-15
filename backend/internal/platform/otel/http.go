@@ -21,11 +21,16 @@ const meterScope = "github.com/joseernestoRH/heimdall/backend"
 // Instruments use route templates and status classes only.
 // Owner IDs, raw URLs, and query strings are not metric attributes.
 type instruments struct {
-	duration metric.Float64Histogram
-	count    metric.Int64Counter
-	lag      metric.Float64Gauge
-	ticks    metric.Int64Counter
-	outbox   metric.Int64Gauge
+	duration       metric.Float64Histogram
+	count          metric.Int64Counter
+	lag            metric.Float64Gauge
+	ticks          metric.Int64Counter
+	outbox         metric.Int64Gauge
+	probeDuration  metric.Float64Histogram
+	reconcileTicks metric.Int64Counter
+	migrateExamined metric.Int64Counter
+	migrateUpdated  metric.Int64Counter
+	migrateConflicts metric.Int64Counter
 }
 
 var (
@@ -58,6 +63,28 @@ func ensureInstruments() {
 		inst.outbox, _ = m.Int64Gauge(
 			"heimdall.outbox.due_batch",
 			metric.WithDescription("Due alert events returned by the last outbox poll. Capped by the delivery batch limit."),
+		)
+		inst.probeDuration, _ = m.Float64Histogram(
+			"heimdall.probe.duration",
+			metric.WithUnit("s"),
+			metric.WithDescription("Outbound probe duration by outcome class (healthy/unhealthy). No URL or owner labels."),
+			metric.WithExplicitBucketBoundaries(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30),
+		)
+		inst.reconcileTicks, _ = m.Int64Counter(
+			"heimdall.reconcile.ticks",
+			metric.WithDescription("Incident reconciliation ticks."),
+		)
+		inst.migrateExamined, _ = m.Int64Counter(
+			"heimdall.migration.examined",
+			metric.WithDescription("Incident-owner migration rows examined."),
+		)
+		inst.migrateUpdated, _ = m.Int64Counter(
+			"heimdall.migration.updated",
+			metric.WithDescription("Incident-owner migration rows updated."),
+		)
+		inst.migrateConflicts, _ = m.Int64Counter(
+			"heimdall.migration.conflicts",
+			metric.WithDescription("Incident-owner migration conflicts."),
 		)
 	})
 }
@@ -135,6 +162,43 @@ func ObserveOutboxBacklog(ctx context.Context, n int64) {
 	}
 	if inst.outbox != nil {
 		inst.outbox.Record(ctx, n)
+	}
+}
+
+// ObserveProbeDuration records one probe. outcome is "healthy" or "unhealthy" only.
+func ObserveProbeDuration(ctx context.Context, d time.Duration, outcome string) {
+	ensureInstruments()
+	if inst.probeDuration == nil {
+		return
+	}
+	if outcome != "healthy" {
+		outcome = "unhealthy"
+	}
+	if d < 0 {
+		d = 0
+	}
+	inst.probeDuration.Record(ctx, d.Seconds(), metric.WithAttributes(attribute.String("probe.outcome", outcome)))
+}
+
+// ObserveReconcileTick counts one incident reconciliation batch.
+func ObserveReconcileTick(ctx context.Context) {
+	ensureInstruments()
+	if inst.reconcileTicks != nil {
+		inst.reconcileTicks.Add(ctx, 1)
+	}
+}
+
+// ObserveMigrationProgress adds examined/updated/conflicts from a migration page or summary.
+func ObserveMigrationProgress(ctx context.Context, examined, updated, conflicts int64) {
+	ensureInstruments()
+	if examined > 0 && inst.migrateExamined != nil {
+		inst.migrateExamined.Add(ctx, examined)
+	}
+	if updated > 0 && inst.migrateUpdated != nil {
+		inst.migrateUpdated.Add(ctx, updated)
+	}
+	if conflicts > 0 && inst.migrateConflicts != nil {
+		inst.migrateConflicts.Add(ctx, conflicts)
 	}
 }
 
