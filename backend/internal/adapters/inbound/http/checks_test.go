@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
+	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
+	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
 )
@@ -86,6 +88,104 @@ func TestMonitorSummary_NoChecksPendingWithNullRates(t *testing.T) {
 	if body["retentionDays"] != float64(7) || body["calculatedAt"] != "2026-12-14T12:00:00Z" {
 		t.Fatalf("retentionDays=%v calculatedAt=%v", body["retentionDays"], body["calculatedAt"])
 	}
+	if body["statusResolution"] != "no_eligible_checks" {
+		t.Fatalf("statusResolution=%v", body["statusResolution"])
+	}
+	coverage := body["coverage"].(map[string]any)
+	if coverage["complete"] != true || coverage["truncatedReason"] != nil || coverage["from"] != "2026-12-13T12:00:00Z" {
+		t.Fatalf("coverage=%v", coverage)
+	}
+}
+
+// stallingChecks blocks every read until the context deadline.
+type stallingChecks struct{}
+
+func (stallingChecks) Put(context.Context, check.Record) error { return nil }
+func (stallingChecks) ListByMonitor(context.Context, string, int) ([]check.Record, error) {
+	return nil, nil
+}
+func (stallingChecks) ListPage(ctx context.Context, _ string, _ ports.CheckQuery) (ports.CheckPage, error) {
+	<-ctx.Done()
+	return ports.CheckPage{}, ctx.Err()
+}
+
+func TestMonitorSummary_IncompleteSearchIsUnknownAndTruncated(t *testing.T) {
+	srv, repo := newTestSummaryServer(t, stubClock{now: historyClockNow}, stallingChecks{}, 7*24*time.Hour,
+		usecases.HistoryLimits{StatusTimeout: 10 * time.Millisecond, SummaryTimeout: 10 * time.Millisecond})
+	seedHistoryMonitor(t, repo, "m1", "owner-a", true)
+
+	rec := getAs(t, srv, "owner-a", "/api/v1/monitors/m1/summary")
+	if rec.Code != stdhttp.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var body summaryResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Status != "unknown" || body.StatusResolution != "incomplete" {
+		t.Fatalf("status=%q resolution=%q want unknown/incomplete (never pending)", body.Status, body.StatusResolution)
+	}
+	if !body.Truncated || body.Coverage.Complete || body.Coverage.TruncatedReason == nil || *body.Coverage.TruncatedReason != "deadline" {
+		t.Fatalf("truncated=%v coverage=%+v", body.Truncated, body.Coverage)
+	}
+	if body.UptimeRatio != nil || body.LatencyMs != nil {
+		t.Fatal("partial empty coverage must not report rates")
+	}
+}
+
+func TestMonitorSummary_RetentionLimitedCoverageAndPrecision(t *testing.T) {
+	clk := stubClock{now: historyClockNow}
+	checks := memory.NewCheckRepositoryWithOptions(memory.CheckRepositoryOptions{Clock: clk})
+	srv, repo := newTestSummaryServer(t, clk, checks, 24*time.Hour, usecases.HistoryLimits{})
+	seedHistoryMonitor(t, repo, "m1", "owner-a", true)
+	seedHistoryCheck(t, checks, "m1", time.Hour, check.Healthy(200, 1500*time.Microsecond, historyClockNow))
+
+	rec := getAs(t, srv, "owner-a", "/api/v1/monitors/m1/summary?window=7d")
+	var body summaryResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	c := body.Coverage
+	if !c.RetentionLimited || c.Complete || body.Truncated || c.From != "2026-12-13T12:00:00Z" || body.Window.From != "2026-12-07T12:00:00Z" {
+		t.Fatalf("window=%+v coverage=%+v", body.Window, c)
+	}
+	if body.LatencyMs == nil || body.LatencyMs.P99 != 1.5 || body.LatencyMs.Min != 1.5 {
+		t.Fatalf("latency=%+v want sub-millisecond precision", body.LatencyMs)
+	}
+}
+
+func TestMonitorChecks_CursorBoundToMonitorAndRange(t *testing.T) {
+	srv, repo, checks := newTestHistoryServer(t, stubClock{now: historyClockNow})
+	seedHistoryMonitor(t, repo, "m1", "owner-a", true)
+	seedHistoryMonitor(t, repo, "m2", "owner-a", true)
+	for i := 1; i <= 3; i++ {
+		seedHistoryCheck(t, checks, "m1", time.Duration(i)*time.Minute, check.Healthy(200, time.Millisecond, historyClockNow))
+		seedHistoryCheck(t, checks, "m2", time.Duration(i)*time.Minute, check.Healthy(200, time.Millisecond, historyClockNow))
+	}
+	rec := getAs(t, srv, "owner-a", "/api/v1/monitors/m1/checks?limit=1")
+	var first checkListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &first); err != nil || first.NextCursor == "" {
+		t.Fatalf("first page err=%v body=%s", err, rec.Body.String())
+	}
+	cursor := url.QueryEscape(first.NextCursor)
+
+	for name, target := range map[string]string{
+		"other monitor":    "/api/v1/monitors/m2/checks?cursor=" + cursor,
+		"different from":   "/api/v1/monitors/m1/checks?from=2026-12-14T11:00:00Z&cursor=" + cursor,
+		"different to":     "/api/v1/monitors/m1/checks?to=2026-12-14T11:59:30Z&cursor=" + cursor,
+		"tampered version": "/api/v1/monitors/m1/checks?cursor=" + url.QueryEscape(first.NextCursor[:len(first.NextCursor)-2]),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if rec := getAs(t, srv, "owner-a", target); rec.Code != stdhttp.StatusBadRequest {
+				t.Fatalf("status=%d want 400 body=%s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+	t.Run("other owner still 404", func(t *testing.T) {
+		if rec := getAs(t, srv, "owner-b", "/api/v1/monitors/m1/checks?cursor="+cursor); rec.Code != stdhttp.StatusNotFound {
+			t.Fatalf("status=%d want 404", rec.Code)
+		}
+	})
 }
 
 func TestMonitorSummary_WithChecks(t *testing.T) {

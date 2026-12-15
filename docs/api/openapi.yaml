@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Heimdall API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Monitor CRUD REST API (T004) plus check history and summary (T007).
     Production identity is out of scope.
@@ -130,8 +130,15 @@ paths:
       description: |
         Newest first by scheduledAt (ties by check id). Monitor-partition range
         query; no table scans. from/to bound scheduledAt inclusively and default
-        to the retention window ending now. A cursor is only valid for the same
-        monitor and a range that still contains it.
+        to the retention window ending now.
+
+        nextCursor is a versioned token bound to the monitor, the original
+        from/to and the last returned position. On follow-up requests omitted
+        from/to are taken from the cursor (so pages stay stable while the
+        clock advances); explicit from/to must equal the original values.
+        Cursors for another monitor or range are rejected with 400. Cursors
+        are base64url-encoded JSON: opaque but not signed, so they provide no
+        cryptographic integrity; ownership is always checked independently.
       operationId: listMonitorChecks
       parameters:
         - name: limit
@@ -139,7 +146,7 @@ paths:
           schema: {type: integer, minimum: 1, maximum: 100, default: 50}
         - name: cursor
           in: query
-          schema: {type: string}
+          schema: {type: string, maxLength: 1024}
         - name: from
           in: query
           schema: {type: string, format: date-time}
@@ -165,15 +172,23 @@ paths:
     get:
       summary: Current status and windowed uptime/latency
       description: |
-        status is paused when the monitor is disabled, pending when no eligible
-        check exists, otherwise the outcome of the newest eligible check.
-        Eligible samples are completed checks in the window excluding
-        canceled ones (process shutdown, not target health). Uptime is
-        healthy / eligible; paused or missing intervals produce no samples and
-        are never counted. uptimeRatio and latencyMs are null when there is
-        nothing to compute from (never a default 100%). Latency uses healthy
-        samples only, nearest-rank percentiles. At most 25000 samples are read;
-        truncated=true means older samples in the window were not included.
+        status is paused when the monitor is disabled; otherwise the outcome
+        of the newest eligible check, found by a newest-first search of
+        retained history that continues across canceled checks and empty
+        pages (strongly consistent reads where supported). The search is
+        bounded by pages, records read and time: pending is returned only
+        when the search completed without finding an eligible check; if a
+        budget ran out first, status is unknown (statusResolution=incomplete).
+
+        Eligible samples are completed checks in coverage excluding canceled
+        ones (process shutdown, not target health). Uptime is healthy /
+        eligible; paused or missing intervals produce no samples and are
+        never counted. uptimeRatio and latencyMs are null when there is
+        nothing to compute from (never a default 100%). The window read is
+        bounded by samples (25000), pages, records read and a deadline; when
+        any is hit, truncated=true, coverage.truncatedReason says why and
+        coverage.from shows how far back the statistics actually reach.
+        Partial results are never presented as full-window statistics.
       operationId: getMonitorSummary
       parameters:
         - name: window
@@ -285,23 +300,57 @@ components:
           description: Opaque cursor; empty when no further page
     MonitorSummary:
       type: object
-      required: [monitorId, status, latestCheck, window, samples, uptimeRatio, latencyMs, truncated, calculatedAt, retentionDays]
+      required: [monitorId, status, statusResolution, latestCheck, window, coverage, samples, uptimeRatio, latencyMs, truncated, calculatedAt, retentionDays]
       properties:
         monitorId: {type: string}
         status:
           type: string
-          enum: [pending, paused, healthy, unhealthy]
+          enum: [pending, paused, healthy, unhealthy, unknown]
+        statusResolution:
+          type: string
+          enum: [resolved, no_eligible_checks, incomplete]
+          description: |
+            resolved: the newest eligible check was found.
+            no_eligible_checks: all retained history was searched; none is eligible.
+            incomplete: the bounded search stopped first (status is unknown unless paused).
         latestCheck:
           allOf:
             - $ref: '#/components/schemas/Check'
           nullable: true
         window:
           type: object
+          description: The requested window
           required: [duration, from, to]
           properties:
             duration: {type: string, enum: ['1h', '24h', '7d']}
             from: {type: string, format: date-time}
             to: {type: string, format: date-time}
+        coverage:
+          type: object
+          description: |
+            The interval actually aggregated; samples, uptimeRatio and latencyMs
+            describe [from, to] only. complete is true only when the whole
+            requested window was read within budget and retention.
+          required: [from, to, complete, retentionLimited, truncatedReason, pagesRead, recordsRead]
+          properties:
+            from:
+              type: string
+              format: date-time
+              description: Clamped to now-retention when retentionLimited; oldest consumed position when truncated
+            to: {type: string, format: date-time}
+            complete: {type: boolean}
+            retentionLimited:
+              type: boolean
+              description: The requested window starts before the retention horizon
+            truncatedReason:
+              type: string
+              nullable: true
+              enum: [sample_limit, page_limit, read_limit, deadline, non_progressing_cursor]
+            pagesRead: {type: integer, minimum: 0}
+            recordsRead:
+              type: integer
+              minimum: 0
+              description: Stored items read, including skipped expired ones
         samples:
           type: object
           required: [eligible, healthy, unhealthy, excluded]
@@ -320,14 +369,22 @@ components:
         latencyMs:
           type: object
           nullable: true
-          required: [min, avg, p50, p95, max]
+          description: |
+            Milliseconds as decimal numbers (sub-millisecond precision is kept
+            until response conversion; DynamoDB stores durations in whole
+            milliseconds). Percentiles are nearest-rank over healthy samples
+            in coverage, so each is an observed sample.
+          required: [min, avg, p50, p95, p99, max]
           properties:
-            min: {type: integer}
+            min: {type: number}
             avg: {type: number}
-            p50: {type: integer}
-            p95: {type: integer}
-            max: {type: integer}
-        truncated: {type: boolean}
+            p50: {type: number}
+            p95: {type: number}
+            p99: {type: number}
+            max: {type: number}
+        truncated:
+          type: boolean
+          description: True when a processing budget stopped the read (coverage.truncatedReason is set)
         calculatedAt: {type: string, format: date-time}
         retentionDays: {type: integer}
     MonitorList:

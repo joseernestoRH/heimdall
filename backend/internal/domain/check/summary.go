@@ -14,6 +14,9 @@ const (
 	StatusPaused    Status = "paused"
 	StatusHealthy   Status = "healthy"
 	StatusUnhealthy Status = "unhealthy"
+	// StatusUnknown means the bounded status search ended before finding an
+	// eligible check or confirming that none exists.
+	StatusUnknown Status = "unknown"
 )
 
 // Window is an inclusive UTC interval over ScheduledAt.
@@ -27,13 +30,15 @@ func (w Window) Contains(t time.Time) bool {
 	return !t.Before(w.From) && !t.After(w.To)
 }
 
-// LatencyStats summarizes probe durations in milliseconds.
+// LatencyStats summarizes probe durations at full stored precision.
+// Percentiles use the nearest-rank method (always an observed sample).
 type LatencyStats struct {
-	MinMs int64
-	AvgMs float64
-	P50Ms int64
-	P95Ms int64
-	MaxMs int64
+	Min time.Duration
+	Avg time.Duration
+	P50 time.Duration
+	P95 time.Duration
+	P99 time.Duration
+	Max time.Duration
 }
 
 // Summary is the windowed uptime/latency calculation over persisted checks.
@@ -64,7 +69,7 @@ func IsEligible(r Record) bool {
 // Records outside w are ignored; input order does not matter.
 func Summarize(records []Record, w Window) Summary {
 	s := Summary{Window: Window{From: w.From.UTC(), To: w.To.UTC()}}
-	durations := make([]int64, 0, len(records))
+	durations := make([]time.Duration, 0, len(records))
 	for _, r := range records {
 		if !s.Window.Contains(r.ScheduledAt.UTC()) {
 			continue
@@ -76,7 +81,7 @@ func Summarize(records []Record, w Window) Summary {
 		s.Eligible++
 		if r.Outcome == OutcomeHealthy {
 			s.Healthy++
-			durations = append(durations, r.Duration.Milliseconds())
+			durations = append(durations, r.Duration)
 		} else {
 			s.Unhealthy++
 		}
@@ -91,48 +96,48 @@ func Summarize(records []Record, w Window) Summary {
 	return s
 }
 
-// CurrentStatus derives status from enablement and newest-first records.
-// Disabled monitors are paused regardless of history; otherwise the newest
-// eligible record decides; no eligible record means pending.
-func CurrentStatus(enabled bool, newestFirst []Record) (Status, *Record) {
-	var latest *Record
-	for i := range newestFirst {
-		if IsEligible(newestFirst[i]) {
-			r := newestFirst[i]
-			latest = &r
-			break
-		}
+// ResolveStatus derives the current status.
+//
+// latestEligible is the newest eligible record found by a newest-first search
+// (nil if none was found); searchComplete reports whether that search covered
+// the whole retained history. Disabled monitors are paused regardless of
+// history. A found record decides healthy/unhealthy. Pending requires a
+// complete search with no eligible record; an incomplete search with nothing
+// found is unknown — never pending merely because a budget ran out.
+func ResolveStatus(enabled bool, latestEligible *Record, searchComplete bool) Status {
+	switch {
+	case !enabled:
+		return StatusPaused
+	case latestEligible != nil && latestEligible.Outcome == OutcomeHealthy:
+		return StatusHealthy
+	case latestEligible != nil:
+		return StatusUnhealthy
+	case searchComplete:
+		return StatusPending
+	default:
+		return StatusUnknown
 	}
-	if !enabled {
-		return StatusPaused, latest
-	}
-	if latest == nil {
-		return StatusPending, nil
-	}
-	if latest.Outcome == OutcomeHealthy {
-		return StatusHealthy, latest
-	}
-	return StatusUnhealthy, latest
 }
 
-func latencyStats(ms []int64) *LatencyStats {
-	sorted := append([]int64(nil), ms...)
+func latencyStats(durations []time.Duration) *LatencyStats {
+	sorted := append([]time.Duration(nil), durations...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
-	var sum int64
+	var sum time.Duration
 	for _, v := range sorted {
 		sum += v
 	}
 	return &LatencyStats{
-		MinMs: sorted[0],
-		AvgMs: float64(sum) / float64(len(sorted)),
-		P50Ms: nearestRank(sorted, 50),
-		P95Ms: nearestRank(sorted, 95),
-		MaxMs: sorted[len(sorted)-1],
+		Min: sorted[0],
+		Avg: sum / time.Duration(len(sorted)),
+		P50: nearestRank(sorted, 50),
+		P95: nearestRank(sorted, 95),
+		P99: nearestRank(sorted, 99),
+		Max: sorted[len(sorted)-1],
 	}
 }
 
 // nearestRank returns the p-th percentile of an ascending slice (nearest-rank method).
-func nearestRank(sorted []int64, p float64) int64 {
+func nearestRank(sorted []time.Duration, p float64) time.Duration {
 	rank := int(math.Ceil(p / 100 * float64(len(sorted))))
 	if rank < 1 {
 		rank = 1

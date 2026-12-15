@@ -2,7 +2,6 @@ package dynamodb
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	awsdynamodb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	"github.com/joseernestoRH/heimdall/backend/internal/application/checkcursor"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 )
@@ -162,7 +162,8 @@ func (r *CheckRepository) ListByMonitor(ctx context.Context, monitorID string, l
 
 // ListPage queries one monitor partition with checkSk BETWEEN the range bounds,
 // newest first. Logically expired items are skipped and the page is refilled
-// within a bounded number of reads. The cursor encodes the last consumed checkSk.
+// within a bounded number of reads (an empty page with a cursor is possible).
+// Cursors use the shared checkcursor codec bound to monitor + exact range.
 func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q ports.CheckQuery) (ports.CheckPage, error) {
 	if err := ctx.Err(); err != nil {
 		return ports.CheckPage{}, err
@@ -178,17 +179,17 @@ func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q port
 	if limit > ports.MaxCheckPageLimit {
 		limit = ports.MaxCheckPageLimit
 	}
-	lo, hi := checkRangeBounds(q.From, q.To)
+	lo, hi := checkcursor.RangeBounds(q.From, q.To)
 
 	var startKey map[string]types.AttributeValue
 	if q.Cursor != "" {
-		sk, err := decodeCheckCursor(q.Cursor)
-		if err != nil || sk < lo || sk > hi {
+		c, err := checkcursor.Decode(q.Cursor)
+		if err != nil || !c.Matches(monitorID, q.From, q.To) {
 			return ports.CheckPage{}, ports.ErrInvalidCursor
 		}
 		startKey = map[string]types.AttributeValue{
 			attrCheckMonitorID: &types.AttributeValueMemberS{Value: monitorID},
-			attrCheckSK:        &types.AttributeValueMemberS{Value: sk},
+			attrCheckSK:        &types.AttributeValueMemberS{Value: c.SortKey},
 		}
 	}
 
@@ -212,6 +213,7 @@ func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q port
 			ScanIndexForward:  aws.Bool(false),
 			Limit:             aws.Int32(int32(listQueryPageCap)),
 			ExclusiveStartKey: startKey,
+			ConsistentRead:    aws.Bool(q.ConsistentRead),
 		})
 		if err != nil {
 			return ports.CheckPage{}, fmt.Errorf("list check page: %w", err)
@@ -226,6 +228,7 @@ func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q port
 			if err != nil {
 				return ports.CheckPage{}, err
 			}
+			page.Scanned++
 			resumeSK = item.CheckSK
 			if rec.ExpiresAt.IsZero() || rec.ExpiresAt.After(now) {
 				page.Items = append(page.Items, rec)
@@ -242,35 +245,11 @@ func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q port
 		startKey = out.LastEvaluatedKey
 	}
 	if more && resumeSK != "" {
-		page.NextCursor = encodeCheckCursor(resumeSK)
+		page.NextCursor = checkcursor.Encode(checkcursor.Cursor{
+			MonitorID: monitorID, From: q.From, To: q.To, SortKey: resumeSK,
+		})
 	}
 	return page, nil
-}
-
-// checkRangeBounds returns inclusive checkSk bounds for ScheduledAt in [from, to].
-// "~" sorts after every character used in check IDs.
-func checkRangeBounds(from, to time.Time) (string, string) {
-	return from.UTC().Format(timeLayout), to.UTC().Format(timeLayout) + "#~"
-}
-
-func encodeCheckCursor(sk string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(sk))
-}
-
-func decodeCheckCursor(raw string) (string, error) {
-	b, err := base64.RawURLEncoding.DecodeString(raw)
-	if err != nil {
-		return "", err
-	}
-	sk := string(b)
-	at, _, ok := strings.Cut(sk, "#")
-	if !ok {
-		return "", ports.ErrInvalidCursor
-	}
-	if _, err := time.Parse(timeLayout, at); err != nil {
-		return "", ports.ErrInvalidCursor
-	}
-	return sk, nil
 }
 
 func toCheckItem(rec check.Record) checkItem {

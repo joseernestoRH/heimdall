@@ -160,4 +160,43 @@ func RunCheckRepositoryPaging(t *testing.T, repo ports.CheckRepository, base tim
 			t.Fatalf("err=%v want ErrInvalidCursor", err)
 		}
 	})
+
+	t.Run("cursor_bound_to_monitor", func(t *testing.T) {
+		q := full
+		q.Limit = 2
+		first, err := repo.ListPage(ctx, monitorID, q)
+		if err != nil || first.NextCursor == "" {
+			t.Fatalf("first page err=%v cursor=%q", err, first.NextCursor)
+		}
+		q.Cursor = first.NextCursor
+		if _, err := repo.ListPage(ctx, otherID, q); !errors.Is(err, ports.ErrInvalidCursor) {
+			t.Fatalf("err=%v want ErrInvalidCursor for another monitor", err)
+		}
+	})
+
+	t.Run("cursor_bound_to_exact_range", func(t *testing.T) {
+		q := full
+		q.Limit = 2
+		first, err := repo.ListPage(ctx, monitorID, q)
+		if err != nil || first.NextCursor == "" {
+			t.Fatalf("first page err=%v cursor=%q", err, first.NextCursor)
+		}
+		// Wider range that still contains the cursor position must also be rejected.
+		wider := ports.CheckQuery{From: base.Add(-time.Hour), To: base.Add(2 * time.Hour), Limit: 2, Cursor: first.NextCursor}
+		if _, err := repo.ListPage(ctx, monitorID, wider); !errors.Is(err, ports.ErrInvalidCursor) {
+			t.Fatalf("err=%v want ErrInvalidCursor for different range", err)
+		}
+	})
+
+	t.Run("scanned_reports_read_work", func(t *testing.T) {
+		q := full
+		q.Limit = 3
+		page, err := repo.ListPage(ctx, monitorID, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Scanned < len(page.Items) {
+			t.Fatalf("scanned=%d < items=%d", page.Scanned, len(page.Items))
+		}
+	})
 }

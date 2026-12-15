@@ -46,24 +46,37 @@ type sampleCountsResponse struct {
 }
 
 type latencyResponse struct {
-	Min int64   `json:"min"`
+	Min float64 `json:"min"`
 	Avg float64 `json:"avg"`
-	P50 int64   `json:"p50"`
-	P95 int64   `json:"p95"`
-	Max int64   `json:"max"`
+	P50 float64 `json:"p50"`
+	P95 float64 `json:"p95"`
+	P99 float64 `json:"p99"`
+	Max float64 `json:"max"`
+}
+
+type coverageResponse struct {
+	From             string  `json:"from"`
+	To               string  `json:"to"`
+	Complete         bool    `json:"complete"`
+	RetentionLimited bool    `json:"retentionLimited"`
+	TruncatedReason  *string `json:"truncatedReason"`
+	PagesRead        int     `json:"pagesRead"`
+	RecordsRead      int     `json:"recordsRead"`
 }
 
 type summaryResponse struct {
-	MonitorID     string                `json:"monitorId"`
-	Status        string                `json:"status"`
-	LatestCheck   *checkResponse        `json:"latestCheck"`
-	Window        summaryWindowResponse `json:"window"`
-	Samples       sampleCountsResponse  `json:"samples"`
-	UptimeRatio   *float64              `json:"uptimeRatio"`
-	LatencyMs     *latencyResponse      `json:"latencyMs"`
-	Truncated     bool                  `json:"truncated"`
-	CalculatedAt  string                `json:"calculatedAt"`
-	RetentionDays int                   `json:"retentionDays"`
+	MonitorID        string                `json:"monitorId"`
+	Status           string                `json:"status"`
+	StatusResolution string                `json:"statusResolution"`
+	LatestCheck      *checkResponse        `json:"latestCheck"`
+	Window           summaryWindowResponse `json:"window"`
+	Coverage         coverageResponse      `json:"coverage"`
+	Samples          sampleCountsResponse  `json:"samples"`
+	UptimeRatio      *float64              `json:"uptimeRatio"`
+	LatencyMs        *latencyResponse      `json:"latencyMs"`
+	Truncated        bool                  `json:"truncated"`
+	CalculatedAt     string                `json:"calculatedAt"`
+	RetentionDays    int                   `json:"retentionDays"`
 }
 
 func (s *Server) handleMonitorChecks(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -183,13 +196,23 @@ func toCheckResponse(rec check.Record) checkResponse {
 }
 
 func toSummaryResponse(m usecases.MonitorSummary, windowName string) summaryResponse {
+	c := m.Coverage
 	resp := summaryResponse{
-		MonitorID: m.MonitorID,
-		Status:    string(m.Status),
+		MonitorID:        m.MonitorID,
+		Status:           string(m.Status),
+		StatusResolution: string(m.StatusResolution),
 		Window: summaryWindowResponse{
 			Duration: windowName,
-			From:     m.Summary.Window.From.UTC().Format(time.RFC3339Nano),
-			To:       m.Summary.Window.To.UTC().Format(time.RFC3339Nano),
+			From:     m.RequestedWindow.From.UTC().Format(time.RFC3339Nano),
+			To:       m.RequestedWindow.To.UTC().Format(time.RFC3339Nano),
+		},
+		Coverage: coverageResponse{
+			From:             c.From.UTC().Format(time.RFC3339Nano),
+			To:               c.To.UTC().Format(time.RFC3339Nano),
+			Complete:         c.Complete,
+			RetentionLimited: c.RetentionLimited,
+			PagesRead:        c.PagesRead,
+			RecordsRead:      c.RecordsRead,
 		},
 		Samples: sampleCountsResponse{
 			Eligible:  m.Summary.Eligible,
@@ -198,16 +221,28 @@ func toSummaryResponse(m usecases.MonitorSummary, windowName string) summaryResp
 			Excluded:  m.Summary.Excluded,
 		},
 		UptimeRatio:   m.Summary.UptimeRatio,
-		Truncated:     m.Truncated,
+		Truncated:     m.Truncated(),
 		CalculatedAt:  m.CalculatedAt.UTC().Format(time.RFC3339Nano),
 		RetentionDays: int(m.Retention / (24 * time.Hour)),
+	}
+	if c.TruncatedReason != "" {
+		reason := string(c.TruncatedReason)
+		resp.Coverage.TruncatedReason = &reason
 	}
 	if m.LatestCheck != nil {
 		c := toCheckResponse(*m.LatestCheck)
 		resp.LatestCheck = &c
 	}
 	if l := m.Summary.Latency; l != nil {
-		resp.LatencyMs = &latencyResponse{Min: l.MinMs, Avg: l.AvgMs, P50: l.P50Ms, P95: l.P95Ms, Max: l.MaxMs}
+		resp.LatencyMs = &latencyResponse{
+			Min: durationMs(l.Min), Avg: durationMs(l.Avg), P50: durationMs(l.P50),
+			P95: durationMs(l.P95), P99: durationMs(l.P99), Max: durationMs(l.Max),
+		}
 	}
 	return resp
+}
+
+// durationMs converts at the response boundary, keeping sub-millisecond precision.
+func durationMs(d time.Duration) float64 {
+	return float64(d) / float64(time.Millisecond)
 }

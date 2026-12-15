@@ -13,6 +13,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
+	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 )
 
@@ -213,6 +215,30 @@ func TestOpenAPIContract_RealResponses(t *testing.T) {
 			spec.assertBody(t, tc.schema, rec.Body.Bytes())
 		})
 	}
+
+	t.Run("summary unknown and truncated", func(t *testing.T) {
+		srv, repo := newTestSummaryServer(t, stubClock{now: historyClockNow}, stallingChecks{}, 7*24*time.Hour,
+			usecases.HistoryLimits{StatusTimeout: 10 * time.Millisecond, SummaryTimeout: 10 * time.Millisecond})
+		seedHistoryMonitor(t, repo, "m1", "owner-a", true)
+		rec := getAs(t, srv, "owner-a", "/api/v1/monitors/m1/summary")
+		if rec.Code != stdhttp.StatusOK {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		spec.assertBody(t, "MonitorSummary", rec.Body.Bytes())
+	})
+
+	t.Run("summary retention limited", func(t *testing.T) {
+		clk := stubClock{now: historyClockNow}
+		checks := memory.NewCheckRepositoryWithOptions(memory.CheckRepositoryOptions{Clock: clk})
+		srv, repo := newTestSummaryServer(t, clk, checks, 24*time.Hour, usecases.HistoryLimits{})
+		seedHistoryMonitor(t, repo, "m1", "owner-a", true)
+		seedHistoryCheck(t, checks, "m1", time.Hour, check.Healthy(200, 1500*time.Microsecond, historyClockNow))
+		rec := getAs(t, srv, "owner-a", "/api/v1/monitors/m1/summary?window=7d")
+		if rec.Code != stdhttp.StatusOK {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		spec.assertBody(t, "MonitorSummary", rec.Body.Bytes())
+	})
 
 	t.Run("detects drift", func(t *testing.T) {
 		schema := spec.schemas["Check"].(map[string]any)

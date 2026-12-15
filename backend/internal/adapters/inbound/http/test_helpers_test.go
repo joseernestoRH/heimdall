@@ -35,6 +35,15 @@ func newTestHistoryServer(t *testing.T, clk ports.Clock) (*Server, *memory.Monit
 	return NewServer(":0", nil, api), repo, checks
 }
 
+// newTestSummaryServer wires the summary endpoint to an arbitrary check repository.
+func newTestSummaryServer(t *testing.T, clk ports.Clock, checks ports.CheckRepository, retention time.Duration, limits usecases.HistoryLimits) (*Server, *memory.MonitorRepository) {
+	t.Helper()
+	api, repo := newTestMonitorAPI(t)
+	api.Checks = usecases.NewListMonitorChecks(repo, checks, clk, retention)
+	api.Summary = usecases.NewGetMonitorSummaryWithLimits(repo, checks, clk, retention, limits)
+	return NewServer(":0", nil, api), repo
+}
+
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
 	api, _ := newTestMonitorAPI(t)

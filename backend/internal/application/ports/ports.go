@@ -78,18 +78,25 @@ const (
 )
 
 // CheckQuery selects one monitor's checks with ScheduledAt in [From, To] (UTC, inclusive).
+// Cursor must have been issued for the same monitor and exact From/To.
+// ConsistentRead requests a strongly consistent read where the store supports it.
 type CheckQuery struct {
-	From   time.Time
-	To     time.Time
-	Limit  int
-	Cursor string
+	From           time.Time
+	To             time.Time
+	Limit          int
+	Cursor         string
+	ConsistentRead bool
 }
 
 // CheckPage is one newest-first page of check history.
-// NextCursor is empty when no further page exists.
+// NextCursor is empty when no further page exists. A page may be empty while
+// NextCursor is set (e.g. only logically expired items were read); callers
+// must keep following the cursor. Scanned counts stored items read to build
+// the page (including skipped expired ones) for read-work budgeting.
 type CheckPage struct {
 	Items      []check.Record
 	NextCursor string
+	Scanned    int
 }
 
 // CheckRepository appends idempotent check outcomes.
