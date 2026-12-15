@@ -471,6 +471,49 @@ func (r *MonitorRepository) ReconcileMissingSchedules(ctx context.Context, now t
 	return page, nil
 }
 
+// ListMonitorIDs returns one Scan page projecting only the monitor ID. Each
+// call reads at most limit items, so a sweep is bounded per call and resumable.
+func (r *MonitorRepository) ListMonitorIDs(ctx context.Context, cursor string, limit int) (ports.MonitorIDPage, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.MonitorIDPage{}, err
+	}
+	if limit <= 0 || limit > ports.MaxMonitorIDPageLimit {
+		limit = min(max(limit, 50), ports.MaxMonitorIDPageLimit)
+	}
+	var startKey map[string]types.AttributeValue
+	if cursor != "" {
+		id, err := decodeReconcileCursor(cursor)
+		if err != nil {
+			return ports.MonitorIDPage{}, err
+		}
+		startKey = map[string]types.AttributeValue{
+			attrMonitorID: &types.AttributeValueMemberS{Value: id},
+		}
+	}
+	out, err := r.client.Scan(ctx, &awsdynamodb.ScanInput{
+		TableName:                aws.String(r.tableName),
+		ProjectionExpression:     aws.String("#id"),
+		ExpressionAttributeNames: map[string]string{"#id": attrMonitorID},
+		ExclusiveStartKey:        startKey,
+		Limit:                    aws.Int32(int32(limit)),
+	})
+	if err != nil {
+		return ports.MonitorIDPage{}, fmt.Errorf("list monitor ids: %w", err)
+	}
+	page := ports.MonitorIDPage{IDs: make([]string, 0, len(out.Items))}
+	for _, raw := range out.Items {
+		v, ok := raw[attrMonitorID].(*types.AttributeValueMemberS)
+		if !ok || v.Value == "" {
+			return ports.MonitorIDPage{}, fmt.Errorf("list monitor ids: item without %s", attrMonitorID)
+		}
+		page.IDs = append(page.IDs, v.Value)
+	}
+	if last, ok := out.LastEvaluatedKey[attrMonitorID].(*types.AttributeValueMemberS); ok && last.Value != "" {
+		page.NextCursor = encodeReconcileCursor(last.Value)
+	}
+	return page, nil
+}
+
 func encodeReconcileCursor(monitorID string) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(monitorID))
 }

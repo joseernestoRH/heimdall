@@ -200,6 +200,93 @@ func EnsureChecksTable(ctx context.Context, client *awsdynamodb.Client, tableNam
 	return waitTableActive(ctx, client, tableName)
 }
 
+// EnsureIncidentsTable creates the incidents table when missing (Local/tests only).
+func EnsureIncidentsTable(ctx context.Context, client *awsdynamodb.Client, tableName string) error {
+	if tableName == "" {
+		return fmt.Errorf("table name must not be empty")
+	}
+	_, err := client.DescribeTable(ctx, &awsdynamodb.DescribeTableInput{TableName: aws.String(tableName)})
+	if err == nil {
+		return waitTableActive(ctx, client, tableName)
+	}
+	var notFound *types.ResourceNotFoundException
+	if !errors.As(err, &notFound) {
+		return fmt.Errorf("describe incidents table: %w", err)
+	}
+	_, err = client.CreateTable(ctx, &awsdynamodb.CreateTableInput{
+		TableName: aws.String(tableName),
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String(attrIncMonitorID), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String(attrIncSK), AttributeType: types.ScalarAttributeTypeS},
+		},
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String(attrIncMonitorID), KeyType: types.KeyTypeHash},
+			{AttributeName: aws.String(attrIncSK), KeyType: types.KeyTypeRange},
+		},
+		BillingMode: types.BillingModeProvisioned,
+		ProvisionedThroughput: &types.ProvisionedThroughput{
+			ReadCapacityUnits: aws.Int64(5), WriteCapacityUnits: aws.Int64(5),
+		},
+	})
+	if err != nil {
+		var inUse *types.ResourceInUseException
+		if !errors.As(err, &inUse) {
+			return fmt.Errorf("create incidents table: %w", err)
+		}
+	}
+	return waitTableActive(ctx, client, tableName)
+}
+
+// EnsureAlertEventsTable creates the alert outbox table + deliveryDue GSI (Local/tests only).
+func EnsureAlertEventsTable(ctx context.Context, client *awsdynamodb.Client, tableName string) error {
+	if tableName == "" {
+		return fmt.Errorf("table name must not be empty")
+	}
+	_, err := client.DescribeTable(ctx, &awsdynamodb.DescribeTableInput{TableName: aws.String(tableName)})
+	if err == nil {
+		return waitTableActive(ctx, client, tableName)
+	}
+	var notFound *types.ResourceNotFoundException
+	if !errors.As(err, &notFound) {
+		return fmt.Errorf("describe alert events table: %w", err)
+	}
+	_, err = client.CreateTable(ctx, &awsdynamodb.CreateTableInput{
+		TableName: aws.String(tableName),
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String(attrEvID), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String(attrEvDueBucket), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String(attrEvDueSK), AttributeType: types.ScalarAttributeTypeS},
+		},
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String(attrEvID), KeyType: types.KeyTypeHash},
+		},
+		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{
+			{
+				IndexName: aws.String(alertDueIndex),
+				KeySchema: []types.KeySchemaElement{
+					{AttributeName: aws.String(attrEvDueBucket), KeyType: types.KeyTypeHash},
+					{AttributeName: aws.String(attrEvDueSK), KeyType: types.KeyTypeRange},
+				},
+				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+				ProvisionedThroughput: &types.ProvisionedThroughput{
+					ReadCapacityUnits: aws.Int64(5), WriteCapacityUnits: aws.Int64(5),
+				},
+			},
+		},
+		BillingMode: types.BillingModeProvisioned,
+		ProvisionedThroughput: &types.ProvisionedThroughput{
+			ReadCapacityUnits: aws.Int64(5), WriteCapacityUnits: aws.Int64(5),
+		},
+	})
+	if err != nil {
+		var inUse *types.ResourceInUseException
+		if !errors.As(err, &inUse) {
+			return fmt.Errorf("create alert events table: %w", err)
+		}
+	}
+	return waitTableActive(ctx, client, tableName)
+}
+
 func waitTableActive(ctx context.Context, client *awsdynamodb.Client, tableName string) error {
 	deadline := time.Now().Add(30 * time.Second)
 	for {

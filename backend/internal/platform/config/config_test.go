@@ -159,6 +159,32 @@ func TestLoadFromInvalidValues(t *testing.T) {
 	})
 }
 
+func TestLoadFromIncidentReconcile(t *testing.T) {
+	cfg, err := LoadFrom(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.IncidentReconcileInterval != defaultReconcileInterval || cfg.IncidentReconcileBatch != defaultReconcileBatch {
+		t.Fatalf("defaults interval=%v batch=%d", cfg.IncidentReconcileInterval, cfg.IncidentReconcileBatch)
+	}
+	env := map[string]string{envReconcileInterval: "30s", envReconcileBatch: "250"}
+	cfg, err = LoadFrom(func(k string) string { return env[k] })
+	if err != nil || cfg.IncidentReconcileInterval != 30*time.Second || cfg.IncidentReconcileBatch != 250 {
+		t.Fatalf("cfg=%+v err=%v", cfg, err)
+	}
+	for _, bad := range []map[string]string{
+		{envReconcileInterval: "500ms"},
+		{envReconcileInterval: "2h"},
+		{envReconcileInterval: "soon"},
+		{envReconcileBatch: "0"},
+		{envReconcileBatch: "1001"},
+	} {
+		if _, err := LoadFrom(func(k string) string { return bad[k] }); err == nil {
+			t.Fatalf("expected error for %v", bad)
+		}
+	}
+}
+
 func TestLoadFromContradictoryStoreConfig(t *testing.T) {
 	t.Run("memory with local", func(t *testing.T) {
 		_, err := LoadFrom(func(key string) string {

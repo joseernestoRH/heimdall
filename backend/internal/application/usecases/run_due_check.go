@@ -19,12 +19,18 @@ type RunDueCheck struct {
 	clock          ports.Clock
 	retention      time.Duration
 	persistTimeout time.Duration
+	incidents      *EvaluateIncident // optional; nil skips T008 evaluation
 }
 
 // NewRunDueCheck constructs the use case.
 // persistTimeout bounds check persistence and should align with the process
 // shutdown budget (typically Config.ShutdownTimeout). Zero uses a safe default.
 func NewRunDueCheck(checks ports.CheckRepository, probe ports.ProbeClient, clock ports.Clock, retention, persistTimeout time.Duration) *RunDueCheck {
+	return NewRunDueCheckWithIncidents(checks, probe, clock, retention, persistTimeout, nil)
+}
+
+// NewRunDueCheckWithIncidents constructs RunDueCheck with optional incident evaluation.
+func NewRunDueCheckWithIncidents(checks ports.CheckRepository, probe ports.ProbeClient, clock ports.Clock, retention, persistTimeout time.Duration, incidents *EvaluateIncident) *RunDueCheck {
 	if retention <= 0 {
 		retention = 7 * 24 * time.Hour
 	}
@@ -40,6 +46,7 @@ func NewRunDueCheck(checks ports.CheckRepository, probe ports.ProbeClient, clock
 		clock:          clock,
 		retention:      retention,
 		persistTimeout: persistTimeout,
+		incidents:      incidents,
 	}
 }
 
@@ -89,6 +96,14 @@ func (uc *RunDueCheck) Execute(ctx context.Context, m monitor.Monitor, scheduled
 	defer cancel()
 	if err := uc.checks.Put(persistCtx, rec); err != nil {
 		return check.Record{}, fmt.Errorf("persist check: %w", err)
+	}
+	if uc.incidents != nil {
+		// Incident evaluation uses the same persist budget so shutdown can finish.
+		// It resumes from a per-monitor checkpoint, so a failure here is
+		// recovered by the next evaluation of this monitor.
+		if err := uc.incidents.Execute(persistCtx, m.ID); err != nil {
+			return rec, fmt.Errorf("evaluate incident: %w", err)
+		}
 	}
 	return rec, nil
 }

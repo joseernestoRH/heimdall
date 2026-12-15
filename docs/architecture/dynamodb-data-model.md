@@ -1,6 +1,6 @@
 # DynamoDB access patterns
 
-**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local; T007 adds history/summary range queries on the checks table. Incident/alert tables remain design-only until later tasks.
+**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local; T007 adds history/summary range queries on the checks table. T008 implements incidents + alert outbox tables (atomic transition + delivery GSI).
 
 Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read/write patterns.
 
@@ -71,13 +71,57 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 - Check-result history (future table) should use TTL for retention; monitor definitions are not TTL-expired by default.
 - Do not infer production latency or throughput from DynamoDB Local.
 
+## Implemented tables (T008): incidents and alert outbox
+
+### `heimdall-incidents`
+
+| Key | Definition |
+| --- | --- |
+| PK | `monitorId` |
+| SK | `incidentSk` = `{openedAt}#{incidentId}` for history rows; literal `OPEN` for the current open pointer; literal `TRACKER` for the evaluation checkpoint |
+
+Attributes: `incidentId` (stable `{monitorId}:{openedAt}`), `openedAt`, `resolvedAt`, `state` (`open`\|`resolved`), `version`.
+
+**Evaluation checkpoint (`TRACKER`):** `lastCheckSk`, `lastCheckAt`, `failures`, `successes`, `version`. Every transition writes it in the same `TransactWriteItems` as the incident change, conditioned on `attribute_not_exists` (first write) or `version = :expected`. Evaluation reads it with a consistent `GetItem`, then replays checks strictly after `lastCheckAt` **oldest-first** (`ScanIndexForward=true`, consistent reads, following cursors), evaluating at each eligible check. A failed evaluation leaves the checkpoint unchanged, so the next one reprocesses the same checks and no outage is lost. Reads per evaluation are bounded (default 10 pages / 1,000 checks); a larger backlog is consumed across subsequent evaluations, so thresholds up to the configured max of 1,000 stay reachable.
+
+**Cursor correctness / incomplete evaluation:** a repeated cursor, or a page returning a check at or before the checkpoint (or out of chronological order), fails the evaluation with `ErrEvaluationCursor`. Transitions already committed in that run stand (each commit carries its checkpoint); checks folded after the last commit are **not** persisted, so the checkpoint stays at the last successful commit and the next run replays them. A run that stops at its read budget reports `Complete=false`; the remainder is handled by the next run.
+
+**Independent reconciliation:** evaluation does not depend on new checks. An in-process reconciler (started with the scheduler) runs one full sweep at startup (bounded to 100 batches) and then one batch every `HEIMDALL_INCIDENT_RECONCILE_INTERVAL` (default `1m`, 1s–1h). Each batch reads one page of monitor IDs (`HEIMDALL_INCIDENT_RECONCILE_BATCH`, default 100, max 1,000) from the monitors table — a projection-only, `Limit`-bounded `Scan` page, resumable by cursor, never a full-table read in one call — and runs one bounded evaluation per monitor, **including paused monitors**. This recovers checks persisted before a crash, after a failed inline evaluation, or before a monitor was paused. Inline and reconciler evaluations of the same monitor are serialized in-process; across processes the versioned checkpoint makes them safe. Cost is O(monitors) reads per sweep; a pending-evaluation index is the documented next step if sweeps become expensive. Checks of deleted monitors are not swept.
+
+**Retention gap:** evaluation only reads checks within check retention (`HEIMDALL_CHECK_RETENTION_DAYS`). If a monitor is not evaluated for longer than retention (e.g. the process is down), expired checks are never evaluated: the run starts at `now − retention`, reports `RetentionGap=true` (logged by the reconciler) and continues the stored streak counts across the gap. An outage or recovery that occurred entirely within expired checks is not reconstructed.
+
+**Known limitation:** the checkpoint assumes a monitor's checks are persisted in `scheduledAt` order. `ClaimDue` advances one slot at a time and monitor validation requires `timeout <= interval`, so overlap is rare. It is still possible when the timeout is close to the interval and persistence is slow: a check persisted after a later one has already been folded is skipped by the streak (it is still stored and visible in history).
+
+Open/resolve + optional outbox put use `TransactWriteItems`. Opening requires `attribute_not_exists` on both the history row and the `OPEN` pointer. Resolving conditions on `state=open` + expected version and deletes the `OPEN` pointer when it still points at that incident.
+
+**Transaction error classification:** a `TransactionCanceledException` maps to a conflict only when every failing item reports `ConditionalCheckFailed` (stale checkpoint, already open/resolved, duplicate event). `TransactionConflict`, throttling, capacity and validation reasons are returned as infrastructure errors and the checkpoint is not advanced.
+
+### `heimdall-alert-events`
+
+| Key / index | Definition |
+| --- | --- |
+| PK | `eventId` = `{incidentId}#opened` or `#resolved` (one event per transition) |
+| GSI `deliveryDue-index` | PK `dueBucket="due"`, SK `dueSk={nextAttemptAt}#{eventId}` — **sparse**: only `pending` items carry these attributes |
+
+Attributes: `monitorId`, `incidentId`, `type`, `state` (`pending`\|`delivered`\|`dead_lettered`), `attempts`, `nextAttemptAt`, JSON `payload` (includes `eventId` for consumer dedupe), `lastError`, timestamps.
+
+**Delivery semantics (AC-05):** webhook delivery is **at-least-once**. A crash between HTTP 200 and `MarkDelivered` can redeliver; consumers must dedupe on `eventId` / `Idempotency-Key`. Process-wide `HEIMDALL_WEBHOOK_URL`; empty URL still opens/resolves incidents but does not enqueue events. Retries are env-bounded (`HEIMDALL_WEBHOOK_MAX_ATTEMPTS`, backoff base/max) then `dead_lettered`.
+
+**Delivery consistency:** `deliveryDue-index` is eventually consistent and may return a stale copy of an event that was already delivered, dead-lettered or rescheduled. The poller only uses it as a candidate list: each event is re-read with a consistent `GetItem` and skipped unless it is still `pending` with `nextAttemptAt <= now`. `MarkDelivered` / `MarkAttempt` are conditioned on `state = pending AND attempts = :expected`, so a stale worker cannot overwrite newer progress or exceed the attempt limit. The next attempt is scheduled from the time the attempt **finished** (`finishedAt + backoff`). An attempt interrupted by shutdown is not counted. Failures to read or record delivery state do not stop the batch; they are joined and returned to the poller, which logs them.
+
+**Destination identity:** each event stores `destination` = `whd1_` + the first 128 bits of SHA-256 over a domain-separated copy of the configured webhook URL. The URL itself (which may carry tokens) is never persisted. Before sending, the poller compares the event's destination with the current configuration; on mismatch (URL changed while the event was pending, or an event with no destination) the event is **not sent**, is moved to `dead_lettered` with `lastError=destination_mismatch` without counting an attempt, and `ErrDestinationMismatch` (with both non-secret identities) is returned to the poller and logged. The current identity is logged at startup as `webhookDestination`. Re-driving such events to the new destination is an explicit operator decision, not automatic.
+
+**Webhook transport:** production clients have no transport/resolver/TLS/allowlist overrides (fixtures exist only in `export_test.go`). DNS answers are policy-validated and the connection is pinned to the first validated IP (empty answers are rejected before dialing); no proxy; TLS ≥ 1.2 with certificate verification against system roots; redirects are rejected (`redirect_denied`) unless explicitly enabled, and every enabled hop is re-validated; header and body reads are bounded, and a failed body read is a delivery failure (`response_read`).
+
+**`lastError` sanitization:** only a classified reason is stored (`timeout`, `dns`, `connect`, `tls`, `policy_denied`, `redirect_denied`, `http_status <code>`, `response_read`, `request_invalid`, `transport`, `destination_mismatch`, or `delivery_failed` for unclassified errors). Raw transport errors are never persisted or logged because they can embed the webhook URL and any token in its path or query.
+
+**Streaks:** consecutive **eligible** checks only (T007: canceled ignored; they advance the checkpoint without touching the streak). Thresholds: `HEIMDALL_INCIDENT_OPEN_AFTER` / `HEIMDALL_INCIDENT_RESOLVE_AFTER` (default 2, max 1,000). Incident `openedAt` / `resolvedAt` are the `scheduledAt` of the check that crossed the threshold, so replays produce the same stable IDs.
+
 ## Planned tables (later tasks)
 
-- `heimdall-checks`: PK `monitorId`, SK `checkedAt#checkId` using fixed-width UTC/ISO-8601 times and a stable ID. Attributes `outcome`, `statusCode`, `durationMs`, `failureReason`, optional `expiresAt` (TTL epoch seconds).
-- `heimdall-incidents`: PK `monitorId`, SK `openedAt#incidentId`. Attributes `state`, `resolvedAt`, counters and timestamps.
-- `heimdall-alert-events`: PK `eventId` derived from incident and transition; attributes `state`, `nextAttemptAt`, `attempts`, `payload`, `lastError`. Retry index for pending events.
+- (none for core MVP beyond T008; revisit single-table vs multiple tables after load benchmarks)
 
-These remain **logical** tables for readability; revisit single-table vs multiple tables after query/load benchmarks. DynamoDB has no SQL-style foreign keys, so use application invariants.
+DynamoDB has no SQL-style foreign keys, so use application invariants.
 
 ## Critical correctness rules
 

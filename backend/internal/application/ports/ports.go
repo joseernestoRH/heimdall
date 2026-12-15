@@ -3,9 +3,11 @@ package ports
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
 )
 
@@ -68,7 +70,20 @@ type MonitorRepository interface {
 	ListDue(ctx context.Context, asOf time.Time, limit int) ([]monitor.Monitor, error)
 	ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time, expectedVersion int) (monitor.Monitor, error)
 	ReconcileMissingSchedules(ctx context.Context, now time.Time, cursor string, limit int) (ScheduleReconcilePage, error)
+	// ListMonitorIDs returns one bounded page of monitor IDs (enabled and
+	// paused) for background sweeps. Order is store-defined but stable while
+	// paging; NextCursor empty means the pass is complete.
+	ListMonitorIDs(ctx context.Context, cursor string, limit int) (MonitorIDPage, error)
 }
+
+// MonitorIDPage is one page of a monitor ID sweep.
+type MonitorIDPage struct {
+	IDs        []string
+	NextCursor string
+}
+
+// MaxMonitorIDPageLimit caps ListMonitorIDs pages.
+const MaxMonitorIDPageLimit = 1000
 
 const (
 	// DefaultCheckPageLimit is used when ListPage is called with Limit <= 0.
@@ -78,14 +93,16 @@ const (
 )
 
 // CheckQuery selects one monitor's checks with ScheduledAt in [From, To] (UTC, inclusive).
-// Cursor must have been issued for the same monitor and exact From/To.
+// Cursor must have been issued for the same monitor, exact From/To and direction.
 // ConsistentRead requests a strongly consistent read where the store supports it.
+// Ascending returns oldest first (incident checkpoint replay); default is newest first.
 type CheckQuery struct {
 	From           time.Time
 	To             time.Time
 	Limit          int
 	Cursor         string
 	ConsistentRead bool
+	Ascending      bool
 }
 
 // CheckPage is one newest-first page of check history.
@@ -133,4 +150,84 @@ type ProbeRequest struct {
 // error is reserved for unexpected programmer/config failures.
 type ProbeClient interface {
 	Check(ctx context.Context, req ProbeRequest) (check.Result, error)
+}
+
+// IncidentTransition atomically advances the per-monitor evaluation checkpoint
+// and, when Action is open/resolve, writes the incident change plus an optional
+// outbox event. Action none only advances the checkpoint.
+//
+// Tracker is the new checkpoint; ExpectedTrackerVersion is the version read
+// before evaluating (0 when no checkpoint exists). Enqueue=false skips the
+// outbox put (no webhook URL configured).
+type IncidentTransition struct {
+	Action                 incident.Action
+	Incident               incident.Incident
+	Event                  incident.Event
+	Enqueue                bool
+	Tracker                incident.Tracker
+	ExpectedTrackerVersion int
+}
+
+// IncidentRepository persists incidents, the evaluation checkpoint and the
+// alert outbox.
+//
+// ApplyTransition succeeds or fails as a whole. ErrConflict is returned only
+// for a semantic precondition failure (stale checkpoint version, incident
+// already open/resolved, duplicate event ID). Infrastructure failures
+// (throttling, transaction contention, validation) are returned as other
+// errors and must not be treated as conflicts.
+//
+// GetTracker returns the checkpoint, or NewTracker (Version 0) when absent.
+// GetOpenByMonitor returns the current open incident or ErrNotFound.
+// ListDueEvents may read an eventually consistent index: callers must re-read
+// each event with GetEvent (strongly consistent) before acting on it.
+// MarkDelivered / MarkAttempt are conditional on state=pending and the
+// expected attempt count, so a stale caller cannot overwrite newer progress.
+type IncidentRepository interface {
+	ApplyTransition(ctx context.Context, t IncidentTransition) error
+	GetTracker(ctx context.Context, monitorID string) (incident.Tracker, error)
+	GetOpenByMonitor(ctx context.Context, monitorID string) (incident.Incident, error)
+	ListDueEvents(ctx context.Context, asOf time.Time, limit int) ([]incident.Event, error)
+	GetEvent(ctx context.Context, eventID string) (incident.Event, error)
+	MarkDelivered(ctx context.Context, eventID string, expectedAttempts int, at time.Time) error
+	MarkAttempt(ctx context.Context, eventID string, expectedAttempts int, a DeliveryAttempt) error
+}
+
+// DeliveryAttempt records one failed delivery.
+// LastError must be a sanitized classification (never a raw transport error).
+type DeliveryAttempt struct {
+	Attempts    int
+	NextAttempt time.Time
+	LastError   string
+	DeadLetter  bool
+	At          time.Time
+}
+
+// NotificationRequest is one outbound webhook delivery.
+type NotificationRequest struct {
+	URL     string
+	EventID string
+	Body    []byte
+	Timeout time.Duration
+}
+
+// NotificationError is a sanitized delivery failure. Adapters return it
+// instead of raw transport errors, which can embed the destination URL and
+// any tokens in its path or query.
+type NotificationError struct {
+	Class      string // e.g. timeout, dns, connect, tls, policy_denied, http_status
+	StatusCode int    // set for http_status
+}
+
+func (e *NotificationError) Error() string {
+	if e.StatusCode > 0 {
+		return fmt.Sprintf("%s %d", e.Class, e.StatusCode)
+	}
+	return e.Class
+}
+
+// NotificationPort delivers alert events (at-least-once).
+// A non-nil error means the attempt failed and should be retried/dead-lettered.
+type NotificationPort interface {
+	Deliver(ctx context.Context, req NotificationRequest) error
 }

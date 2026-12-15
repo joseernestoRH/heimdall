@@ -1,0 +1,156 @@
+// Package incident models outage state and durable alert outbox events.
+package incident
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+const timeLayout = "2006-01-02T15:04:05.000000000Z"
+
+// State is the lifecycle of one incident.
+type State string
+
+const (
+	StateOpen     State = "open"
+	StateResolved State = "resolved"
+)
+
+// EventType is the transition that produced an alert outbox row.
+type EventType string
+
+const (
+	EventOpened   EventType = "opened"
+	EventResolved EventType = "resolved"
+)
+
+// DeliveryState is the outbox delivery lifecycle.
+type DeliveryState string
+
+const (
+	DeliveryPending      DeliveryState = "pending"
+	DeliveryDelivered    DeliveryState = "delivered"
+	DeliveryDeadLettered DeliveryState = "dead_lettered"
+)
+
+// Incident is one open or resolved outage for a monitor.
+type Incident struct {
+	ID         string
+	MonitorID  string
+	OpenedAt   time.Time
+	ResolvedAt *time.Time
+	State      State
+	Version    int
+}
+
+// Event is one durable notification for an incident transition.
+// Event.ID is deterministic so duplicate transition attempts cannot enqueue twice.
+type Event struct {
+	ID          string
+	MonitorID   string
+	IncidentID  string
+	Type        EventType
+	State       DeliveryState
+	Attempts    int
+	NextAttempt time.Time
+	Payload     Payload
+	LastError   string
+	// Destination is the DestinationID of the webhook configured at enqueue
+	// time. Delivery is refused if the current destination differs.
+	Destination string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// Payload is the webhook body (stable IDs for consumer dedupe).
+type Payload struct {
+	EventID    string    `json:"eventId"`
+	MonitorID  string    `json:"monitorId"`
+	IncidentID string    `json:"incidentId"`
+	Type       EventType `json:"type"`
+	OccurredAt time.Time `json:"occurredAt"`
+}
+
+// StableIncidentID ties an open incident to monitor + open instant.
+func StableIncidentID(monitorID string, openedAt time.Time) string {
+	return strings.TrimSpace(monitorID) + ":" + openedAt.UTC().Format(timeLayout)
+}
+
+// StableEventID is unique per incident transition (opened or resolved).
+func StableEventID(incidentID string, typ EventType) string {
+	return incidentID + "#" + string(typ)
+}
+
+// SortKey is the incidents table SK: openedAt#incidentId.
+func SortKey(openedAt time.Time, incidentID string) string {
+	return openedAt.UTC().Format(timeLayout) + "#" + incidentID
+}
+
+// NewOpen builds a validated open incident.
+func NewOpen(monitorID string, openedAt time.Time) (Incident, error) {
+	monitorID = strings.TrimSpace(monitorID)
+	if monitorID == "" {
+		return Incident{}, fmt.Errorf("monitor id must not be empty")
+	}
+	if openedAt.IsZero() {
+		return Incident{}, fmt.Errorf("openedAt must be set")
+	}
+	openedAt = openedAt.UTC()
+	return Incident{
+		ID:        StableIncidentID(monitorID, openedAt),
+		MonitorID: monitorID,
+		OpenedAt:  openedAt,
+		State:     StateOpen,
+		Version:   1,
+	}, nil
+}
+
+// Resolve marks the incident resolved; expectedVersion must match.
+func (inc Incident) Resolve(at time.Time, expectedVersion int) (Incident, error) {
+	if inc.State != StateOpen {
+		return Incident{}, fmt.Errorf("incident is not open")
+	}
+	if expectedVersion != inc.Version {
+		return Incident{}, fmt.Errorf("incident version mismatch")
+	}
+	if at.IsZero() {
+		return Incident{}, fmt.Errorf("resolvedAt must be set")
+	}
+	at = at.UTC()
+	out := inc
+	out.State = StateResolved
+	out.ResolvedAt = &at
+	out.Version = inc.Version + 1
+	return out, nil
+}
+
+// NewEvent builds a pending outbox event for a transition.
+func NewEvent(inc Incident, typ EventType, at time.Time) (Event, error) {
+	if typ != EventOpened && typ != EventResolved {
+		return Event{}, fmt.Errorf("invalid event type")
+	}
+	if at.IsZero() {
+		return Event{}, fmt.Errorf("occurredAt must be set")
+	}
+	at = at.UTC()
+	id := StableEventID(inc.ID, typ)
+	return Event{
+		ID:          id,
+		MonitorID:   inc.MonitorID,
+		IncidentID:  inc.ID,
+		Type:        typ,
+		State:       DeliveryPending,
+		Attempts:    0,
+		NextAttempt: at,
+		Payload: Payload{
+			EventID:    id,
+			MonitorID:  inc.MonitorID,
+			IncidentID: inc.ID,
+			Type:       typ,
+			OccurredAt: at,
+		},
+		CreatedAt: at,
+		UpdatedAt: at,
+	}, nil
+}

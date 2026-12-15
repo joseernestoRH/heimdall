@@ -44,6 +44,48 @@ func RunMonitorRepositoryWithOptions(t *testing.T, repo ports.MonitorRepository,
 		assertMonitorsEqual(t, got, want)
 	})
 
+	t.Run("list_monitor_ids_sweep_includes_paused", func(t *testing.T) {
+		created := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+		active := mustMonitor(t, uniqueID(t, "active"), "owner-sweep", created)
+		paused := mustMonitor(t, uniqueID(t, "paused"), "owner-sweep", created)
+		paused.Enabled = false
+		paused.NextCheckAt = time.Time{}
+		for _, m := range []monitor.Monitor{active, paused} {
+			if err := repo.Create(ctx, m); err != nil {
+				t.Fatalf("Create %s: %v", m.ID, err)
+			}
+		}
+		seen := map[string]int{}
+		cursor := ""
+		for pages := 0; ; pages++ {
+			if pages > 10_000 {
+				t.Fatal("sweep did not terminate")
+			}
+			page, err := repo.ListMonitorIDs(ctx, cursor, 2)
+			if err != nil {
+				t.Fatalf("ListMonitorIDs: %v", err)
+			}
+			if len(page.IDs) > 2 {
+				t.Fatalf("page size %d exceeds limit", len(page.IDs))
+			}
+			for _, id := range page.IDs {
+				seen[id]++
+			}
+			if page.NextCursor == "" {
+				break
+			}
+			if page.NextCursor == cursor {
+				t.Fatal("cursor did not progress")
+			}
+			cursor = page.NextCursor
+		}
+		for _, id := range []string{active.ID, paused.ID} {
+			if seen[id] != 1 {
+				t.Fatalf("id %s seen %d times, want once", id, seen[id])
+			}
+		}
+	})
+
 	t.Run("get_not_found", func(t *testing.T) {
 		_, err := repo.GetByID(ctx, uniqueID(t, "missing"))
 		if !errors.Is(err, ports.ErrNotFound) {

@@ -188,6 +188,51 @@ func RunCheckRepositoryPaging(t *testing.T, repo ports.CheckRepository, base tim
 		}
 	})
 
+	t.Run("ascending_pages_oldest_first", func(t *testing.T) {
+		var got []time.Time
+		q := full
+		q.Limit = 3
+		q.Ascending = true
+		for pages := 0; ; pages++ {
+			if pages > total {
+				t.Fatal("cursor did not terminate")
+			}
+			page, err := repo.ListPage(ctx, monitorID, q)
+			if err != nil {
+				t.Fatalf("ListPage: %v", err)
+			}
+			for _, r := range page.Items {
+				got = append(got, r.ScheduledAt)
+			}
+			if page.NextCursor == "" {
+				break
+			}
+			q.Cursor = page.NextCursor
+		}
+		if len(got) != total {
+			t.Fatalf("items=%d want %d", len(got), total)
+		}
+		for i := 1; i < len(got); i++ {
+			if !got[i].After(got[i-1]) {
+				t.Fatalf("not strictly ascending at %d: %v", i, got)
+			}
+		}
+	})
+
+	t.Run("cursor_bound_to_direction", func(t *testing.T) {
+		q := full
+		q.Limit = 2
+		first, err := repo.ListPage(ctx, monitorID, q)
+		if err != nil || first.NextCursor == "" {
+			t.Fatalf("first page err=%v cursor=%q", err, first.NextCursor)
+		}
+		q.Cursor = first.NextCursor
+		q.Ascending = true
+		if _, err := repo.ListPage(ctx, monitorID, q); !errors.Is(err, ports.ErrInvalidCursor) {
+			t.Fatalf("err=%v want ErrInvalidCursor for other direction", err)
+		}
+	})
+
 	t.Run("scanned_reports_read_work", func(t *testing.T) {
 		q := full
 		q.Limit = 3
