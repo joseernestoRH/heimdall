@@ -1,3 +1,4 @@
+"use client";
 import { ShieldAlert } from "lucide-react";
 import { HeimdallMark } from "@/components/layout/HeimdallMark";
 

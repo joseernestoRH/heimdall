@@ -1,3 +1,4 @@
+"use client";
 import { CircleAlert, CircleCheck, Scissors, Timer } from "lucide-react";
 import type { Coverage, SampleCounts } from "@/api/schemas";
 import { formatCount, formatRatio, formatUtcCompact, truncationLabel } from "@/lib/format";

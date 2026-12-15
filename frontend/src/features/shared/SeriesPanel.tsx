@@ -1,5 +1,6 @@
+"use client";
 import { useMemo } from "react";
-import { useNavigate } from "react-router";
+import { useRouter } from "next/navigation";
 import type { Monitor, TimeWindow } from "@/api/schemas";
 import { buildLatencySeries, incidentIntervals } from "@/components/charts/adapters";
 import { LatencyChart } from "@/components/charts/LatencyChart";
@@ -17,7 +18,7 @@ interface SeriesPanelProps {
 
 /** Latency series for one monitor with incident markers from the API. */
 export function MonitorLatencySeries({ monitor, window, maxPages, height }: SeriesPanelProps) {
-  const navigate = useNavigate();
+  const router = useRouter();
   const seriesQuery = useLatencySeriesQuery(monitor.id, window, maxPages);
   const incidentsQuery = useMonitorIncidentsQuery(monitor.id, window);
 
@@ -50,7 +51,7 @@ export function MonitorLatencySeries({ monitor, window, maxPages, height }: Seri
         incidents={intervals}
         height={height}
         notLoadedBefore={loaded.complete ? undefined : loaded.loadedFrom}
-        onIncidentSelect={(id) => navigate(withWindow(`/incidents/${encodeURIComponent(id)}`, window))}
+        onIncidentSelect={(id) => router.push(withWindow(`/incidents/${encodeURIComponent(id)}`, window))}
         sourceNote={sourceNote}
       />
       {incidentsQuery.isError && (

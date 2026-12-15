@@ -1,3 +1,4 @@
+"use client";
 import type { MonitorStatus } from "@/api/schemas";
 import { STATUS_META } from "@/lib/status";
 import { cn } from "@/lib/utils";

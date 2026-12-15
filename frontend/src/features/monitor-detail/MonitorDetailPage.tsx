@@ -1,7 +1,10 @@
+"use client";
 import { ArrowLeft, Info } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
 import { asApiError } from "@/api/errors";
+import { pathParam } from "@/lib/pathParam";
 import type { Monitor, MonitorSummary, TimeWindow } from "@/api/schemas";
 import { CheckTimeline } from "@/components/charts/CheckTimeline";
 import { IncidentTimeline } from "@/components/charts/IncidentTimeline";
@@ -90,16 +93,16 @@ function WindowIncidents({ monitor, window }: { monitor: Monitor; window: TimeWi
 }
 
 export default function MonitorDetailPage() {
-  const { monitorId = "" } = useParams();
+  const monitorId = pathParam(useParams().monitorId);
   const [window] = useTimeWindow();
-  const navigate = useNavigate();
+  const router = useRouter();
   const { notify } = useNotice();
   const monitorQuery = useMonitorQuery(monitorId);
   const summaryQuery = useSummaryQuery(monitorId, window);
   const [editing, setEditing] = useState<Monitor | null>(null);
 
   const back = (
-    <Link to={withWindow("/monitors", window)} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+    <Link href={withWindow("/monitors", window)} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
       <ArrowLeft aria-hidden className="size-4" /> Monitors
     </Link>
   );
@@ -152,7 +155,7 @@ export default function MonitorDetailPage() {
               monitor={monitor}
               layout="buttons"
               onEdit={setEditing}
-              onDeleted={() => navigate(withWindow("/monitors", window), { replace: true })}
+              onDeleted={() => router.replace(withWindow("/monitors", window))}
             />
           </div>
         </div>

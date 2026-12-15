@@ -1,3 +1,4 @@
+"use client";
 import { AlertTriangle, Inbox, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { adviceFor, asApiError } from "@/api/errors";

@@ -1,3 +1,4 @@
+"use client";
 import { Line, LineChart, YAxis } from "recharts";
 import type { Check } from "@/api/schemas";
 import { sparklineData } from "./adapters";

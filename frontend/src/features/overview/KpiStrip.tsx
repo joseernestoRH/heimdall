@@ -1,5 +1,6 @@
+"use client";
 import { Activity, Siren } from "lucide-react";
-import { Link } from "react-router";
+import Link from "next/link";
 import type { MonitorStatus, Overview, TimeWindow } from "@/api/schemas";
 import { formatCount } from "@/lib/format";
 import { STATUS_META } from "@/lib/status";
@@ -27,7 +28,7 @@ function Card({
 }) {
   return (
     <Link
-      to={to}
+      href={to}
       aria-label={`${label}: ${value}. ${hint}`}
       className={cn(
         "group flex flex-col justify-between gap-2 rounded-lg border bg-card p-3.5 shadow-xs transition-colors hover:border-ring/60 hover:bg-accent/40",

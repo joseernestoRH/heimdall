@@ -1,3 +1,4 @@
+"use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { GitCompareArrows, Loader2 } from "lucide-react";
 import { useState } from "react";

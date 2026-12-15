@@ -1,4 +1,5 @@
-import { Link } from "react-router";
+"use client";
+import Link from "next/link";
 import type { Incident } from "@/api/schemas";
 import { formatDuration, formatUtc, formatUtcAxis } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -44,7 +45,7 @@ export function IncidentTimeline({ incidents, from, to, now, incidentHref, monit
           <li key={lane.monitorId} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
             <div className="truncate text-sm">
               {monitorHref && lane.name !== "Deleted monitor" ? (
-                <Link to={monitorHref(lane.monitorId)} className="hover:underline">
+                <Link href={monitorHref(lane.monitorId)} className="hover:underline">
                   {lane.name}
                 </Link>
               ) : (
@@ -59,7 +60,7 @@ export function IncidentTimeline({ incidents, from, to, now, incidentHref, monit
                 return (
                   <Link
                     key={i.incident.id}
-                    to={incidentHref(i.incident.id)}
+                    href={incidentHref(i.incident.id)}
                     aria-label={label}
                     title={label}
                     className={cn(

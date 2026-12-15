@@ -1,3 +1,4 @@
+"use client";
 import type { LatencyStats } from "@/api/schemas";
 import { formatCount, formatMs } from "@/lib/format";
 

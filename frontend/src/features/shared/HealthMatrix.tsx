@@ -1,6 +1,8 @@
+"use client";
 import { Siren } from "lucide-react";
 import type { ReactNode } from "react";
-import { Link, useNavigate } from "react-router";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { OverviewRow, TimeWindow } from "@/api/schemas";
 import { CheckStrip } from "@/components/charts/CheckTimeline";
 import { Sparkline } from "@/components/charts/Sparkline";
@@ -71,7 +73,7 @@ function IncidentLink({ row, window }: { row: OverviewRow; window: TimeWindow })
   if (!row.openIncident) return null;
   return (
     <Link
-      to={withWindow(`/incidents/${encodeURIComponent(row.openIncident.id)}`, window)}
+      href={withWindow(`/incidents/${encodeURIComponent(row.openIncident.id)}`, window)}
       onClick={(e) => e.stopPropagation()}
       className="inline-flex items-center gap-1 rounded-full bg-unhealthy/12 px-2 py-0.5 text-xs font-medium text-unhealthy-fg ring-1 ring-inset ring-unhealthy/30 hover:bg-unhealthy/20"
       aria-label={`Open incident on ${row.monitor.name} since ${formatUtc(row.openIncident.openedAt)}`}
@@ -82,7 +84,7 @@ function IncidentLink({ row, window }: { row: OverviewRow; window: TimeWindow })
 }
 
 export function HealthMatrix({ rows, window, recentLimit, caption, actions }: HealthMatrixProps) {
-  const navigate = useNavigate();
+  const router = useRouter();
   const now = useNow(5000);
   const detail = (row: OverviewRow) => withWindow(`/monitors/${encodeURIComponent(row.monitor.id)}`, window);
 
@@ -108,7 +110,7 @@ export function HealthMatrix({ rows, window, recentLimit, caption, actions }: He
             {rows.map((row) => (
               <tr
                 key={row.monitor.id}
-                onClick={() => navigate(detail(row))}
+                onClick={() => router.push(detail(row))}
                 className={cn(
                   "cursor-pointer border-b transition-colors last:border-0 hover:bg-accent/50",
                   row.openIncident && "bg-unhealthy/[0.04]",
@@ -119,7 +121,7 @@ export function HealthMatrix({ rows, window, recentLimit, caption, actions }: He
                 </td>
                 <td className="max-w-64 px-3 py-2.5">
                   <Link
-                    to={detail(row)}
+                    href={detail(row)}
                     onClick={(e) => e.stopPropagation()}
                     className="block truncate font-medium hover:underline"
                   >
@@ -162,7 +164,7 @@ export function HealthMatrix({ rows, window, recentLimit, caption, actions }: He
         {rows.map((row) => (
           <li key={row.monitor.id} className={cn("space-y-2 px-4 py-3", row.openIncident && "bg-unhealthy/[0.04]")}>
             <div className="flex items-start justify-between gap-2">
-              <Link to={detail(row)} className="min-w-0 font-medium hover:underline">
+              <Link href={detail(row)} className="min-w-0 font-medium hover:underline">
                 <span className="block truncate">{row.monitor.name}</span>
               </Link>
               <StatusBadge status={row.status} size="sm" />

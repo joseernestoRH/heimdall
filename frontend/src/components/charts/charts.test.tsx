@@ -1,6 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, RouterProvider } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { Check } from "@/api/schemas";
 import { checkFixture, coverageFixture, incidentFixture, latencyFixture } from "@/test/fixtures";
@@ -11,11 +10,6 @@ import { IncidentTimeline } from "./IncidentTimeline";
 import { LatencyChart } from "./LatencyChart";
 import { PercentileStrip } from "./PercentileStrip";
 import { UptimeCoverage } from "./UptimeCoverage";
-
-function inRouter(ui: React.ReactElement) {
-  const router = createMemoryRouter([{ path: "*", element: ui }]);
-  return render(<RouterProvider router={router} />);
-}
 
 const checks = (n: number, fn?: (i: number) => Partial<Check>) =>
   Array.from({ length: n }, (_, i) => {
@@ -117,7 +111,7 @@ describe("IncidentTimeline", () => {
   it("links each interval to its incident and labels open incidents", () => {
     const from = Date.parse("2026-12-15T00:00:00Z");
     const to = Date.parse("2026-12-16T00:00:00Z");
-    inRouter(
+    render(
       <IncidentTimeline
         incidents={[
           incidentFixture(),

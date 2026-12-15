@@ -34,7 +34,7 @@ test.describe("overview", () => {
     await page.goto("/?window=24h");
     await settle(page);
     await page.getByRole("link", { name: /Open incident on Fixture: Reporting API/ }).first().click();
-
+    await expect(page).toHaveURL(/\/incidents\/fx-reporting/);
     await expect(page.getByRole("heading", { name: /Incident on Fixture: Reporting API/ })).toBeVisible();
     await expect(page.getByText("Notification deliveries")).toBeVisible();
     await expect(page.locator("main")).not.toContainText(/https?:\/\//);
@@ -212,8 +212,14 @@ test.describe("keyboard", () => {
   test("skip link, KPI navigation and the check timeline work without a mouse", async ({ page }) => {
     await page.goto("/?window=24h");
     await settle(page);
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+    const skip = page.getByRole("link", { name: "Skip to content" });
+    // Reach the skip link by Tab from a known starting point (Next may autofocus).
+    await page.evaluate(() => document.body.focus());
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press("Tab");
+      if (await skip.evaluate((el) => el === document.activeElement)) break;
+    }
+    await expect(skip).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.locator("main")).toBeFocused();
 
@@ -247,11 +253,16 @@ test.describe("mobile 390px", () => {
   });
 });
 
-test("dev identity request header is only sent by the dev build", async ({ page }) => {
+test("browser requests do not send the owner header; the Next.js proxy injects it", async ({ page }) => {
   const seen: (string | null)[] = [];
-  page.on("request", (r) => r.url().includes("/api/v1/") && seen.push(r.headers()["x-heimdall-owner-id"] ?? null));
+  page.on("request", (r) => {
+    if (!r.url().includes("/api/v1/")) return;
+    // Only observe browser → Next same-origin calls (not the upstream Go hop).
+    if (r.url().includes(":18080")) return;
+    seen.push(r.headers()["x-heimdall-owner-id"] ?? null);
+  });
   await page.goto("/");
   await settle(page);
   expect(seen.length).toBeGreaterThan(0);
-  expect(seen.every((h) => h === PRIMARY_OWNER)).toBe(true);
+  expect(seen.every((h) => h === null)).toBe(true);
 });

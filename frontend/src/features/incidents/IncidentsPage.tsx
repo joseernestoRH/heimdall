@@ -1,7 +1,9 @@
+"use client";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Siren } from "lucide-react";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import Link from "next/link";
+import { useUrlSearchParams } from "@/lib/searchParams";
 import { queryKeys } from "@/api/queryKeys";
 import { incidentStatusFilterSchema, type IncidentStatusFilter, type TimeWindow } from "@/api/schemas";
 import { IncidentTimeline } from "@/components/charts/IncidentTimeline";
@@ -100,7 +102,7 @@ function IncidentList({ status, window }: { status: IncidentStatusFilter; window
                     <td className="py-2.5 pr-3 pl-4"><IncidentStateBadge state={inc.state} /></td>
                     <td className="px-3 py-2.5">
                       {inc.monitorName ? (
-                        <Link to={monitorHref(inc.monitorId)} className="font-medium hover:underline">{inc.monitorName}</Link>
+                        <Link href={monitorHref(inc.monitorId)} className="font-medium hover:underline">{inc.monitorName}</Link>
                       ) : (
                         <span className="text-muted-foreground italic">Deleted monitor</span>
                       )}
@@ -115,7 +117,7 @@ function IncidentList({ status, window }: { status: IncidentStatusFilter; window
                         : `${formatDuration((now - Date.parse(inc.openedAt)) / 1000)} so far`}
                     </td>
                     <td className="py-2.5 pr-4 pl-3 text-right">
-                      <Link to={incidentHref(inc.id)} className="text-sm text-primary hover:underline" aria-label={`Details for incident opened ${formatUtc(inc.openedAt)}${inc.monitorName ? ` on ${inc.monitorName}` : ""}`}>
+                      <Link href={incidentHref(inc.id)} className="text-sm text-primary hover:underline" aria-label={`Details for incident opened ${formatUtc(inc.openedAt)}${inc.monitorName ? ` on ${inc.monitorName}` : ""}`}>
                         Details
                       </Link>
                     </td>
@@ -128,7 +130,7 @@ function IncidentList({ status, window }: { status: IncidentStatusFilter; window
           <ul className="divide-y md:hidden" aria-label="Incidents">
             {items.map((inc) => (
               <li key={inc.id}>
-                <Link to={incidentHref(inc.id)} className="block space-y-1 px-4 py-3 hover:bg-muted/50">
+                <Link href={incidentHref(inc.id)} className="block space-y-1 px-4 py-3 hover:bg-muted/50">
                   <div className="flex items-center justify-between gap-2">
                     <span className={cn("truncate font-medium", !inc.monitorName && "italic text-muted-foreground")}>
                       {inc.monitorName ?? "Deleted monitor"}
@@ -162,7 +164,7 @@ function IncidentList({ status, window }: { status: IncidentStatusFilter; window
 
 export default function IncidentsPage() {
   const [window] = useTimeWindow();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useUrlSearchParams();
   const status = parseFilter(params.get("status"));
 
   function setStatus(next: string) {

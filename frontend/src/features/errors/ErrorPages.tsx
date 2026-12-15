@@ -1,5 +1,6 @@
+"use client";
 import { Compass, TriangleAlert } from "lucide-react";
-import { Link } from "react-router";
+import Link from "next/link";
 import { EmptyState } from "@/components/states/States";
 import { Button } from "@/components/ui/button";
 
@@ -10,7 +11,7 @@ export function NotFoundPage() {
       icon={<Compass aria-hidden className="size-5" />}
       action={
         <Button asChild variant="outline" size="sm">
-          <Link to="/">Back to overview</Link>
+          <Link href="/">Back to overview</Link>
         </Button>
       }
     >

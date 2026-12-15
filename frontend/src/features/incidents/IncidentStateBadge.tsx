@@ -1,3 +1,4 @@
+"use client";
 import { CircleCheck, Siren } from "lucide-react";
 import type { IncidentState } from "@/api/schemas";
 import { cn } from "@/lib/utils";

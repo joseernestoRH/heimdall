@@ -1,4 +1,6 @@
 node_modules
+.next
+out
 dist
 playwright-report
 test-results
@@ -6,3 +8,5 @@ blob-report
 *.local
 .vite
 screenshots-out
+next-env.d.ts
+*.tsbuildinfo

@@ -1,3 +1,4 @@
+"use client";
 import { Clock, Loader2, TriangleAlert } from "lucide-react";
 import { formatRelative, formatUtc } from "@/lib/format";
 import { freshnessState, type FreshnessInput } from "@/lib/freshness";

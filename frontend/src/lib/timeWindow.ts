@@ -1,6 +1,8 @@
+"use client";
+
 import { useCallback } from "react";
-import { useSearchParams } from "react-router";
 import { timeWindowSchema, type TimeWindow } from "@/api/schemas";
+import { useUrlSearchParams } from "@/lib/searchParams";
 
 export const TIME_WINDOWS: readonly TimeWindow[] = ["1h", "24h", "7d"];
 export const DEFAULT_WINDOW: TimeWindow = "24h";
@@ -25,19 +27,16 @@ export function parseWindow(value: string | null): TimeWindow {
 // The selected window lives in the URL (?window=) so it is shared by every
 // panel, survives reloads and travels with links.
 export function useTimeWindow(): [TimeWindow, (next: TimeWindow) => void] {
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useUrlSearchParams();
   const window = parseWindow(params.get("window"));
   const setWindow = useCallback(
     (next: TimeWindow) => {
-      setParams(
-        (prev) => {
-          const copy = new URLSearchParams(prev);
-          copy.set("window", next);
-          copy.delete("cursor");
-          return copy;
-        },
-        { replace: true },
-      );
+      setParams((prev) => {
+        const copy = new URLSearchParams(prev);
+        copy.set("window", next);
+        copy.delete("cursor");
+        return copy;
+      });
     },
     [setParams],
   );

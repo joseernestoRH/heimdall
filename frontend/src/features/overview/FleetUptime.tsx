@@ -1,3 +1,4 @@
+"use client";
 import { Scissors, Timer } from "lucide-react";
 import type { Overview } from "@/api/schemas";
 import { formatCount, formatRatio } from "@/lib/format";

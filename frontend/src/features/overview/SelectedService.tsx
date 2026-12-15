@@ -1,5 +1,6 @@
+"use client";
 import { ArrowRight } from "lucide-react";
-import { Link } from "react-router";
+import Link from "next/link";
 import type { OverviewRow, TimeWindow } from "@/api/schemas";
 import { CoverageBadge } from "@/components/charts/UptimeCoverage";
 import { Panel } from "@/components/layout/Panel";
@@ -51,7 +52,7 @@ export function SelectedService({ rows, selected, onSelect, window }: SelectedSe
             </SelectContent>
           </Select>
           <Button asChild size="sm" variant="outline">
-            <Link to={withWindow(`/monitors/${encodeURIComponent(selected.monitor.id)}`, window)}>
+            <Link href={withWindow(`/monitors/${encodeURIComponent(selected.monitor.id)}`, window)}>
               Details <ArrowRight aria-hidden />
             </Link>
           </Button>

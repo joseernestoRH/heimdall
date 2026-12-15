@@ -1,3 +1,4 @@
+"use client";
 import { useState, type KeyboardEvent } from "react";
 import type { Check } from "@/api/schemas";
 import { formatUtc } from "@/lib/format";

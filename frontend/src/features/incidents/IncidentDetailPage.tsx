@@ -1,7 +1,10 @@
+"use client";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
-import { Link, useParams } from "react-router";
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import { asApiError } from "@/api/errors";
+import { pathParam } from "@/lib/pathParam";
 import { queryKeys } from "@/api/queryKeys";
 import type { Delivery } from "@/api/schemas";
 import { Panel } from "@/components/layout/Panel";
@@ -42,7 +45,7 @@ function DeliveryRow({ d }: { d: Delivery }) {
 }
 
 export default function IncidentDetailPage() {
-  const { incidentId = "" } = useParams();
+  const incidentId = pathParam(useParams().incidentId);
   const [window] = useTimeWindow();
   const { ownerId, api } = useIdentity();
   const now = useNow(30_000);
@@ -53,7 +56,7 @@ export default function IncidentDetailPage() {
   });
 
   const back = (
-    <Link to={withWindow("/incidents", window)} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+    <Link href={withWindow("/incidents", window)} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
       <ArrowLeft aria-hidden className="size-4" /> Incidents
     </Link>
   );
@@ -120,7 +123,7 @@ export default function IncidentDetailPage() {
         <Panel title="Monitor">
           {inc.monitorName ? (
             <div className="space-y-2 text-sm">
-              <Link to={withWindow(`/monitors/${encodeURIComponent(inc.monitorId)}`, window)} className="font-medium text-primary hover:underline">
+              <Link href={withWindow(`/monitors/${encodeURIComponent(inc.monitorId)}`, window)} className="font-medium text-primary hover:underline">
                 {inc.monitorName}
               </Link>
               <p className="text-xs text-muted-foreground">Open the monitor to see latency and checks around this incident.</p>

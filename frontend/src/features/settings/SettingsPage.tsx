@@ -1,3 +1,4 @@
+"use client";
 import { Moon, Sun, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { PageHeader, Panel } from "@/components/layout/Panel";
@@ -21,7 +22,9 @@ function IdentityForm() {
       return;
     }
     setError(null);
-    switchOwner(parsed.data);
+    void switchOwner(parsed.data).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : "Could not switch identity.");
+    });
   }
 
   return (

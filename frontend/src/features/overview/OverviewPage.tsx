@@ -1,6 +1,9 @@
+"use client";
 import { ChevronLeft, ChevronRight, Info, Plus } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useUrlSearchParams } from "@/lib/searchParams";
 import { HealthDistribution } from "@/components/charts/HealthDistribution";
 import { PageHeader, Panel } from "@/components/layout/Panel";
 import { Freshness } from "@/components/states/Freshness";
@@ -37,8 +40,8 @@ function OverviewSkeleton() {
 
 export default function OverviewPage() {
   const [window] = useTimeWindow();
-  const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
+  const [params, setParams] = useUrlSearchParams();
+  const router = useRouter();
   const [cursors, setCursors] = useState<string[]>([""]);
   const cursor = cursors.at(-1) ?? "";
   const query = useOverviewQuery(window, cursor);
@@ -125,7 +128,7 @@ export default function OverviewPage() {
             title="No monitors yet"
             action={
               <Button asChild>
-                <Link to={withWindow("/monitors", window, { create: "1" })}>
+                <Link href={withWindow("/monitors", window, { create: "1" })}>
                   <Plus aria-hidden /> Create a monitor
                 </Link>
               </Button>
@@ -143,7 +146,7 @@ export default function OverviewPage() {
               <HealthDistribution
                 counts={data.counts}
                 scopeLabel={scopeLabel(data)}
-                onSelect={(status) => navigate(withWindow("/monitors", window, { status }))}
+                onSelect={(status) => router.push(withWindow("/monitors", window, { status }))}
               />
             </Panel>
             <Panel
@@ -151,7 +154,7 @@ export default function OverviewPage() {
               description="Open incidents first, then unhealthy and unknown monitors."
               actions={
                 <Button asChild size="sm" variant="ghost">
-                  <Link to={withWindow("/incidents", window, { status: "open" })}>All incidents</Link>
+                  <Link href={withWindow("/incidents", window, { status: "open" })}>All incidents</Link>
                 </Button>
               }
             >

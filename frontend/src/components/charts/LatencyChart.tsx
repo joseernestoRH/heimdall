@@ -1,3 +1,4 @@
+"use client";
 import { Siren } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import {

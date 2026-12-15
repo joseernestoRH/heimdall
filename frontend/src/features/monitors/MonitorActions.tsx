@@ -1,3 +1,4 @@
+"use client";
 import { Loader2, MoreHorizontal, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ApiRequestError, asApiError } from "@/api/errors";

@@ -1,9 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // E2E runs against a dedicated local stack: the Go API with synthetic dev
-// fixtures (scheduler disabled, so no outbound probes) and the Vite dev
-// server proxying /api to it. Ports differ from the everyday dev servers so
-// a running local session is never reused or mutated.
+// fixtures (scheduler disabled, so no outbound probes) and Next.js, which
+// proxies /api/v1 with a server-injected development owner header.
 const API_PORT = 18080;
 const WEB_PORT = 15173;
 const isCI = Boolean(process.env.CI);
@@ -15,8 +14,8 @@ export default defineConfig({
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
   reporter: isCI ? [["list"], ["html", { open: "never" }]] : "list",
-  timeout: 45_000,
-  expect: { timeout: 10_000 },
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   use: {
     baseURL: `http://127.0.0.1:${WEB_PORT}`,
     trace: "retain-on-failure",
@@ -49,12 +48,14 @@ export default defineConfig({
       },
     },
     {
-      command: `npx vite --port ${WEB_PORT} --bypass-lock`,
+      command: `npx next dev --hostname 127.0.0.1 --port ${WEB_PORT}`,
       url: `http://127.0.0.1:${WEB_PORT}`,
       reuseExistingServer: false,
-      timeout: 60_000,
-      env: { HEIMDALL_API_PROXY: `http://127.0.0.1:${API_PORT}` },
+      timeout: 120_000,
+      env: {
+        HEIMDALL_API_PROXY: `http://127.0.0.1:${API_PORT}`,
+        NODE_ENV: "development",
+      },
     },
   ],
 });
-

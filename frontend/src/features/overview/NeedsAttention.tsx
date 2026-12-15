@@ -1,5 +1,6 @@
+"use client";
 import { CircleCheck, Siren } from "lucide-react";
-import { Link } from "react-router";
+import Link from "next/link";
 import type { OverviewRow, TimeWindow } from "@/api/schemas";
 import { EmptyState } from "@/components/states/States";
 import { StatusBadge } from "@/components/status/StatusBadge";
@@ -30,7 +31,7 @@ export function NeedsAttention({ rows, window }: { rows: OverviewRow[]; window: 
           <StatusBadge status={row.status} size="sm" className="mt-0.5" />
           <div className="min-w-0 flex-1">
             <Link
-              to={withWindow(`/monitors/${encodeURIComponent(row.monitor.id)}`, window)}
+              href={withWindow(`/monitors/${encodeURIComponent(row.monitor.id)}`, window)}
               className="block truncate text-sm font-medium hover:underline"
             >
               {row.monitor.name}
@@ -39,7 +40,7 @@ export function NeedsAttention({ rows, window }: { rows: OverviewRow[]; window: 
           </div>
           {row.openIncident && (
             <Link
-              to={withWindow(`/incidents/${encodeURIComponent(row.openIncident.id)}`, window)}
+              href={withWindow(`/incidents/${encodeURIComponent(row.openIncident.id)}`, window)}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-unhealthy-fg ring-1 ring-inset ring-unhealthy/30 hover:bg-unhealthy/10"
               title={`Opened ${formatUtcCompact(row.openIncident.openedAt)}`}
             >

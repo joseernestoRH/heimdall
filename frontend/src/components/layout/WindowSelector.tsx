@@ -1,3 +1,4 @@
+"use client";
 import type { TimeWindow } from "@/api/schemas";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TIME_WINDOWS, WINDOW_LABELS, useTimeWindow } from "@/lib/timeWindow";

@@ -1,3 +1,4 @@
+"use client";
 import { Pie, PieChart, ResponsiveContainer } from "recharts";
 import type { MonitorStatus, StatusCounts } from "@/api/schemas";
 import { formatCount } from "@/lib/format";

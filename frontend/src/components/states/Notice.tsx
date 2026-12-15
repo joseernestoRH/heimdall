@@ -1,3 +1,4 @@
+"use client";
 import { CircleCheck, Info, X } from "lucide-react";
 import { createContext, use, useCallback, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";

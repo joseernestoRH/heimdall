@@ -29,11 +29,13 @@ export interface CheckRange extends PageParams {
   to?: string;
 }
 
-// Credentials for one owner context. In production builds the console sends
-// no identity at all (production auth is T010); the dev header exists only
-// inside an import.meta.env.DEV branch, which the bundler removes.
+// Browser traffic uses the Next.js same-origin proxy, which injects the
+// owner header from an httpOnly cookie. Only Vitest (NODE_ENV=test) talks
+// to MSW/Go directly and needs the header in the client. Production and
+// development browser builds therefore contain neither the header name
+// nor any owner-id injection here (AC-12).
 export function ownerHeaders(ownerId: string): Record<string, string> {
-  if (import.meta.env.DEV) {
+  if (process.env.NODE_ENV === "test") {
     return { "X-Heimdall-Owner-Id": ownerId };
   }
   return {};

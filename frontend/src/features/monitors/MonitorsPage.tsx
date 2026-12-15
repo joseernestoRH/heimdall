@@ -1,6 +1,8 @@
+"use client";
 import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useRouter } from "next/navigation";
+import { useUrlSearchParams } from "@/lib/searchParams";
 import { monitorStatusSchema, type Monitor, type MonitorStatus } from "@/api/schemas";
 import { PageHeader, Panel } from "@/components/layout/Panel";
 import { Freshness } from "@/components/states/Freshness";
@@ -24,8 +26,8 @@ function parseStatus(v: string | null): MonitorStatus | "all" {
 
 export default function MonitorsPage() {
   const [window] = useTimeWindow();
-  const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
+  const [params, setParams] = useUrlSearchParams();
+  const router = useRouter();
   const { notify } = useNotice();
   const status = parseStatus(params.get("status"));
   const search = params.get("q") ?? "";
@@ -136,7 +138,7 @@ export default function MonitorsPage() {
                   next.delete("status");
                   next.delete("q");
                   return next;
-                }, { replace: true })}
+                })}
               >
                 <X aria-hidden /> Clear filters
               </Button>
@@ -211,7 +213,7 @@ export default function MonitorsPage() {
           onOpenChange={(o) => !o && closeDialog()}
           onSaved={(m, created) => {
             onSaved(m, created);
-            if (created) navigate(withWindow("/monitors", window, { q: m.name }), { replace: true });
+            if (created) router.replace(withWindow("/monitors", window, { q: m.name }));
           }}
         />
       )}
