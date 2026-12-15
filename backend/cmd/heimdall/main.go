@@ -13,6 +13,7 @@ import (
 
 	httpserver "github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/http"
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/httpprobe"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
@@ -39,6 +40,21 @@ func run() error {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(logger)
+
+	// Probe client is constructed for T006+ scheduling; no HTTP trigger in T005.
+	probe, err := httpprobe.New(httpprobe.Options{
+		MaxConcurrent: cfg.ProbeMaxConcurrent,
+		TLSInsecure:   cfg.ProbeTLSInsecure,
+	})
+	if err != nil {
+		return fmt.Errorf("probe client: %w", err)
+	}
+	var _ ports.ProbeClient = probe
+	logger.Info("probe client ready",
+		"maxConcurrent", cfg.ProbeMaxConcurrent,
+		"tlsInsecure", cfg.ProbeTLSInsecure,
+		"hosted", cfg.Hosted,
+	)
 
 	var monitors *httpserver.MonitorAPI
 	if cfg.DevOwnerAuth {

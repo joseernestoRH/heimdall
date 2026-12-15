@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+func TestValidateProbeTLS(t *testing.T) {
+	if err := (Config{Hosted: true, ProbeTLSInsecure: true}).ValidateProbeTLS(); err == nil {
+		t.Fatal("expected hosted+insecure rejection")
+	}
+	if err := (Config{Hosted: true, ProbeTLSInsecure: false}).ValidateProbeTLS(); err != nil {
+		t.Fatalf("hosted secure: %v", err)
+	}
+	if err := (Config{Hosted: false, ProbeTLSInsecure: true}).ValidateProbeTLS(); err != nil {
+		t.Fatalf("non-hosted insecure allowed: %v", err)
+	}
+}
+
 func TestLoadFromDefaults(t *testing.T) {
 	cfg, err := LoadFrom(func(string) string { return "" })
 	if err != nil {

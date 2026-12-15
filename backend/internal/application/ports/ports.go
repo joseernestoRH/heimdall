@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
 )
 
@@ -54,4 +55,17 @@ type Clock interface {
 // IDGenerator produces stable unique identifiers.
 type IDGenerator interface {
 	NewID() (string, error)
+}
+
+// ProbeRequest is the input for a single outbound HTTP(S) check.
+type ProbeRequest struct {
+	URL     string
+	Timeout time.Duration
+}
+
+// ProbeClient performs a bounded, SSRF-aware HTTP(S) probe.
+// Transport/policy/HTTP class outcomes are returned in check.Result; a non-nil
+// error is reserved for unexpected programmer/config failures.
+type ProbeClient interface {
+	Check(ctx context.Context, req ProbeRequest) (check.Result, error)
 }
