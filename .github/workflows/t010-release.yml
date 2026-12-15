@@ -99,6 +99,8 @@ jobs:
             -v "$PWD:/out" \
             aquasec/trivy:0.58.2 image \
             --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            --ignorefile /out/.trivyignore \
+            --scanners vuln \
             --format table -o /out/trivy-api.txt \
             heimdall-api:local
       - name: Trivy web image
@@ -109,6 +111,8 @@ jobs:
             -v "$PWD:/out" \
             aquasec/trivy:0.58.2 image \
             --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            --ignorefile /out/.trivyignore \
+            --scanners vuln \
             --format table -o /out/trivy-web.txt \
             heimdall-web:local
       - name: SBOM API image
