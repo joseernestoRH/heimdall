@@ -2,7 +2,7 @@
 
 **The guardian that never sleeps.**
 
-> **Status: Monitor CRUD REST + DynamoDB adapter.** Local/dev process exposes `/api/v1/monitors` behind `HEIMDALL_DEV_OWNER_AUTH=true` and header `X-Heimdall-Owner-Id`. Probes, scheduler, and the dashboard are not implemented yet.
+> **Status: Monitor CRUD REST + hardened probe client.** Local/dev process exposes `/api/v1/monitors` behind `HEIMDALL_DEV_OWNER_AUTH=true` and header `X-Heimdall-Owner-Id`. A SSRF-aware `ProbeClient` is wired at startup (no run-check HTTP API yet). Scheduler and dashboard are not implemented yet.
 
 Heimdall is an open-source, infrastructure-agnostic monitoring and observability platform named after the guardian of the Bifröst in Norse mythology. Its first release will check HTTP(S) endpoints, track latency and availability, detect incidents, and deliver webhook notifications.
 
@@ -56,6 +56,8 @@ The process listens on `:8080` by default. Override with `HEIMDALL_HTTP_ADDR`. L
 Without `HEIMDALL_DEV_OWNER_AUTH`, only `/health/*` is served (monitor routes are not registered).
 
 **Dev owner stub (local monitor API):** set `HEIMDALL_DEV_OWNER_AUTH=true` **and** bind to loopback, e.g. `HEIMDALL_HTTP_ADDR=127.0.0.1:8080`. Non-loopback binds are rejected when the stub is enabled. Every `/api/v1/*` request must send `X-Heimdall-Owner-Id`. Never enable in hosted production. See [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
+
+**Probe client (T005):** constructed at process start for later scheduling (T006). There is no HTTP “run check” endpoint yet. Optional envs: `HEIMDALL_PROBE_MAX_CONCURRENT` (default `32`), `HEIMDALL_PROBE_TLS_INSECURE` (default off), `HEIMDALL_HOSTED=true` (forbids insecure TLS). Connection-time SSRF policy denies private/loopback destinations by default; tests inject an allowlist.
 
 Monitor persistence is selected with `HEIMDALL_MONITOR_STORE` (`memory` default, or `dynamodb`). Local/endpoint flags no longer switch the store implicitly.
 

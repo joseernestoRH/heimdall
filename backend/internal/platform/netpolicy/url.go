@@ -36,6 +36,18 @@ var (
 // ValidateMonitorURL applies T002 registration-time rules to a monitor URL.
 // It does not perform DNS lookups or open network connections.
 func ValidateMonitorURL(raw string) error {
+	return validateURL(raw, nil, false)
+}
+
+// ValidateProbeURL applies connection-time URL shape rules. When allow is
+// non-nil and the host is an allowlisted literal IP, port restrictions are
+// relaxed so local test fixtures (e.g. httptest on an ephemeral port) can run.
+// Production probes pass a nil allowlist.
+func ValidateProbeURL(raw string, allow *Allowlist) error {
+	return validateURL(raw, allow, true)
+}
+
+func validateURL(raw string, allow *Allowlist, probe bool) error {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return &ErrDenied{Field: "url", Reason: "must not be empty"}
@@ -62,15 +74,25 @@ func ValidateMonitorURL(raw string) error {
 		return err
 	}
 	if _, denied := deniedHostnames[host]; denied {
-		return &ErrDenied{Field: "url", Reason: "host is not allowed"}
+		// Allow literal handling below only for IP forms; hostnames stay denied.
+		if net.ParseIP(host) == nil {
+			return &ErrDenied{Field: "url", Reason: "host is not allowed"}
+		}
 	}
 
+	fixtureIP := false
 	if ip := net.ParseIP(host); ip != nil {
-		if blockedIP(ip) {
+		if allow != nil && allow.Contains(ip) {
+			fixtureIP = true
+		} else if blockedIP(ip) {
 			return &ErrDenied{Field: "url", Reason: "literal address is not allowed"}
 		}
 	} else if looksLikeIPLiteral(host) {
 		return &ErrDenied{Field: "url", Reason: "host is not a valid address or hostname"}
+	}
+
+	if fixtureIP && probe {
+		return nil
 	}
 
 	port := parsed.Port()

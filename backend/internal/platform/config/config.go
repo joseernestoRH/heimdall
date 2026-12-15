@@ -31,6 +31,11 @@ const (
 	envDynamoDBAccessKeyID = "HEIMDALL_DYNAMODB_ACCESS_KEY_ID"
 	envDynamoDBSecretKey   = "HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY"
 	envDevOwnerAuth        = "HEIMDALL_DEV_OWNER_AUTH"
+	envHosted              = "HEIMDALL_HOSTED"
+	envProbeTLSInsecure    = "HEIMDALL_PROBE_TLS_INSECURE"
+	envProbeMaxConcurrent  = "HEIMDALL_PROBE_MAX_CONCURRENT"
+
+	defaultProbeMaxConcurrent = 32
 )
 
 // Config holds process-level runtime settings loaded from the environment.
@@ -61,6 +66,15 @@ type Config struct {
 	DynamoDBMonitorsTable   string
 	DynamoDBAccessKeyID     string
 	DynamoDBSecretAccessKey string
+
+	// Hosted marks a production/hosted deployment profile. When true,
+	// HEIMDALL_PROBE_TLS_INSECURE must not be enabled.
+	Hosted bool
+	// ProbeTLSInsecure disables TLS certificate verification for probes.
+	// Default false; forbidden when Hosted is true.
+	ProbeTLSInsecure bool
+	// ProbeMaxConcurrent bounds in-flight probes in the ProbeClient adapter.
+	ProbeMaxConcurrent int
 }
 
 // Load reads configuration from process environment variables.
@@ -126,6 +140,22 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	hosted, err := parseBoolEnv(envHosted, getenv(envHosted))
+	if err != nil {
+		return Config{}, err
+	}
+	probeTLSInsecure, err := parseBoolEnv(envProbeTLSInsecure, getenv(envProbeTLSInsecure))
+	if err != nil {
+		return Config{}, err
+	}
+	probeMaxConcurrent := defaultProbeMaxConcurrent
+	if raw := strings.TrimSpace(getenv(envProbeMaxConcurrent)); raw != "" {
+		var n int
+		if _, scanErr := fmt.Sscanf(raw, "%d", &n); scanErr != nil || n <= 0 {
+			return Config{}, fmt.Errorf("invalid %s: %q", envProbeMaxConcurrent, raw)
+		}
+		probeMaxConcurrent = n
+	}
 
 	cfg := Config{
 		HTTPAddr:                addr,
@@ -139,11 +169,25 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		DynamoDBMonitorsTable:   table,
 		DynamoDBAccessKeyID:     accessKey,
 		DynamoDBSecretAccessKey: secretKey,
+		Hosted:                  hosted,
+		ProbeTLSInsecure:        probeTLSInsecure,
+		ProbeMaxConcurrent:      probeMaxConcurrent,
 	}
 	if err := cfg.validateStoreConsistency(); err != nil {
 		return Config{}, err
 	}
+	if err := cfg.ValidateProbeTLS(); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+// ValidateProbeTLS rejects insecure probe TLS when the hosted profile is active.
+func (c Config) ValidateProbeTLS() error {
+	if c.Hosted && c.ProbeTLSInsecure {
+		return fmt.Errorf("%s=true forbids %s=true", envHosted, envProbeTLSInsecure)
+	}
+	return nil
 }
 
 func parseLogLevel(name string) (slog.Level, error) {
