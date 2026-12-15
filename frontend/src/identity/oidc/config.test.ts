@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authMode, oidcReady } from "./config";
+import { authMode, oidcConfig, oidcReady, publicOrigin } from "./config";
 import { acceptedEndSession } from "./end-session";
 
 const base = {
@@ -40,6 +40,12 @@ describe("auth mode", () => {
         HEIMDALL_OIDC_CLIENT_SECRET: "demo-console-client-secret-local-only",
       }),
     ).toBe(true);
+  });
+});
+
+describe("publicOrigin", () => {
+  it("derives the browser origin from the redirect URI", () => {
+    expect(publicOrigin(oidcConfig(base))).toBe("http://localhost:3000");
   });
 });
 

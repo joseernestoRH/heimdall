@@ -78,3 +78,12 @@ export function oidcReady(env: OidcEnv = process.env): boolean {
     (c.clientAuth !== "client_secret_post" || c.clientSecret.length >= 16)
   );
 }
+
+/**
+ * Browser-facing origin for OIDC redirects. Prefer the configured redirect URI
+ * over `req.nextUrl.origin` — Docker images set `HOSTNAME=0.0.0.0` for bind,
+ * which can poison absolute redirects and break Playwright on localhost.
+ */
+export function publicOrigin(cfg: Pick<OidcConfig, "redirectUri"> = oidcConfig()): string {
+  return new URL(cfg.redirectUri).origin;
+}

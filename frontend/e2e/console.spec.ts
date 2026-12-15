@@ -194,11 +194,16 @@ test.describe("errors", () => {
 test.describe("identity", () => {
   test("switching dev identity shows only that owner's data", async ({ page }) => {
     await page.goto("/settings");
-    await page.getByLabel("Owner ID").fill(SECONDARY_OWNER);
+    const ownerInput = page.getByLabel("Owner ID");
+    await ownerInput.click();
+    await ownerInput.fill("");
+    await ownerInput.pressSequentially(SECONDARY_OWNER, { delay: 15 });
+    await expect(ownerInput).toHaveValue(SECONDARY_OWNER);
     // Switch blocks nav (pointer-events-none) until the httpOnly cookie and
     // React owner commit; assert chrome first so CI load cannot click Monitors
     // on a stale owner (Expected-Owner lag → 409 + primary-owner monitors).
     await page.getByRole("button", { name: "Switch identity" }).click();
+    await expect(page.locator("#owner-id-help .font-mono")).toHaveText(SECONDARY_OWNER, { timeout: 30_000 });
     await expect(page.getByRole("link", { name: /Development identity dev-owner-b/ })).toBeVisible();
     await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Monitors" }).click();
     await expect(page.getByRole("link", { name: /Development identity dev-owner-b/ })).toBeVisible();

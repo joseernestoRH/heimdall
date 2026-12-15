@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { oidcConfig, oidcReady } from "@/identity/oidc/config";
+import { oidcConfig, oidcReady, publicOrigin } from "@/identity/oidc/config";
 import { loadDiscovery } from "@/identity/oidc/discovery";
 import { verifyIdToken } from "@/identity/oidc/id-token";
 import type { LoginErrorCode } from "@/identity/oidc/login-errors";
@@ -23,8 +23,8 @@ import { fetchToken } from "@/identity/oidc/token";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-function fail(req: NextRequest, code: LoginErrorCode): NextResponse {
-  const res = NextResponse.redirect(new URL(`/login?error=${code}`, req.nextUrl.origin));
+function fail(_req: NextRequest, code: LoginErrorCode): NextResponse {
+  const res = NextResponse.redirect(new URL(`/login?error=${code}`, publicOrigin()));
   clearPkceCookie(res.cookies);
   return res;
 }
@@ -99,7 +99,7 @@ export async function GET(req: NextRequest) {
     owners,
   };
 
-  const res = NextResponse.redirect(new URL("/", req.nextUrl.origin));
+  const res = NextResponse.redirect(new URL("/", publicOrigin(cfg)));
   writeNamed(res.cookies, SESSION_COOKIE, sealSession(session, cfg.secret), sessionCookieMaxAge(session));
   clearPkceCookie(res.cookies);
   return res;

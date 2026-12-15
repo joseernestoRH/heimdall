@@ -1,25 +1,29 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { oidcConfig, oidcReady } from "@/identity/oidc/config";
+import { oidcConfig, oidcReady, publicOrigin } from "@/identity/oidc/config";
 import { loadDiscovery } from "@/identity/oidc/discovery";
 import { cookieOpts, newPkce, PKCE_COOKIE, sealPkce } from "@/identity/oidc/session";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export async function GET(req: NextRequest) {
+function configErrorRedirect(cfg = oidcConfig()) {
+  return NextResponse.redirect(new URL("/login?error=config", publicOrigin(cfg)));
+}
+
+export async function GET(_req: NextRequest) {
   if (!oidcReady()) {
-    return NextResponse.redirect(new URL("/login?error=config", req.nextUrl.origin));
+    return configErrorRedirect();
   }
   const cfg = oidcConfig();
   const doc = await loadDiscovery(cfg);
   if (!doc) {
-    return NextResponse.redirect(new URL("/login?error=config", req.nextUrl.origin));
+    return configErrorRedirect(cfg);
   }
   let url: URL;
   try {
     url = new URL(doc.authorizationEndpoint);
   } catch {
-    return NextResponse.redirect(new URL("/login?error=config", req.nextUrl.origin));
+    return configErrorRedirect(cfg);
   }
   const pkce = newPkce();
   url.searchParams.set("client_id", cfg.clientId);

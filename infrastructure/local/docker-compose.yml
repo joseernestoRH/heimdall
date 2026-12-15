@@ -167,7 +167,7 @@ services:
       dynamodb-local:
         condition: service_healthy
       keycloak:
-        condition: service_started
+        condition: service_healthy
       demo-fixtures:
         condition: service_started
       webhook-receiver:

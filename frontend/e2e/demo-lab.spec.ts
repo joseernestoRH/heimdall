@@ -98,9 +98,28 @@ function ownerHeaders(ownerId: string): Record<string, string> {
 }
 
 async function loginViaPkce(page: Page, username: string, password: string, ownerId: string) {
-  await page.goto("/");
-  await page.getByRole("link", { name: "Continue with Keycloak" }).click();
-  await page.waitForURL(/\/protocol\/openid-connect\/auth/, { timeout: 60_000 });
+  // Always use the published host — never follow a poisoned 0.0.0.0 origin.
+  await page.goto("http://localhost:3000/", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("link", { name: "Continue with Keycloak" })).toBeVisible({ timeout: 60_000 });
+
+  let reachedAuth = false;
+  for (let attempt = 1; attempt <= 3 && !reachedAuth; attempt++) {
+    await page.goto("http://localhost:3000/", { waitUntil: "domcontentloaded" });
+    await page.getByRole("link", { name: "Continue with Keycloak" }).click();
+    try {
+      await page.waitForURL(/\/protocol\/openid-connect\/auth/, { timeout: 45_000 });
+      reachedAuth = true;
+    } catch {
+      const here = page.url();
+      if (here.includes("error=config") || here.includes("0.0.0.0")) {
+        // Discovery/Keycloak may still be warming; retry from a clean localhost origin.
+        continue;
+      }
+      throw new Error(`Keycloak auth URL not reached (attempt ${attempt}): ${here}`);
+    }
+  }
+  expect(reachedAuth, "Keycloak authorization endpoint never opened").toBe(true);
+
   const auth = new URL(page.url());
   expect(auth.searchParams.get("response_type")).toBe("code");
   expect(auth.searchParams.get("code_challenge_method")).toBe("S256");
@@ -122,7 +141,7 @@ async function loginViaPkce(page: Page, username: string, password: string, owne
   await expect(page.getByRole("link", { name: "Monitors" })).toBeVisible();
 
   const session = await readJson<{ authenticated: boolean; ownerId: string | null }>(
-    await page.request.get("/api/auth/session"),
+    await page.request.get("http://localhost:3000/api/auth/session"),
   );
   expect(session.authenticated).toBe(true);
   expect(session.ownerId).toBe(ownerId);
