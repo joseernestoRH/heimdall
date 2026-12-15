@@ -1,0 +1,280 @@
+package usecases
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+)
+
+// OverviewLimits bounds one overview request. Work is O(monitors in page)
+// bounded reads: per monitor one status search and one window read under
+// PerMonitor budgets, plus one open-incident read; all under Deadline.
+type OverviewLimits struct {
+	MaxMonitors  int           // page size cap (and default)
+	Workers      int           // concurrent per-monitor reads
+	Deadline     time.Duration // whole-request budget
+	RecentChecks int           // newest window records returned per monitor
+	PerMonitor   HistoryLimits
+}
+
+// DefaultOverviewLimits returns production defaults. Per-monitor budgets
+// are much smaller than the detail summary, so 7d windows on short
+// intervals are reported as truncated (sample_limit) rather than read fully.
+func DefaultOverviewLimits() OverviewLimits {
+	return OverviewLimits{
+		MaxMonitors:  ports.MaxMonitorListLimit,
+		Workers:      8,
+		Deadline:     5 * time.Second,
+		RecentChecks: 30,
+		PerMonitor: HistoryLimits{
+			StatusMaxPages:    5,
+			StatusMaxRecords:  500,
+			StatusTimeout:     time.Second,
+			SummaryMaxSamples: 2_000,
+			SummaryMaxPages:   25,
+			SummaryMaxRecords: 2_500,
+			SummaryTimeout:    2 * time.Second,
+		},
+	}
+}
+
+func (l OverviewLimits) withDefaults() OverviewLimits {
+	d := DefaultOverviewLimits()
+	if l.MaxMonitors <= 0 || l.MaxMonitors > ports.MaxMonitorListLimit {
+		l.MaxMonitors = d.MaxMonitors
+	}
+	if l.Workers <= 0 {
+		l.Workers = d.Workers
+	}
+	if l.Deadline <= 0 {
+		l.Deadline = d.Deadline
+	}
+	if l.RecentChecks <= 0 {
+		l.RecentChecks = d.RecentChecks
+	}
+	if l.PerMonitor == (HistoryLimits{}) {
+		l.PerMonitor = d.PerMonitor
+	}
+	l.PerMonitor = l.PerMonitor.withDefaults()
+	return l
+}
+
+// OverviewInput selects one page of the owner's monitors and a window.
+type OverviewInput struct {
+	OwnerID string
+	Window  time.Duration // zero → DefaultSummaryWindow
+	Limit   int           // zero → MaxMonitors
+	Cursor  string        // monitor list cursor
+}
+
+// OverviewRow is one monitor's status and window statistics.
+// Recent holds at most RecentChecks window records, newest first (canceled
+// records included; they are excluded from uptime but are real outcomes).
+type OverviewRow struct {
+	Monitor      monitor.Monitor
+	Summary      MonitorSummary
+	Recent       []check.Record
+	OpenIncident *incident.Incident
+}
+
+// FleetSamples sums eligible samples across the page. Percentiles are never
+// combined across monitors; uptime is pooled healthy/eligible over the
+// coverage each row actually read (Complete only if every row is complete).
+type FleetSamples struct {
+	Eligible       int
+	Healthy        int
+	Unhealthy      int
+	Excluded       int
+	UptimeRatio    *float64
+	Complete       bool
+	TruncatedRows  int
+	RetentionLimit bool
+}
+
+// Overview is the owner-scoped aggregate for one page of monitors.
+type Overview struct {
+	Window          time.Duration
+	RequestedWindow check.Window
+	CalculatedAt    time.Time
+	Retention       time.Duration
+	Rows            []OverviewRow
+	Counts          map[check.Status]int
+	OpenIncidents   int
+	Fleet           FleetSamples
+	NextCursor      string // non-empty: more monitors exist beyond this page
+	Limits          OverviewLimits
+}
+
+// GetOverview builds the bounded overview read model.
+type GetOverview struct {
+	monitors  ports.MonitorRepository
+	incidents ports.IncidentRepository
+	summary   *GetMonitorSummary
+	clock     ports.Clock
+	limits    OverviewLimits
+}
+
+// NewGetOverview constructs the use case; zero limits use defaults.
+func NewGetOverview(monitors ports.MonitorRepository, checks ports.CheckRepository, incidents ports.IncidentRepository, clock ports.Clock, retention time.Duration, limits OverviewLimits) *GetOverview {
+	limits = limits.withDefaults()
+	if clock == nil {
+		clock = systemClock{}
+	}
+	return &GetOverview{
+		monitors:  monitors,
+		incidents: incidents,
+		summary:   NewGetMonitorSummaryWithLimits(monitors, checks, clock, retention, limits.PerMonitor),
+		clock:     clock,
+		limits:    limits,
+	}
+}
+
+// Execute lists one owner page and summarizes each monitor concurrently.
+// A monitor whose reads do not finish before the request deadline is
+// reported as unknown with truncatedReason=deadline and no samples; it is
+// never shown as healthy. Repository failures fail the whole request.
+func (uc *GetOverview) Execute(ctx context.Context, in OverviewInput) (Overview, error) {
+	if err := ctx.Err(); err != nil {
+		return Overview{}, err
+	}
+	window := in.Window
+	if window == 0 {
+		window = DefaultSummaryWindow
+	}
+	if !isSupportedWindow(window) {
+		return Overview{}, ErrInvalidWindow
+	}
+	limit := in.Limit
+	if limit <= 0 || limit > uc.limits.MaxMonitors {
+		limit = uc.limits.MaxMonitors
+	}
+	page, err := uc.monitors.ListByOwner(ctx, in.OwnerID, limit, in.Cursor)
+	if err != nil {
+		return Overview{}, err
+	}
+
+	now := uc.clock.Now().UTC()
+	out := Overview{
+		Window:          window,
+		RequestedWindow: check.Window{From: now.Add(-window), To: now},
+		CalculatedAt:    now,
+		Retention:       uc.summary.retention,
+		Rows:            make([]OverviewRow, len(page.Items)),
+		Counts:          map[check.Status]int{},
+		NextCursor:      page.NextCursor,
+		Limits:          uc.limits,
+	}
+
+	dctx, cancel := context.WithTimeout(ctx, uc.limits.Deadline)
+	defer cancel()
+	jobs := make(chan int)
+	errs := make([]error, len(page.Items))
+	var wg sync.WaitGroup
+	for w := 0; w < min(uc.limits.Workers, len(page.Items)); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				out.Rows[i], errs[i] = uc.row(dctx, page.Items[i], window, now)
+			}
+		}()
+	}
+	for i := range page.Items {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+
+	if err := ctx.Err(); err != nil {
+		return Overview{}, err
+	}
+	for i, err := range errs {
+		if err == nil {
+			continue
+		}
+		if dctx.Err() != nil {
+			out.Rows[i] = deadlineRow(page.Items[i], window, now, uc.summary.retention)
+			continue
+		}
+		return Overview{}, fmt.Errorf("overview monitor %s: %w", page.Items[i].ID, err)
+	}
+
+	out.Fleet.Complete = true
+	for _, r := range out.Rows {
+		out.Counts[r.Summary.Status]++
+		if r.OpenIncident != nil {
+			out.OpenIncidents++
+		}
+		s := r.Summary.Summary
+		out.Fleet.Eligible += s.Eligible
+		out.Fleet.Healthy += s.Healthy
+		out.Fleet.Unhealthy += s.Unhealthy
+		out.Fleet.Excluded += s.Excluded
+		if !r.Summary.Coverage.Complete {
+			out.Fleet.Complete = false
+		}
+		if r.Summary.Truncated() {
+			out.Fleet.TruncatedRows++
+		}
+		if r.Summary.Coverage.RetentionLimited {
+			out.Fleet.RetentionLimit = true
+		}
+	}
+	if out.Fleet.Eligible > 0 {
+		ratio := float64(out.Fleet.Healthy) / float64(out.Fleet.Eligible)
+		out.Fleet.UptimeRatio = &ratio
+	}
+	return out, nil
+}
+
+func (uc *GetOverview) row(ctx context.Context, m monitor.Monitor, window time.Duration, now time.Time) (OverviewRow, error) {
+	sum, records, err := uc.summary.summarize(ctx, m, window, now)
+	if err != nil {
+		return OverviewRow{}, err
+	}
+	recent := records
+	if len(recent) > uc.limits.RecentChecks {
+		recent = recent[:uc.limits.RecentChecks]
+	}
+	row := OverviewRow{Monitor: m, Summary: sum, Recent: append([]check.Record(nil), recent...)}
+	open, err := uc.incidents.GetOpenByMonitor(ctx, m.ID)
+	switch {
+	case err == nil:
+		row.OpenIncident = &open
+	case errors.Is(err, ports.ErrNotFound):
+	default:
+		return OverviewRow{}, err
+	}
+	return row, nil
+}
+
+// deadlineRow reports a monitor the request budget could not reach.
+// Paused stays paused (configuration, not measurement); otherwise unknown.
+func deadlineRow(m monitor.Monitor, window time.Duration, now time.Time, retention time.Duration) OverviewRow {
+	status := check.StatusUnknown
+	if !m.Enabled {
+		status = check.StatusPaused
+	}
+	requested := check.Window{From: now.Add(-window), To: now}
+	return OverviewRow{
+		Monitor: m,
+		Summary: MonitorSummary{
+			MonitorID:        m.ID,
+			Status:           status,
+			StatusResolution: StatusIncomplete,
+			Window:           window,
+			RequestedWindow:  requested,
+			Coverage:         Coverage{From: now, To: now, TruncatedReason: TruncatedDeadline},
+			Summary:          check.Summary{Window: check.Window{From: now, To: now}},
+			CalculatedAt:     now,
+			Retention:        retention,
+		},
+	}
+}

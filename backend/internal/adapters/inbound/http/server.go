@@ -57,6 +57,9 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI) *Server {
 			mux.Handle("/api/v1/incidents/{incidentId}", requireOwner(stdhttp.HandlerFunc(s.handleIncidentItem)))
 			mux.Handle("/api/v1/monitors/{monitorId}/incidents", requireOwner(stdhttp.HandlerFunc(s.handleMonitorIncidents)))
 		}
+		if monitors.Overview != nil {
+			mux.Handle("/api/v1/overview", requireOwner(stdhttp.HandlerFunc(s.handleOverview)))
+		}
 	}
 
 	s.httpServer = &stdhttp.Server{

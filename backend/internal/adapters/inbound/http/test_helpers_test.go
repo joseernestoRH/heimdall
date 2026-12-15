@@ -44,6 +44,22 @@ func newTestSummaryServer(t *testing.T, clk ports.Clock, checks ports.CheckRepos
 	return NewServer(":0", nil, api), repo
 }
 
+// newTestOverviewServer wires the overview and incident endpoints on shared stores.
+func newTestOverviewServer(t *testing.T, limits usecases.OverviewLimits) (*Server, *memory.MonitorRepository, *memory.CheckRepository, *memory.IncidentRepository) {
+	t.Helper()
+	clk := stubClock{now: historyClockNow}
+	api, repo := newTestMonitorAPI(t)
+	checks := memory.NewCheckRepositoryWithOptions(memory.CheckRepositoryOptions{Clock: clk})
+	incidents := memory.NewIncidentRepository()
+	api.Checks = usecases.NewListMonitorChecks(repo, checks, clk, 7*24*time.Hour)
+	api.Summary = usecases.NewGetMonitorSummary(repo, checks, clk, 7*24*time.Hour)
+	api.Incidents = usecases.NewListIncidents(incidents, repo)
+	api.Incident = usecases.NewGetIncident(incidents, incidents, repo)
+	api.MonitorIncidents = usecases.NewListMonitorIncidents(incidents, repo, clk)
+	api.Overview = usecases.NewGetOverview(repo, checks, incidents, clk, 7*24*time.Hour, limits)
+	return NewServer(":0", nil, api), repo, checks, incidents
+}
+
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
 	api, _ := newTestMonitorAPI(t)

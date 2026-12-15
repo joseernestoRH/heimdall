@@ -109,6 +109,7 @@ func run() error {
 			Incidents:        usecases.NewListIncidents(incidentsRepo, monitorsRepo),
 			Incident:         usecases.NewGetIncident(incidentsRepo, incidentsRepo, monitorsRepo),
 			MonitorIncidents: usecases.NewListMonitorIncidents(incidentsRepo, monitorsRepo, clk),
+			Overview:         usecases.NewGetOverview(monitorsRepo, checksRepo, incidentsRepo, clk, retention, usecases.DefaultOverviewLimits()),
 		}
 		logger.Info("monitor API enabled", "devOwnerAuth", true, "addr", cfg.HTTPAddr)
 	} else {

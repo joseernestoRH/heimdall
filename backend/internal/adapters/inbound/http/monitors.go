@@ -31,6 +31,7 @@ type MonitorAPI struct {
 	Incidents        *usecases.ListIncidents
 	Incident         *usecases.GetIncident
 	MonitorIncidents *usecases.ListMonitorIncidents
+	Overview         *usecases.GetOverview
 }
 
 type createMonitorRequest struct {

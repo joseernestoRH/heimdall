@@ -268,6 +268,25 @@ func TestOpenAPIContract_RealResponses(t *testing.T) {
 		spec.assertBody(t, "Error", rec.Body.Bytes())
 	})
 
+	t.Run("overview", func(t *testing.T) {
+		srv, monitors, checks, incidents := newTestOverviewServer(t, usecases.OverviewLimits{})
+		seedHistoryMonitor(t, monitors, "m1", "owner-a", true)
+		seedHistoryMonitor(t, monitors, "m-paused", "owner-a", false)
+		seedHistoryMonitor(t, monitors, "m-pending", "owner-a", true)
+		seedHistoryCheck(t, checks, "m1", 2*time.Minute, check.Healthy(200, 80*time.Millisecond, historyClockNow))
+		seedHistoryCheck(t, checks, "m1", time.Minute, check.Unhealthy(check.ReasonTimeout, nil, 2*time.Second, historyClockNow))
+		openIncident(t, incidents, "owner-a", "m1", historyClockNow.Add(-time.Minute), false)
+		for _, target := range []string{"/api/v1/overview", "/api/v1/overview?window=7d&limit=1", "/api/v1/overview?window=1h"} {
+			rec := getAs(t, srv, "owner-a", target)
+			if rec.Code != stdhttp.StatusOK {
+				t.Fatalf("%s status=%d body=%s", target, rec.Code, rec.Body.String())
+			}
+			spec.assertBody(t, "Overview", rec.Body.Bytes())
+		}
+		empty := getAs(t, srv, "owner-nobody", "/api/v1/overview")
+		spec.assertBody(t, "Overview", empty.Body.Bytes())
+	})
+
 	t.Run("detects drift", func(t *testing.T) {
 		schema := spec.schemas["Check"].(map[string]any)
 		errs := spec.validate(map[string]any{"id": "x", "unexpected": true}, schema, "$")
