@@ -186,10 +186,11 @@ type ListMonitorIncidentsInput struct {
 
 // MonitorIncidents is the window-scoped incident list for chart markers.
 type MonitorIncidents struct {
-	Items  []incident.Incident
-	Window time.Duration
-	From   time.Time
-	To     time.Time
+	Items       []incident.Incident
+	MonitorName string
+	Window      time.Duration
+	From        time.Time
+	To          time.Time
 }
 
 // ListMonitorIncidents returns incidents overlapping a summary window.
@@ -228,5 +229,5 @@ func (uc *ListMonitorIncidents) Execute(ctx context.Context, in ListMonitorIncid
 	if err != nil {
 		return MonitorIncidents{}, err
 	}
-	return MonitorIncidents{Items: items, Window: window, From: from, To: to}, nil
+	return MonitorIncidents{Items: items, MonitorName: m.Name, Window: window, From: from, To: to}, nil
 }

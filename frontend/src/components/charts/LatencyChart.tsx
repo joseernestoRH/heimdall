@@ -142,7 +142,14 @@ export function LatencyChart({
 
   return (
     <figure className="space-y-3">
-      <div style={{ height }} aria-hidden className="-ml-2">
+      <div style={{ height }} aria-hidden className="relative -ml-2">
+        {series.healthy + series.failed === 0 && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+            <span className="rounded-md border bg-card px-3 py-1.5 text-sm text-muted-foreground">
+              {series.rawChecks === 0 ? "No checks in this range" : "No measurable checks: every loaded check was canceled"}
+            </span>
+          </div>
+        )}
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={series.points} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
             <CartesianGrid stroke="var(--chart-grid)" vertical={false} />

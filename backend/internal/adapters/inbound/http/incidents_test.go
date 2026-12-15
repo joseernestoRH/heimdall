@@ -181,6 +181,9 @@ func TestMonitorIncidents_WindowAndOwnership(t *testing.T) {
 	if len(items) != 1 || items[0].(map[string]any)["id"] != cur.ID {
 		t.Fatalf("24h items=%v", items)
 	}
+	if name := items[0].(map[string]any)["monitorName"]; name == nil || name == "" {
+		t.Fatalf("monitorName=%v, want the owned monitor's name", name)
+	}
 	if w := body["window"].(map[string]any); w["duration"] != "24h" {
 		t.Fatalf("window=%v", w)
 	}

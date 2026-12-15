@@ -150,7 +150,7 @@ func (s *Server) handleMonitorIncidents(w stdhttp.ResponseWriter, r *stdhttp.Req
 	}
 	items := make([]incidentResponse, 0, len(got.Items))
 	for _, inc := range got.Items {
-		items = append(items, toIncidentResponse(inc, ""))
+		items = append(items, toIncidentResponse(inc, got.MonitorName))
 	}
 	writeJSONStatus(w, stdhttp.StatusOK, monitorIncidentsResponse{
 		MonitorID: r.PathValue("monitorId"),
