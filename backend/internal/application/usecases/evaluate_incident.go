@@ -42,6 +42,7 @@ var ErrEvaluationCursor = errors.New("incident evaluation: non-progressing check
 type EvaluateIncident struct {
 	checks      ports.CheckRepository
 	incidents   ports.IncidentRepository
+	monitors    ports.MonitorRepository // optional; resolves the owner of opened incidents
 	clock       ports.Clock
 	thresholds  incident.Thresholds
 	webhookURL  string // empty → transitions without outbox enqueue
@@ -62,6 +63,9 @@ type EvaluateIncidentOptions struct {
 	PageLimit    int           // checks per ListPage call; default ports.MaxCheckPageLimit
 	MaxPages     int           // ListPage calls per run; default 10
 	MaxRecords   int           // checks folded per run; default 1000
+	// Monitors resolves the owner stamped on opened incidents when the caller
+	// does not supply it (reconciler). Nil leaves such incidents owner-less.
+	Monitors ports.MonitorRepository
 }
 
 // EvaluationResult describes one run.
@@ -82,6 +86,7 @@ func NewEvaluateIncident(checks ports.CheckRepository, incidents ports.IncidentR
 	return &EvaluateIncident{
 		checks:      checks,
 		incidents:   incidents,
+		monitors:    opts.Monitors,
 		clock:       clock,
 		thresholds:  incident.Thresholds{OpenAfter: orDefault(opts.OpenAfter, 2), ResolveAfter: orDefault(opts.ResolveAfter, 2)},
 		webhookURL:  opts.WebhookURL,
@@ -116,15 +121,25 @@ func (uc *EvaluateIncident) Execute(ctx context.Context, monitorID string) error
 	return err
 }
 
+// ExecuteForOwner is Execute with the monitor owner already known.
+func (uc *EvaluateIncident) ExecuteForOwner(ctx context.Context, monitorID, ownerID string) error {
+	_, err := uc.evaluate(ctx, monitorID, ownerID)
+	return err
+}
+
 // Evaluate runs one bounded evaluation. A concurrent evaluator advancing the
 // checkpoint is retried from the fresh state; any other error is returned with
 // the checkpoint at its last successful commit.
 func (uc *EvaluateIncident) Evaluate(ctx context.Context, monitorID string) (EvaluationResult, error) {
+	return uc.evaluate(ctx, monitorID, "")
+}
+
+func (uc *EvaluateIncident) evaluate(ctx context.Context, monitorID, ownerID string) (EvaluationResult, error) {
 	mu := &uc.locks[stripe(monitorID)]
 	mu.Lock()
 	defer mu.Unlock()
 	for attempt := 0; attempt < evalConflictRetries; attempt++ {
-		res, err := uc.run(ctx, monitorID)
+		res, err := uc.run(ctx, monitorID, ownerID)
 		if !errors.Is(err, errStaleCheckpoint) {
 			return res, err
 		}
@@ -139,7 +154,24 @@ func stripe(monitorID string) int {
 	return int(h.Sum32() % evalLockStripes)
 }
 
-func (uc *EvaluateIncident) run(ctx context.Context, monitorID string) (EvaluationResult, error) {
+// ownerFor returns the owner to stamp on a newly opened incident. A deleted
+// monitor yields an owner-less incident (invisible to owner reads); any other
+// lookup failure aborts the run so the checkpoint is not advanced.
+func (uc *EvaluateIncident) ownerFor(ctx context.Context, monitorID, ownerID string) (string, error) {
+	if ownerID != "" || uc.monitors == nil {
+		return ownerID, nil
+	}
+	m, err := uc.monitors.GetByID(ctx, monitorID)
+	if errors.Is(err, ports.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve incident owner: %w", err)
+	}
+	return m.OwnerID, nil
+}
+
+func (uc *EvaluateIncident) run(ctx context.Context, monitorID, ownerID string) (EvaluationResult, error) {
 	var res EvaluationResult
 	if err := ctx.Err(); err != nil {
 		return res, err
@@ -239,6 +271,12 @@ pages:
 				d, err := incident.EvaluateFor(monitorID, openPtr, tr.Streak(), uc.thresholds, r.ScheduledAt)
 				if err != nil {
 					return res, err
+				}
+				if d.Action == incident.ActionOpen {
+					if ownerID, err = uc.ownerFor(ctx, monitorID, ownerID); err != nil {
+						return res, err
+					}
+					d.Incident.OwnerID = ownerID
 				}
 				if d.Action != incident.ActionNone {
 					if err := commit(d); err != nil {

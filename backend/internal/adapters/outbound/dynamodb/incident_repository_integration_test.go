@@ -41,6 +41,9 @@ func TestIncidentRepositoryIntegration_AtomicOpenAndConflict(t *testing.T) {
 	t.Run("contract", func(t *testing.T) {
 		repocontract.RunIncidentRepository(t, repo, now)
 	})
+	t.Run("reader_contract", func(t *testing.T) {
+		repocontract.RunIncidentReader(t, repo, now)
+	})
 
 	empty, err := repo.GetTracker(ctx, "mon-1")
 	if err != nil || empty.Version != 0 || empty.LastCheckSK != "" {

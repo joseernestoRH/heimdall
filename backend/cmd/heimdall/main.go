@@ -72,6 +72,7 @@ func run() error {
 	retention := time.Duration(cfg.CheckRetentionDays) * 24 * time.Hour
 
 	evaluate := usecases.NewEvaluateIncident(checksRepo, incidentsRepo, clk, usecases.EvaluateIncidentOptions{
+		Monitors:     monitorsRepo,
 		OpenAfter:    cfg.IncidentOpenAfter,
 		ResolveAfter: cfg.IncidentResolveAfter,
 		WebhookURL:   cfg.WebhookURL,

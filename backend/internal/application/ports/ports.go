@@ -156,6 +156,8 @@ type ProbeClient interface {
 // and, when Action is open/resolve, writes the incident change plus an optional
 // outbox event. Action none only advances the checkpoint.
 //
+// Incident.OwnerID is persisted for owner-scoped reads (IncidentReader).
+//
 // Tracker is the new checkpoint; ExpectedTrackerVersion is the version read
 // before evaluating (0 when no checkpoint exists). Enqueue=false skips the
 // outbox put (no webhook URL configured).
@@ -191,6 +193,55 @@ type IncidentRepository interface {
 	GetEvent(ctx context.Context, eventID string) (incident.Event, error)
 	MarkDelivered(ctx context.Context, eventID string, expectedAttempts int, at time.Time) error
 	MarkAttempt(ctx context.Context, eventID string, expectedAttempts int, a DeliveryAttempt) error
+}
+
+// IncidentStatusFilter selects incidents for owner-scoped reads.
+type IncidentStatusFilter string
+
+const (
+	IncidentStatusAll      IncidentStatusFilter = "all"
+	IncidentStatusOpen     IncidentStatusFilter = "open"
+	IncidentStatusResolved IncidentStatusFilter = "resolved"
+)
+
+const (
+	// DefaultIncidentPageLimit is used when an incident read has Limit <= 0.
+	DefaultIncidentPageLimit = 50
+	// MaxIncidentPageLimit caps one incident read page.
+	MaxIncidentPageLimit = 100
+)
+
+// IncidentListQuery is one owner-scoped incident page request.
+type IncidentListQuery struct {
+	Status IncidentStatusFilter
+	Limit  int
+	Cursor string
+}
+
+// IncidentPage is one newest-first page (by OpenedAt, ties by ID).
+// A page may contain fewer than Limit items while NextCursor is set (for
+// example the resolved filter skipped open rows); callers keep following it.
+type IncidentPage struct {
+	Items      []incident.Incident
+	NextCursor string
+}
+
+// IncidentReader is the read side of incidents for operator views. It never
+// exposes outbox destinations; events are read separately by deterministic ID.
+//
+// ListByOwner uses an owner-keyed index (no scans); the cursor is bound to
+// the owner and status filter, and a foreign cursor returns ErrInvalidCursor.
+// The index may be eventually consistent.
+//
+// ListByMonitor returns the monitor's incidents overlapping [from, to],
+// newest first, at most limit items. Incidents of one monitor never overlap,
+// so the read stops at the first incident resolved before from.
+//
+// GetIncident is a strongly consistent keyed read; ErrNotFound when absent.
+type IncidentReader interface {
+	ListByOwner(ctx context.Context, ownerID string, q IncidentListQuery) (IncidentPage, error)
+	ListByMonitor(ctx context.Context, monitorID string, from, to time.Time, limit int) ([]incident.Incident, error)
+	GetIncident(ctx context.Context, monitorID string, openedAt time.Time) (incident.Incident, error)
 }
 
 // DeliveryAttempt records one failed delivery.

@@ -207,7 +207,10 @@ func EnsureIncidentsTable(ctx context.Context, client *awsdynamodb.Client, table
 	}
 	_, err := client.DescribeTable(ctx, &awsdynamodb.DescribeTableInput{TableName: aws.String(tableName)})
 	if err == nil {
-		return waitTableActive(ctx, client, tableName)
+		if err := waitTableActive(ctx, client, tableName); err != nil {
+			return err
+		}
+		return EnsureIncidentOwnerIndexes(ctx, client, tableName)
 	}
 	var notFound *types.ResourceNotFoundException
 	if !errors.As(err, &notFound) {
@@ -218,10 +221,16 @@ func EnsureIncidentsTable(ctx context.Context, client *awsdynamodb.Client, table
 		AttributeDefinitions: []types.AttributeDefinition{
 			{AttributeName: aws.String(attrIncMonitorID), AttributeType: types.ScalarAttributeTypeS},
 			{AttributeName: aws.String(attrIncSK), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String(attrIncOwnerID), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String(attrIncOpenOwnerID), AttributeType: types.ScalarAttributeTypeS},
 		},
 		KeySchema: []types.KeySchemaElement{
 			{AttributeName: aws.String(attrIncMonitorID), KeyType: types.KeyTypeHash},
 			{AttributeName: aws.String(attrIncSK), KeyType: types.KeyTypeRange},
+		},
+		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{
+			incidentOwnerGSI(incidentOwnerIndex, attrIncOwnerID),
+			incidentOwnerGSI(incidentOpenOwnerIndex, attrIncOpenOwnerID),
 		},
 		BillingMode: types.BillingModeProvisioned,
 		ProvisionedThroughput: &types.ProvisionedThroughput{
@@ -235,6 +244,93 @@ func EnsureIncidentsTable(ctx context.Context, client *awsdynamodb.Client, table
 		}
 	}
 	return waitTableActive(ctx, client, tableName)
+}
+
+func incidentOwnerGSI(name, hashAttr string) types.GlobalSecondaryIndex {
+	return types.GlobalSecondaryIndex{
+		IndexName: aws.String(name),
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String(hashAttr), KeyType: types.KeyTypeHash},
+			{AttributeName: aws.String(attrIncSK), KeyType: types.KeyTypeRange},
+		},
+		Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+		ProvisionedThroughput: &types.ProvisionedThroughput{
+			ReadCapacityUnits: aws.Int64(5), WriteCapacityUnits: aws.Int64(5),
+		},
+	}
+}
+
+// EnsureIncidentOwnerIndexes adds the sparse owner GSIs to a pre-T009
+// incidents table (Local/tests). Rows written before T009 have no owner
+// attributes and stay out of the indexes.
+func EnsureIncidentOwnerIndexes(ctx context.Context, client *awsdynamodb.Client, tableName string) error {
+	for _, gsi := range []types.GlobalSecondaryIndex{
+		incidentOwnerGSI(incidentOwnerIndex, attrIncOwnerID),
+		incidentOwnerGSI(incidentOpenOwnerIndex, attrIncOpenOwnerID),
+	} {
+		if err := ensureGSI(ctx, client, tableName, gsi); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureGSI creates one GSI when missing and waits until it is ACTIVE.
+// DynamoDB accepts one index creation per UpdateTable call.
+func ensureGSI(ctx context.Context, client *awsdynamodb.Client, tableName string, gsi types.GlobalSecondaryIndex) error {
+	name := aws.ToString(gsi.IndexName)
+	out, err := client.DescribeTable(ctx, &awsdynamodb.DescribeTableInput{TableName: aws.String(tableName)})
+	if err != nil {
+		return fmt.Errorf("describe table for index %s: %w", name, err)
+	}
+	for _, existing := range out.Table.GlobalSecondaryIndexes {
+		if aws.ToString(existing.IndexName) == name {
+			return waitIndexActive(ctx, client, tableName, name)
+		}
+	}
+	defs := make([]types.AttributeDefinition, 0, len(gsi.KeySchema))
+	for _, k := range gsi.KeySchema {
+		defs = append(defs, types.AttributeDefinition{AttributeName: k.AttributeName, AttributeType: types.ScalarAttributeTypeS})
+	}
+	_, err = client.UpdateTable(ctx, &awsdynamodb.UpdateTableInput{
+		TableName:            aws.String(tableName),
+		AttributeDefinitions: defs,
+		GlobalSecondaryIndexUpdates: []types.GlobalSecondaryIndexUpdate{{
+			Create: &types.CreateGlobalSecondaryIndexAction{
+				IndexName:             gsi.IndexName,
+				KeySchema:             gsi.KeySchema,
+				Projection:            gsi.Projection,
+				ProvisionedThroughput: gsi.ProvisionedThroughput,
+			},
+		}},
+	})
+	if err != nil {
+		return fmt.Errorf("create index %s: %w", name, err)
+	}
+	return waitIndexActive(ctx, client, tableName, name)
+}
+
+func waitIndexActive(ctx context.Context, client *awsdynamodb.Client, tableName, name string) error {
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		desc, err := client.DescribeTable(ctx, &awsdynamodb.DescribeTableInput{TableName: aws.String(tableName)})
+		if err != nil {
+			return fmt.Errorf("describe while waiting for index %s: %w", name, err)
+		}
+		for _, gsi := range desc.Table.GlobalSecondaryIndexes {
+			if aws.ToString(gsi.IndexName) == name && gsi.IndexStatus == types.IndexStatusActive {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("timed out waiting for index %s on %s", name, tableName)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // EnsureAlertEventsTable creates the alert outbox table + deliveryDue GSI (Local/tests only).
