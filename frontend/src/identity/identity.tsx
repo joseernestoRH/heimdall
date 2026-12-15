@@ -29,6 +29,10 @@ interface IdentityValue {
   api: ApiClient;
   switchOwner: (next: string) => Promise<void>;
   switching: boolean;
+  mode: "dev" | "oidc";
+  owners: readonly string[];
+  subject: string | null;
+  email: string | null;
 }
 
 export type IdentityMode = "dev" | "oidc" | "none";
@@ -118,17 +122,34 @@ function DevIdentityProvider({ initialOwnerId, children }: { initialOwnerId: str
   // header from the httpOnly cookie. The client still receives ownerId so
   // query keys stay owner-scoped (AC-09) and sends Expected-Owner for mismatch detection.
   const value = useMemo(
-    () => ({ ownerId, api: createApiClient(ownerId), switchOwner, switching }),
+    () => ({
+      ownerId,
+      api: createApiClient(ownerId),
+      switchOwner,
+      switching,
+      mode: "dev" as const,
+      owners: [],
+      subject: null,
+      email: null,
+    }),
     [ownerId, switchOwner, switching],
   );
   return <IdentityContext value={value}>{children}</IdentityContext>;
 }
 
+const OIDC_CHANNEL = "heimdall.oidc.identity";
+
 function OidcIdentityProvider({
   initialOwnerId,
+  owners,
+  subject,
+  email,
   children,
 }: {
   initialOwnerId: string;
+  owners: readonly string[];
+  subject: string | null;
+  email: string | null;
   children: ReactNode;
 }) {
   const queryClient = useQueryClient();
@@ -137,27 +158,42 @@ function OidcIdentityProvider({
   const [switching, setSwitching] = useState(false);
   const ownerRef = useRef(ownerId);
   const switchGen = useRef(0);
+  const choices = useMemo(() => (owners.length > 0 ? owners : [initialOwnerId]), [owners, initialOwnerId]);
 
   useEffect(() => {
     ownerRef.current = ownerId;
   }, [ownerId]);
 
-  const switchOwner = useCallback(
-    async (next: string) => {
+  const applyOwner = useCallback(
+    async (next: string, persistCookie: boolean) => {
       const parsed = ownerIdSchema.parse(next);
-      if (parsed === ownerRef.current) return;
+      if (parsed === ownerRef.current && !persistCookie) return;
       const gen = ++switchGen.current;
       setSwitching(true);
       try {
         await queryClient.cancelQueries();
         queryClient.clear();
-        const result = await switchOidcOwner(parsed);
-        if (!result.ok) throw new Error(result.message);
-        if (gen !== switchGen.current) return;
-        setOwnerId(result.ownerId);
-        ownerRef.current = result.ownerId;
-        queryClient.clear();
-        router.refresh();
+        if (persistCookie) {
+          const result = await switchOidcOwner(parsed);
+          if (!result.ok) throw new Error(result.message);
+          if (gen !== switchGen.current) return;
+          setOwnerId(result.ownerId);
+          ownerRef.current = result.ownerId;
+          queryClient.clear();
+          router.refresh();
+          try {
+            const bc = new BroadcastChannel(OIDC_CHANNEL);
+            bc.postMessage({ ownerId: result.ownerId });
+            bc.close();
+          } catch {
+            /* BroadcastChannel unavailable */
+          }
+        } else {
+          if (gen !== switchGen.current) return;
+          setOwnerId(parsed);
+          ownerRef.current = parsed;
+          queryClient.clear();
+        }
       } finally {
         if (gen === switchGen.current) setSwitching(false);
       }
@@ -165,9 +201,43 @@ function OidcIdentityProvider({
     [queryClient, router],
   );
 
+  const switchOwner = useCallback(
+    async (next: string) => {
+      const parsed = ownerIdSchema.parse(next);
+      if (parsed === ownerRef.current) return;
+      if (!choices.includes(parsed)) throw new Error("That owner is not available for this session.");
+      await applyOwner(parsed, true);
+    },
+    [applyOwner, choices],
+  );
+
+  useEffect(() => {
+    let bc: BroadcastChannel | null = null;
+    try {
+      bc = new BroadcastChannel(OIDC_CHANNEL);
+      bc.onmessage = (ev: MessageEvent<{ ownerId?: string }>) => {
+        const next = ev.data?.ownerId;
+        if (typeof next !== "string" || next === ownerRef.current) return;
+        void applyOwner(next, false);
+      };
+    } catch {
+      /* ignore */
+    }
+    return () => bc?.close();
+  }, [applyOwner]);
+
   const value = useMemo(
-    () => ({ ownerId, api: createApiClient(ownerId), switchOwner, switching }),
-    [ownerId, switchOwner, switching],
+    () => ({
+      ownerId,
+      api: createApiClient(ownerId),
+      switchOwner,
+      switching,
+      mode: "oidc" as const,
+      owners: choices,
+      subject,
+      email,
+    }),
+    [ownerId, switchOwner, switching, choices, subject, email],
   );
   return <IdentityContext value={value}>{children}</IdentityContext>;
 }
@@ -177,18 +247,28 @@ export function IdentityProvider({
   mode = isDevRuntime() ? "dev" : "none",
   initialOwnerId,
   authenticated = true,
+  owners = [],
+  subject = null,
+  email = null,
   children,
 }: {
   mode?: IdentityMode;
   initialOwnerId: string;
   authenticated?: boolean;
+  owners?: readonly string[];
+  subject?: string | null;
+  email?: string | null;
   children: ReactNode;
 }) {
   if (mode === "oidc") {
     if (!authenticated) return <LoginGate />;
-    return <OidcIdentityProvider initialOwnerId={initialOwnerId}>{children}</OidcIdentityProvider>;
+    return (
+      <OidcIdentityProvider initialOwnerId={initialOwnerId} owners={owners} subject={subject} email={email}>
+        {children}
+      </OidcIdentityProvider>
+    );
   }
-  if (mode === "dev" || isDevRuntime()) {
+  if (mode === "dev") {
     return <DevIdentityProvider initialOwnerId={initialOwnerId}>{children}</DevIdentityProvider>;
   }
   return <ProductionBlocked />;
@@ -210,7 +290,16 @@ export function TestIdentityProvider({
   children: ReactNode;
 }) {
   const value = useMemo(
-    () => ({ ownerId, api, switchOwner: async () => undefined, switching: false }),
+    () => ({
+      ownerId,
+      api,
+      switchOwner: async () => undefined,
+      switching: false,
+      mode: "dev" as const,
+      owners: [],
+      subject: null,
+      email: null,
+    }),
     [ownerId, api],
   );
   return <IdentityContext value={value}>{children}</IdentityContext>;

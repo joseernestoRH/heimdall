@@ -1,17 +1,27 @@
 import { cookies } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 import { DEFAULT_DEV_OWNER, DEV_OWNER_COOKIE } from "@/identity/dev-cookie";
-import { authMode } from "@/identity/oidc/config";
-import { openSession, SESSION_COOKIE } from "@/identity/oidc/session";
 import { ownerIdSchema } from "@/identity/identity-schema";
+import { authMode, oidcConfig } from "@/identity/oidc/config";
+import { refreshSession } from "@/identity/oidc/refresh";
+import {
+  accessTokenExpiring,
+  clearSessionCookie,
+  openSession,
+  readNamed,
+  sealSession,
+  SESSION_COOKIE,
+  sessionCookieMaxAge,
+  sessionIsActive,
+  writeNamed,
+} from "@/identity/oidc/session";
 import { MAX_PROXY_BODY_BYTES, ProxyBodyError, readBoundedBody } from "@/lib/proxyBody";
-import { EXPECTED_OWNER_HEADER, requireExpectedOwner } from "@/lib/proxyIdentity";
-import { validateDevUpstream } from "@/lib/proxyUpstream";
+import { EXPECTED_OWNER_HEADER, requireExpectedOwner, upstreamProxyHeaders } from "@/lib/proxyIdentity";
+import { validateDevUpstream, validateOidcUpstream } from "@/lib/proxyUpstream";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const OWNER_HEADER = "X-Heimdall-Owner-Id";
 export { EXPECTED_OWNER_HEADER };
 const PROXY_TIMEOUT_MS = 20_000;
 
@@ -19,27 +29,58 @@ function defaultUpstream(): string {
   return process.env.HEIMDALL_API_PROXY ?? "http://127.0.0.1:8080";
 }
 
-async function resolveIdentity(req: NextRequest): Promise<
-  | { ok: true; ownerId: string; bearer?: string }
-  | { ok: false; status: number; code: string; message: string }
-> {
+interface SessionSeal {
+  value: string;
+  maxAge: number;
+}
+
+type ResolvedIdentity =
+  | { ok: true; ownerId: string; bearer?: string; seal?: SessionSeal }
+  | { ok: false; status: number; code: string; message: string; clearSession?: boolean; seal?: SessionSeal };
+
+async function resolveIdentity(req: NextRequest): Promise<ResolvedIdentity> {
   const mode = authMode();
   if (mode === "oidc") {
-    const secret = process.env.HEIMDALL_SESSION_SECRET ?? "";
+    const { secret } = oidcConfig();
+    if (!secret || secret.length < 16) {
+      return { ok: false, status: 500, code: "misconfigured", message: "OIDC session is not configured." };
+    }
     const jar = await cookies();
-    const raw = jar.get(SESSION_COOKIE)?.value;
-    if (!raw || !secret) {
-      return { ok: false, status: 401, code: "unauthorized", message: "Sign in required." };
+    const raw = readNamed(jar, SESSION_COOKIE);
+    const session = raw ? openSession(raw, secret) : null;
+    if (!session || !sessionIsActive(session)) {
+      return {
+        ok: false,
+        status: 401,
+        code: "unauthorized",
+        message: "Sign in required.",
+        clearSession: Boolean(raw),
+      };
     }
-    const session = openSession(raw, secret);
-    if (!session) {
-      return { ok: false, status: 401, code: "unauthorized", message: "Session expired." };
+
+    let current = session;
+    let seal: SessionSeal | undefined;
+    if (accessTokenExpiring(current)) {
+      const next = await refreshSession(current);
+      if (next) {
+        current = next;
+        seal = { value: sealSession(next, secret), maxAge: sessionCookieMaxAge(next) };
+      } else if (current.expiresAt <= Date.now()) {
+        return {
+          ok: false,
+          status: 401,
+          code: "unauthorized",
+          message: "Session expired. Sign in again.",
+          clearSession: true,
+        };
+      }
     }
-    const identity = requireExpectedOwner(req.headers.get(EXPECTED_OWNER_HEADER), session.ownerId);
+
+    const identity = requireExpectedOwner(req.headers.get(EXPECTED_OWNER_HEADER), current.ownerId);
     if (!identity.ok) {
-      return { ok: false, status: identity.status, code: identity.code, message: identity.message };
+      return { ok: false, status: identity.status, code: identity.code, message: identity.message, seal };
     }
-    return { ok: true, ownerId: session.ownerId, bearer: session.accessToken };
+    return { ok: true, ownerId: current.ownerId, bearer: current.accessToken, seal };
   }
 
   if (process.env.NODE_ENV === "production") {
@@ -62,6 +103,12 @@ async function resolveIdentity(req: NextRequest): Promise<
   return { ok: true, ownerId };
 }
 
+function stamp(res: NextResponse, resolved: ResolvedIdentity): NextResponse {
+  if (resolved.seal) writeNamed(res.cookies, SESSION_COOKIE, resolved.seal.value, resolved.seal.maxAge);
+  if (!resolved.ok && resolved.clearSession) clearSessionCookie(res.cookies);
+  return res;
+}
+
 async function proxy(req: NextRequest, path: string[]): Promise<Response> {
   // Deadline covers body read + upstream round-trip so slow uploads cannot hang.
   const timeout = AbortSignal.timeout(PROXY_TIMEOUT_MS);
@@ -69,7 +116,8 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
 
   let upstreamBase: URL;
   try {
-    upstreamBase = validateDevUpstream(defaultUpstream());
+    const raw = defaultUpstream();
+    upstreamBase = authMode() === "oidc" ? validateOidcUpstream(raw) : validateDevUpstream(raw);
   } catch (err) {
     return NextResponse.json(
       { error: { code: "misconfigured", message: err instanceof Error ? err.message : "invalid upstream" } },
@@ -79,26 +127,15 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
 
   const resolved = await resolveIdentity(req);
   if (!resolved.ok) {
-    return NextResponse.json(
-      { error: { code: resolved.code, message: resolved.message } },
-      { status: resolved.status },
+    return stamp(
+      NextResponse.json({ error: { code: resolved.code, message: resolved.message } }, { status: resolved.status }),
+      resolved,
     );
   }
-  const { ownerId, bearer } = resolved;
 
   const target = new URL(`/api/v1/${path.map(encodeURIComponent).join("/")}`, upstreamBase);
   target.search = req.nextUrl.search;
-
-  const headers = new Headers();
-  const contentType = req.headers.get("content-type");
-  if (contentType) headers.set("content-type", contentType);
-  const ifMatch = req.headers.get("if-match");
-  if (ifMatch) headers.set("if-match", ifMatch);
-  const accept = req.headers.get("accept");
-  if (accept) headers.set("accept", accept);
-  // Server-injected identity; ignore any client-supplied owner/Authorization.
-  headers.set(OWNER_HEADER, ownerId);
-  if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
+  const headers = upstreamProxyHeaders(req.headers, resolved.ownerId, resolved.bearer);
 
   let body: ArrayBuffer | null = null;
   if (req.method !== "GET" && req.method !== "HEAD") {
@@ -107,20 +144,23 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
     } catch (err) {
       if (err instanceof ProxyBodyError) {
         if (err.status === 499 || signal.aborted) {
-          return new NextResponse(null, { status: 499 });
+          return stamp(new NextResponse(null, { status: 499 }), resolved);
         }
-        return NextResponse.json(
-          {
-            error: {
-              code: err.status === 413 ? "payload_too_large" : "bad_request",
-              message: err.message,
+        return stamp(
+          NextResponse.json(
+            {
+              error: {
+                code: err.status === 413 ? "payload_too_large" : "bad_request",
+                message: err.message,
+              },
             },
-          },
-          { status: err.status === 413 ? 413 : 400 },
+            { status: err.status === 413 ? 413 : 400 },
+          ),
+          resolved,
         );
       }
       if (signal.aborted) {
-        return new NextResponse(null, { status: 499 });
+        return stamp(new NextResponse(null, { status: 499 }), resolved);
       }
       throw err;
     }
@@ -143,17 +183,23 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
     upstream = await fetch(target, init);
   } catch {
     if (req.signal?.aborted) {
-      return new NextResponse(null, { status: 499 });
+      return stamp(new NextResponse(null, { status: 499 }), resolved);
     }
     if (timeout.aborted) {
-      return NextResponse.json(
-        { error: { code: "timeout", message: "Heimdall API did not respond in time." } },
-        { status: 504 },
+      return stamp(
+        NextResponse.json(
+          { error: { code: "timeout", message: "Heimdall API did not respond in time." } },
+          { status: 504 },
+        ),
+        resolved,
       );
     }
-    return NextResponse.json(
-      { error: { code: "network", message: "Heimdall API is unreachable. Is the local backend running?" } },
-      { status: 502 },
+    return stamp(
+      NextResponse.json(
+        { error: { code: "network", message: "Heimdall API is unreachable. Is the local backend running?" } },
+        { status: 502 },
+      ),
+      resolved,
     );
   }
 
@@ -161,7 +207,7 @@ async function proxy(req: NextRequest, path: string[]): Promise<Response> {
   const ct = upstream.headers.get("content-type");
   if (ct) out.headers.set("content-type", ct);
   out.headers.set("cache-control", "no-store");
-  return out;
+  return stamp(out, resolved);
 }
 
 type Ctx = { params: Promise<{ path: string[] }> };
