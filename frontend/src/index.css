@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Heimdall semantic tokens. Status colors come in two variants per theme:
+ *   --status-*     fills for icons, chart marks and bars (>= 3:1 on panels)
+ *   --status-*-fg  text on panels (>= 4.5:1, WCAG AA)
+ * Status is never conveyed by color alone; components pair it with an icon
+ * and a text label.
+ */
+:root {
+  --radius: 0.5rem;
+
+  --background: #f4f6fa;
+  --foreground: #0b111b;
+  --card: #ffffff;
+  --card-foreground: #0b111b;
+  --popover: #ffffff;
+  --popover-foreground: #0b111b;
+  --primary: #0369a1;
+  --primary-foreground: #ffffff;
+  --secondary: #e8edf4;
+  --secondary-foreground: #0f1a2a;
+  --muted: #eef2f7;
+  --muted-foreground: #4b5a6e;
+  --accent: #e3ecf6;
+  --accent-foreground: #0f1a2a;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --border: #d5dde8;
+  --input: #c3cedc;
+  --ring: #0284c7;
+  --brand: #0ea5e9;
+  --chart-line: #0284c7;
+  --chart-grid: #e2e8f0;
+  --chart-axis: #4b5a6e;
+
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0b111b;
+
+  --status-healthy: #16a34a;
+  --status-healthy-fg: #15803d;
+  --status-unhealthy: #dc2626;
+  --status-unhealthy-fg: #b91c1c;
+  --status-unknown: #d97706;
+  --status-unknown-fg: #b45309;
+  --status-neutral: #64748b;
+  --status-neutral-fg: #475569;
+  --status-missing: #cbd5e1;
+}
+
+.dark {
+  --background: #0b111b;
+  --foreground: #e6edf5;
+  --card: #131d2b;
+  --card-foreground: #e6edf5;
+  --popover: #172235;
+  --popover-foreground: #e6edf5;
+  --primary: #0ea5e9;
+  --primary-foreground: #04121c;
+  --secondary: #1b2738;
+  --secondary-foreground: #e6edf5;
+  --muted: #182334;
+  --muted-foreground: #9aa8bb;
+  --accent: #1d2a3d;
+  --accent-foreground: #e6edf5;
+  --destructive: #ef4444;
+  --destructive-foreground: #1b0505;
+  --border: #263244;
+  --input: #314158;
+  --ring: #38bdf8;
+  --brand: #0ea5e9;
+  --chart-line: #38bdf8;
+  --chart-grid: #1f2b3c;
+  --chart-axis: #9aa8bb;
+
+  --sidebar: #0e1622;
+  --sidebar-foreground: #e6edf5;
+
+  --status-healthy: #22c55e;
+  --status-healthy-fg: #4ade80;
+  --status-unhealthy: #ef4444;
+  --status-unhealthy-fg: #f87171;
+  --status-unknown: #f59e0b;
+  --status-unknown-fg: #fbbf24;
+  --status-neutral: #64748b;
+  --status-neutral-fg: #a3b1c4;
+  --status-missing: #2a3648;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+
+  --color-healthy: var(--status-healthy);
+  --color-healthy-fg: var(--status-healthy-fg);
+  --color-unhealthy: var(--status-unhealthy);
+  --color-unhealthy-fg: var(--status-unhealthy-fg);
+  --color-unknown: var(--status-unknown);
+  --color-unknown-fg: var(--status-unknown-fg);
+  --color-neutral: var(--status-neutral);
+  --color-neutral-fg: var(--status-neutral-fg);
+  --color-missing: var(--status-missing);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

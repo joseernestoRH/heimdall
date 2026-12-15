@@ -1,0 +1,38 @@
+import { Compass, TriangleAlert } from "lucide-react";
+import { Link } from "react-router";
+import { EmptyState } from "@/components/states/States";
+import { Button } from "@/components/ui/button";
+
+export function NotFoundPage() {
+  return (
+    <EmptyState
+      title="Page not found"
+      icon={<Compass aria-hidden className="size-5" />}
+      action={
+        <Button asChild variant="outline" size="sm">
+          <Link to="/">Back to overview</Link>
+        </Button>
+      }
+    >
+      The address does not match any console page.
+    </EmptyState>
+  );
+}
+
+export function RouteErrorPage() {
+  return (
+    <main className="grid min-h-dvh place-items-center p-6">
+      <EmptyState
+        title="Something went wrong"
+        icon={<TriangleAlert aria-hidden className="size-5" />}
+        action={
+          <Button variant="outline" size="sm" onClick={() => window.location.assign("/")}>
+            Reload console
+          </Button>
+        }
+      >
+        The console hit an unexpected error while rendering this page. No data was changed.
+      </EmptyState>
+    </main>
+  );
+}
