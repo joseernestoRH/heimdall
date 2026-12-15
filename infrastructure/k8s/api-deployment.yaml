@@ -16,12 +16,9 @@ metadata:
 spec:
   # Must stay 1. A second pod runs a second scheduler.
   replicas: 1
-  # maxSurge 0 and maxUnavailable 1 never run two pods during rollout.
+  # Recreate: tear down the scheduler pod before starting the replacement.
   strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 0
-      maxUnavailable: 1
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: heimdall
@@ -34,10 +31,10 @@ spec:
         app.kubernetes.io/part-of: heimdall
     spec:
       automountServiceAccountToken: false
-      # Same order of magnitude as HEIMDALL_SHUTDOWN_TIMEOUT (30s).
-      # The process handles SIGTERM inside that budget; kubelet sends
-      # SIGKILL when this grace period ends.
-      terminationGracePeriodSeconds: 30
+      # 5s preStop plus the 30s process drain (HEIMDALL_SHUTDOWN_TIMEOUT).
+      # preStop counts toward this grace period. SIGTERM is sent after the
+      # sleep; SIGKILL follows when the grace period ends.
+      terminationGracePeriodSeconds: 35
       securityContext:
         runAsNonRoot: true
         seccompProfile:
@@ -89,6 +86,10 @@ spec:
             capabilities:
               drop:
                 - ALL
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sleep", "5"]
           resources:
             requests:
               cpu: 100m

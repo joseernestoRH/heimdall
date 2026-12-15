@@ -17,10 +17,14 @@ Wait until `heimdall-api` is healthy, then confirm seed completed:
 docker logs heimdall-demo-seed
 ```
 
-Console: http://localhost:3000  
+Every published host port is bound to `127.0.0.1` only: DynamoDB `8000`, API `8080`, Keycloak `8081`, console `3000`, fixture control `19090`, webhook control `19091`.
+
+Console: http://localhost:3000 (OIDC redirect host; it resolves to that loopback bind)  
 Keycloak: http://localhost:8081 (admin / `admin-demo-pass`)  
-Fixture control (host loopback only): http://127.0.0.1:19090  
-Webhook control (host loopback only): http://127.0.0.1:19091  
+API: http://127.0.0.1:8080  
+DynamoDB Local: http://127.0.0.1:8000  
+Fixture control: http://127.0.0.1:19090  
+Webhook control: http://127.0.0.1:19091  
 
 ## Local-only credentials
 
@@ -91,25 +95,55 @@ curl -s -X POST http://127.0.0.1:19091/v1/reset
 
 Deliveries are produced by the real outbox poller after incident open/resolve.
 
-## Idempotent seed / reset
+## Idempotent seed
 
-- Seed creates monitors only when missing (by name) via the API + Keycloak token.
-- Normal restart keeps DynamoDB Local data **only while the dynamodb-local container persists**; this Compose uses in-memory DynamoDB Local — **container recreate loses history**. For restart-without-data-loss demos, avoid `docker compose down -v` and keep the dynamodb container running (`docker restart heimdall-api`).
-- Destructive reset: `docker compose --profile demo down` (and optionally remove images). Documented as destructive.
+Seed creates monitors only when missing (by name) via the API and a Keycloak token. Re-running the seed container is safe.
+
+## Persistence
+
+DynamoDB Local is file-backed. The Compose service uses `-dbPath /data` on the named volume `demo-dynamodb-data`. It does not use `-inMemory`.
+
+Subject→owner memberships use `HEIMDALL_MEMBERSHIP_STORE=dynamodb` (`heimdall-memberships`). On demo boot the API seeds that table from `HEIMDALL_MEMBERSHIPS`; session owners come from `GET /api/v1/me`, not a UI map.
+
+Monitors, checks, incidents, and memberships survive:
+
+- `docker restart heimdall-api`
+- recreating the `dynamodb-local` container while the named volume is kept
+
+`docker compose --profile demo down` stops the stack and keeps `demo-dynamodb-data`.
+
+## Reset
+
+Reset deletes the DynamoDB volume and all demo history:
+
+```bash
+docker compose --profile demo down -v
+```
+
+That command removes containers, the demo network, and the `demo-dynamodb-data` volume. The next `up` starts empty and seed creates monitors again. Omit `-v` when you only want to stop the stack.
 
 ## Teardown
+
+Stop without deleting stored checks:
 
 ```bash
 docker compose --profile demo down
 ```
+
+Delete stored checks as well: use the reset command above (`down -v`).
 
 ## Security notes
 
 - Isolated `heimdall-demo` network with fixed IPs.
 - Exact IP:port allowlist only; no CIDR/private-range bypass; no user-controlled allowlist API.
 - Fixture HTTP (not TLS) is a **local lab exception**; production retains TLS verification.
-- Control planes published only on host `127.0.0.1`.
+- Every published host port is bound to `127.0.0.1` (8000, 8080, 8081, 3000, 19090, 19091).
+- Console OIDC client is confidential (`client_secret_post`); the Keycloak secret and `HEIMDALL_OIDC_CLIENT_SECRET` are local fixtures only.
 - AWS plan-only and OpenShift cluster smoke remain separately authorized.
+
+## Browser E2E
+
+Playwright project `demo-lab` signs in through the console’s Authorization Code + PKCE redirect (Keycloak username/password form). It does not use the token password grant. Gate: `HEIMDALL_E2E_DEMO=1` with this Compose profile already running. CI runs that project from `.github/workflows/demo-lab.yml`.
 
 ## Learning exercise (Module H)
 

@@ -55,11 +55,35 @@ func (c Config) ValidateAuthMode() error {
 		if c.DevOwnerAuth {
 			return fmt.Errorf("%s=%s forbids %s=true", envAuthMode, AuthModeOIDC, envDevOwnerAuth)
 		}
+		switch c.MembershipStore {
+		case MembershipStoreMemory, MembershipStoreDynamoDB, "":
+		default:
+			return fmt.Errorf("invalid %s: %q", envMembershipStore, c.MembershipStore)
+		}
+		if c.MembershipStore == MembershipStoreDynamoDB && strings.TrimSpace(c.DynamoDBMembershipsTable) == "" {
+			return fmt.Errorf("%s=%s requires %s", envMembershipStore, MembershipStoreDynamoDB, envDynamoDBMembershipsTable)
+		}
+		if c.Hosted && c.MembershipStore != MembershipStoreDynamoDB {
+			return fmt.Errorf("%s=true requires %s=%s", envHosted, envMembershipStore, MembershipStoreDynamoDB)
+		}
 	}
 	if c.AuthMode == AuthModeDev && !c.DevOwnerAuth {
 		return fmt.Errorf("%s=%s requires %s=true", envAuthMode, AuthModeDev, envDevOwnerAuth)
 	}
 	return nil
+}
+
+func parseMembershipStore(raw string, hosted bool) (string, error) {
+	_ = hosted
+	value := strings.ToLower(strings.TrimSpace(raw))
+	switch value {
+	case "":
+		return MembershipStoreMemory, nil
+	case MembershipStoreMemory, MembershipStoreDynamoDB:
+		return value, nil
+	default:
+		return "", fmt.Errorf("invalid %s: %q (want %s or %s)", envMembershipStore, raw, MembershipStoreMemory, MembershipStoreDynamoDB)
+	}
 }
 
 func parseAuthMode(raw string, devOwnerAuth bool) (string, error) {

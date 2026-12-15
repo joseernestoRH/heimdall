@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	stdhttp "net/http"
 	"strings"
 
@@ -79,12 +80,16 @@ func (a AuthDeps) handleOIDC(w stdhttp.ResponseWriter, r *stdhttp.Request, next 
 	}
 	mem, err := a.Memberships.Get(r.Context(), principal.Subject, owner)
 	if err != nil {
-		if a.Auditor != nil {
-			a.Auditor.Record(r.Context(), ports.AuditEvent{
-				Actor: principal.Subject, Action: "authz.deny", Resource: "owner", ResourceID: owner, Result: "forbidden",
-			})
+		if errors.Is(err, ports.ErrNotFound) {
+			if a.Auditor != nil {
+				a.Auditor.Record(r.Context(), ports.AuditEvent{
+					Actor: principal.Subject, Action: "authz.deny", Resource: "owner", ResourceID: owner, Result: "forbidden",
+				})
+			}
+			writeError(w, stdhttp.StatusForbidden, codeUnauthorized, "no membership for requested owner", nil)
+			return
 		}
-		writeError(w, stdhttp.StatusForbidden, codeUnauthorized, "no membership for requested owner", nil)
+		writeError(w, stdhttp.StatusInternalServerError, codeInternal, "membership lookup failed", nil)
 		return
 	}
 	ctx := withOwner(r.Context(), owner)

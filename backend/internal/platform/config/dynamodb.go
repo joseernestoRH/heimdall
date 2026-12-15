@@ -73,6 +73,14 @@ func (c Config) validateStoreConsistency() error {
 	default:
 		return fmt.Errorf("invalid monitor store %q", c.MonitorStore)
 	}
+	if c.MembershipStore == MembershipStoreDynamoDB {
+		if c.MonitorStore != MonitorStoreDynamoDB {
+			return fmt.Errorf("%s=%s requires %s=%s", envMembershipStore, MembershipStoreDynamoDB, envMonitorStore, MonitorStoreDynamoDB)
+		}
+		if strings.TrimSpace(c.DynamoDBMembershipsTable) == "" {
+			return fmt.Errorf("%s=%s requires %s", envMembershipStore, MembershipStoreDynamoDB, envDynamoDBMembershipsTable)
+		}
+	}
 	return nil
 }
 

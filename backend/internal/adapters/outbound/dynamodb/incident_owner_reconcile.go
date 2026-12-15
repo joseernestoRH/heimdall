@@ -61,7 +61,15 @@ func (r *IncidentRepository) ReconcileMissingOwnerAttributes(ctx context.Context
 	page := ports.IncidentOwnerReconcilePage{Examined: len(out.Items)}
 	for _, raw := range out.Items {
 		sk, _ := raw[attrIncSK].(*types.AttributeValueMemberS)
-		if sk == nil || sk.Value == openPointerSK || sk.Value == trackerSK {
+		mon := ""
+		if v, ok := raw[attrIncMonitorID].(*types.AttributeValueMemberS); ok {
+			mon = v.Value
+		}
+		skVal := ""
+		if sk != nil {
+			skVal = sk.Value
+		}
+		if skipOwnerReconcileItem(mon, skVal) {
 			continue
 		}
 		inc, err := fromIncidentItemMap(raw)
@@ -201,6 +209,16 @@ func (r *IncidentRepository) SetMonitorOwnerLookup(fn MonitorOwnerFunc) {
 // SetDryRun makes ReconcileMissingOwnerAttributes non-mutating (scan + count only).
 func (r *IncidentRepository) SetDryRun(dry bool) {
 	r.ownerReconcileDryRun = dry
+}
+
+// skipOwnerReconcileItem ignores pointer, tracker, and migration checkpoint
+// or marker items so a checkpoint stored in the incidents table is not
+// parsed as an incident history row.
+func skipOwnerReconcileItem(monitorID, sk string) bool {
+	if sk == "" || sk == openPointerSK || sk == trackerSK || sk == MigrationCheckpointSK || sk == MigrationMarkerSK {
+		return true
+	}
+	return monitorID == MigrationPartitionValue || strings.HasPrefix(monitorID, "MIGRATION#")
 }
 
 func encodeOwnerReconcileCursor(c ownerReconcileCursor) string {

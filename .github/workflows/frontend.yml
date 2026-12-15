@@ -72,7 +72,8 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       # Local synthetic fixture stack only; the scheduler is disabled, so no
-      # outbound probes run.
+      # outbound probes run. Demo Lab (Keycloak PKCE, real probes, persisted
+      # DynamoDB) is .github/workflows/demo-lab.yml — too heavy for this job.
       - name: Playwright e2e
         run: npm run e2e
 

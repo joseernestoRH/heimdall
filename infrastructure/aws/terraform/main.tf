@@ -55,6 +55,7 @@ module "iam" {
   checks_table_arn       = module.dynamodb.checks_table_arn
   incidents_table_arn    = module.dynamodb.incidents_table_arn
   alert_events_table_arn = module.dynamodb.alert_events_table_arn
+  memberships_table_arn  = module.dynamodb.memberships_table_arn
 
   api_log_group_arn = module.observability.api_log_group_arn
   web_log_group_arn = module.observability.web_log_group_arn
@@ -98,6 +99,9 @@ module "ecs" {
   checks_table_name       = module.dynamodb.table_names.checks
   incidents_table_name    = module.dynamodb.table_names.incidents
   alert_events_table_name = module.dynamodb.table_names.alert_events
+  memberships_table_name  = module.dynamodb.table_names.memberships
+  memberships             = var.memberships
+  owner_monitor_quota     = var.owner_monitor_quota
 
   webhook_secret_arn     = module.secrets.webhook_secret_arn
   session_secret_arn     = module.secrets.session_secret_arn

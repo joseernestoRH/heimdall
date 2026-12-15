@@ -10,7 +10,7 @@ Operators need RED metrics, request correlation and scheduler/outbox health with
 1. Instrument with **OpenTelemetry** Go/JS SDKs exporting OTLP (collector optional).
 2. Metrics: request duration/count by route template + status class; scheduler lag; check duration; outbox backlog; reconcile/migration health.
 3. **Forbidden as metric labels:** owner IDs, raw URLs, tokens.
-4. Bounded export queue; on exporter failure drop/oldest with logged warning — never block request path unbounded.
+4. Bounded export queue; on saturation or exporter failure drop the incoming batch, count it, and log a warning — never block the request path.
 5. Readiness reports dependency/migration state; liveness is process-only.
 6. CloudWatch dashboards/alarms defined as IaC/docs; live apply gated.
 

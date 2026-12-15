@@ -7,6 +7,7 @@ import { refreshSession } from "@/identity/oidc/refresh";
 import {
   accessTokenExpiring,
   clearSessionCookie,
+  isLegacyPlaintextSeal,
   openSession,
   readNamed,
   sealSession,
@@ -74,6 +75,9 @@ async function resolveIdentity(req: NextRequest): Promise<ResolvedIdentity> {
           clearSession: true,
         };
       }
+    }
+    if (!seal && raw && isLegacyPlaintextSeal(raw)) {
+      seal = { value: sealSession(current, secret), maxAge: sessionCookieMaxAge(current) };
     }
 
     const identity = requireExpectedOwner(req.headers.get(EXPECTED_OWNER_HEADER), current.ownerId);

@@ -8,9 +8,14 @@
 #   docker compose --profile demo up -d --build
 #   docker compose --profile local up -d --build
 #
-# DynamoDB Local is development-only. Demo fixture SSRF exceptions require a
-# demolab-tagged API image and exact IP:port allowlist — never a global bypass.
+# DynamoDB Local is development-only and file-backed (named volume
+# demo-dynamodb-data). It is not -inMemory. Demo fixture SSRF exceptions
+# require a demolab-tagged API image and an exact IP:port allowlist — never a
+# global bypass. Every published host port is bound to 127.0.0.1.
 # AWS plan-only boundary unchanged: this file does not create cloud resources.
+#
+# Destructive demo reset (deletes demo-dynamodb-data):
+#   docker compose --profile demo down -v
 
 name: heimdall
 
@@ -27,9 +32,15 @@ services:
   dynamodb-local:
     image: amazon/dynamodb-local:2.5.2
     container_name: heimdall-dynamodb-local
-    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    # File store on the named volume. A fresh named volume is root-owned; this
+    # local fixture runs as root so DynamoDB Local can write /data. Heimdall
+    # API and web images stay non-root. Not -inMemory.
+    user: "0:0"
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/data"]
+    volumes:
+      - demo-dynamodb-data:/data
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     networks:
       - default
       - demo
@@ -44,7 +55,7 @@ services:
     env_file:
       - ./env/dex.env
     ports:
-      - "5556:5556"
+      - "127.0.0.1:5556:5556"
     networks:
       - default
 
@@ -58,7 +69,7 @@ services:
     volumes:
       - ./keycloak/realm-heimdall.json:/opt/keycloak/data/import/realm-heimdall.json:ro
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"
     networks:
       demo:
         ipv4_address: 172.28.0.30
@@ -114,7 +125,7 @@ services:
     env_file:
       - ./env/api.env
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       dynamodb-local:
         condition: service_started
@@ -140,7 +151,7 @@ services:
     env_file:
       - ./env/demo-api.env
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       dynamodb-local:
         condition: service_started
@@ -174,7 +185,7 @@ services:
     env_file:
       - ./env/web.env
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       heimdall-api:
         condition: service_healthy
@@ -204,7 +215,7 @@ services:
     env_file:
       - ./env/demo-web.env
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       heimdall-api-demo:
         condition: service_healthy
@@ -243,3 +254,7 @@ services:
     entrypoint: ["/bin/sh", "/seed.sh"]
     networks:
       - demo
+
+volumes:
+  # File-backed DynamoDB Local. `docker compose --profile demo down -v` deletes it.
+  demo-dynamodb-data:

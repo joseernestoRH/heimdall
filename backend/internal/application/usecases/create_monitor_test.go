@@ -3,7 +3,9 @@ package usecases
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -136,6 +138,31 @@ func (r *fakeRepo) ReconcileMissingSchedules(_ context.Context, now time.Time, c
 
 func (r *fakeRepo) ListMonitorIDs(context.Context, string, int) (ports.MonitorIDPage, error) {
 	return ports.MonitorIDPage{}, nil
+}
+
+func (r *fakeRepo) CreateUnderQuota(ctx context.Context, m monitor.Monitor, maxPerOwner int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if maxPerOwner > 0 {
+		n := 0
+		for _, existing := range r.items {
+			if existing.OwnerID == m.OwnerID {
+				n++
+				if n >= maxPerOwner {
+					return ports.ErrQuotaExceeded
+				}
+			}
+		}
+	}
+	r.creates++
+	if r.createErr != nil {
+		return r.createErr
+	}
+	if _, exists := r.items[m.ID]; exists {
+		return ports.ErrConflict
+	}
+	r.items[m.ID] = m
+	return nil
 }
 
 func TestCreateMonitorPersistsNormalizedConfiguration(t *testing.T) {
@@ -303,3 +330,49 @@ func TestCreateMonitorHonorsCanceledContext(t *testing.T) {
 		t.Fatal("canceled context should not persist")
 	}
 }
+
+func TestCreateMonitorConcurrentQuotaIsAtomic(t *testing.T) {
+	repo := newFakeRepo()
+	var seq atomic.Uint64
+	ids := idSeq{next: &seq}
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, ids, 5)
+
+	var wg sync.WaitGroup
+	var okCount, quotaCount atomic.Int32
+	for i := 0; i < 40; i++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			_, err := uc.Execute(context.Background(), CreateMonitorInput{
+				OwnerID:  "owner-a",
+				Name:     "m",
+				URL:      "https://example.com/health",
+				Interval: 30 * time.Second,
+				Timeout:  5 * time.Second,
+			})
+			switch {
+			case err == nil:
+				okCount.Add(1)
+			case errors.Is(err, ports.ErrQuotaExceeded):
+				quotaCount.Add(1)
+			default:
+				t.Errorf("unexpected err: %v", err)
+			}
+			_ = n
+		}(i)
+	}
+	wg.Wait()
+	if okCount.Load() != 5 {
+		t.Fatalf("created=%d want 5", okCount.Load())
+	}
+	if quotaCount.Load() != 35 {
+		t.Fatalf("quota=%d want 35", quotaCount.Load())
+	}
+}
+
+type idSeq struct{ next *atomic.Uint64 }
+
+func (s idSeq) NewID() (string, error) {
+	return fmt.Sprintf("id-%d", s.next.Add(1)), nil
+}
+

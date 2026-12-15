@@ -28,6 +28,19 @@ describe("auth mode", () => {
     );
     expect(oidcReady({ ...base, NODE_ENV: "production", HEIMDALL_AUTH_MODE: "oidc" })).toBe(true);
   });
+
+  it("requires a client secret for confidential client auth and when a secret is set", () => {
+    const oidc = { ...base, NODE_ENV: "production" as const, HEIMDALL_AUTH_MODE: "oidc" };
+    expect(oidcReady({ ...oidc, HEIMDALL_OIDC_CLIENT_AUTH: "client_secret_post" })).toBe(false);
+    expect(oidcReady({ ...oidc, HEIMDALL_OIDC_CLIENT_SECRET: "short" })).toBe(false);
+    expect(
+      oidcReady({
+        ...oidc,
+        HEIMDALL_OIDC_CLIENT_AUTH: "client_secret_post",
+        HEIMDALL_OIDC_CLIENT_SECRET: "demo-console-client-secret-local-only",
+      }),
+    ).toBe(true);
+  });
 });
 
 describe("acceptedEndSession", () => {

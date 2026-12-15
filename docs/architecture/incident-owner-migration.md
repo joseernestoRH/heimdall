@@ -1,7 +1,7 @@
 # Pre-T010 incident owner attribute migration
 
-**Status:** Procedure documented for T010; do not run against production until T010 is authorized.  
-**Related:** [ADR-0004](../adr/0004-console-read-models.md), [DynamoDB data model](./dynamodb-data-model.md), issue [#11](https://github.com/joseernestoRH/heimdall/issues/11) (T010).
+**Status:** Command and readiness gate are in the API image. Do not run against production until José authorizes the migration. This procedure does not apply Terraform.  
+**Related:** [ADR-0004](../adr/0004-console-read-models.md), [DynamoDB data model](./dynamodb-data-model.md), [runbooks](../operations/runbooks.md), issue [#11](https://github.com/joseernestoRH/heimdall/issues/11) (T010).
 
 Owner-scoped incident GSIs (`ownerOpenedAt-index`, `ownerOpen-index`) only project rows that carry `ownerId` / `openOwnerId`. Incidents written before T009 lack those attributes and are invisible to `GET /incidents` and overview open counts until backfilled.
 
@@ -10,7 +10,7 @@ Local development already runs a bounded, idempotent `ReconcileMissingOwnerAttri
 ## What the reconciler does
 
 1. `Scan` the incidents table in pages (`Limit` ≤ 200).
-2. Skip `OPEN` / `TRACKER` rows and any history row that already has `ownerId`.
+2. Skip `OPEN` / `TRACKER` rows, `MIGRATION#` checkpoint and marker items, and any history row that already has `ownerId`.
 3. Resolve owner from the monitor row when it still exists; deleted monitors are counted as **unattributable** and skipped (they remain absent from owner indexes).
 4. Conditional `UpdateItem`: `attribute_exists(incidentSk) AND attribute_not_exists(ownerId)`, setting `ownerId` and (while open) `openOwnerId`.
 5. On conditional conflict: consistent `GetItem`; if `ownerId` is present or the row is gone, treat as resolved; otherwise **retry the update once**. Unresolved conflicts fail the migration.
@@ -31,29 +31,47 @@ Do **not** apply this during T009. When T010 begins and José authorizes product
 ### Execution
 
 1. Record `startedAt` (UTC) and the table name/region.
-2. Run the reconciler in a one-shot job (same code path as Local: loop `ReconcileMissingOwnerAttributes` with page size 100) under an explicit deadline (recommend ≥ 30 minutes for large tables; resume from `NextCursor` if the job is killed).
-3. Persist logs: `updated`, `unattributable`, `conflicts`, final cursor (empty when done).
-4. **Fail closed** if the job returns unresolved conflicts or exits on deadline with a non-empty cursor — do not mark the gate green.
+2. Set `HEIMDALL_MIGRATION_REQUIRED=true` on the API so `/health/ready` stays 503 until the marker below exists. `/health/live` stays 200. The container healthcheck probes live, not ready.
+3. Confirm both owner GSIs are `ACTIVE` (`DescribeTable`). The migration binary does this before the first page and exits 1 otherwise.
+4. Run `/heimdall-migrate-incident-owners` as a one-shot job (page size 100, deadline ≥ 30 minutes). Set `HEIMDALL_MIGRATE_CHECKPOINT_URI` to `file:///absolute/path.json` or to a table name that uses the incidents key schema. After every successful page the job writes the cursor and the cumulative examined / updated / unattributable / conflicts counts. A later process resumes from that item or file. `--resume-cursor` overrides the stored cursor.
+5. Read the final `migration summary` log: `unattributable`, `conflicts`, cursor, and approximate `DescribeTable` item counts.
+6. **Fail closed** if the job returns unresolved conflicts or exits on deadline with a non-empty cursor — the completion marker is not written.
 
-Example operator loop (replace endpoint/credentials with the approved T010 runtime; never embed secrets):
+On success (`conflicts=0`, empty cursor, not a dry-run) the job writes a marker item:
+
+| Attribute | Value |
+| --- | --- |
+| `monitorId` | `MIGRATION#incident-owners` |
+| `incidentSk` | `MARKER` |
+| `status` | `completed` |
+| `completed` | `true` |
+
+The same partition holds `incidentSk=CHECKPOINT` while the job runs. Owner backfill skips `MIGRATION#` items. When `HEIMDALL_MIGRATION_MARKER_PATH` is set, the job also writes that file. The API treats `HEIMDALL_MIGRATION_COMPLETED=true`, that file, a completed checkpoint file, or the DynamoDB marker as the readiness signal and then calls `SetReady(true)`.
 
 ```bash
-# Pseudocode — wire to the approved T010 migration entrypoint, not ad-hoc scripts.
-# Export AWS region/table via environment already used by heimdall.
-heimdall migrate-incident-owners \
-  --page-size 100 \
-  --deadline 30m \
-  --resume-cursor "$CURSOR"
-# Expect exit 0, log line conflicts=0, nextCursor empty.
+# Build context is backend/. Default target is the API.
+# --target migrate only changes the entrypoint.
+docker build -f backend/Dockerfile -t heimdall-api:local backend
+docker build --target migrate -f backend/Dockerfile -t heimdall-migrate:local backend
+
+docker run --rm --entrypoint /heimdall-migrate-incident-owners \
+  -e HEIMDALL_MONITOR_STORE=dynamodb \
+  -e HEIMDALL_DYNAMODB_REGION=us-east-1 \
+  -e HEIMDALL_DYNAMODB_INCIDENTS_TABLE=heimdall-incidents \
+  -e HEIMDALL_DYNAMODB_MONITORS_TABLE=heimdall-monitors \
+  -e HEIMDALL_DYNAMODB_ALERT_EVENTS_TABLE=heimdall-alert-events \
+  -e HEIMDALL_MIGRATE_CHECKPOINT_URI=heimdall-incidents \
+  heimdall-api:local --deadline 30m --page-size 100
+# Expect exit 0 and migration summary conflicts=0, cursor empty, completed=true.
 ```
 
-Until a dedicated `migrate-incident-owners` command ships in T010, the authorized alternative is the same in-process reconciler used for DynamoDB Local, invoked from a one-shot task with the production table names and **without** serving public traffic.
+Do not put static credentials in the command line or the shell history. Use the task role. IAM needs `DescribeTable`, `Scan`, conditional `UpdateItem`, and `GetItem` on incidents, `GetItem` on monitors, and `GetItem`/`PutItem` for the checkpoint and marker keys. A file checkpoint needs a writable volume (the API Deployment root filesystem is read-only; `/tmp` is an emptyDir).
 
 ### Verification gate (must all pass)
 
 | Check | Pass criteria |
 | --- | --- |
-| Scan completeness | Final migration log shows empty `NextCursor` and `conflicts=0` within the deadline |
+| Scan completeness | Final `migration summary` shows empty `cursor`, `conflicts=0`, and `completed=true` within the deadline |
 | Spot sample | Consistent `GetItem` on ≥ 20 pre-T009 incident keys (from pre-migration inventory) shows `ownerId` present **or** monitor deleted (documented unattributable) |
 | Index visibility | `Query` on `ownerOpenedAt-index` for a known owner returns those backfilled incidents (allow brief GSI lag; re-check once `ACTIVE`) |
 | Open sparse index | Open incidents carry `openOwnerId`; resolved incidents do not |

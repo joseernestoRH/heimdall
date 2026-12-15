@@ -78,6 +78,12 @@ type MonitorRepository interface {
 	ListMonitorIDs(ctx context.Context, cursor string, limit int) (MonitorIDPage, error)
 }
 
+// MonitorQuotaEnforcer creates a monitor under an atomic per-owner quota.
+// Adapters that implement this avoid the count-then-create race.
+type MonitorQuotaEnforcer interface {
+	CreateUnderQuota(ctx context.Context, m monitor.Monitor, maxPerOwner int) error
+}
+
 // MonitorIDPage is one page of a monitor ID sweep.
 type MonitorIDPage struct {
 	IDs        []string

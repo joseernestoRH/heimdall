@@ -34,9 +34,13 @@ export default defineConfig({
     },
     {
       // Requires demo compose + HEIMDALL_E2E_DEMO=1; no local webServer.
+      // localhost matches HEIMDALL_OIDC_REDIRECT_URI. Compose publishes that
+      // port on 127.0.0.1 only.
       name: "demo-lab",
       testMatch: /demo-lab\.spec\.ts/,
-      use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:3000" },
+      timeout: 600_000,
+      retries: 0,
+      use: { ...devices["Desktop Chrome"], baseURL: "http://localhost:3000" },
     },
   ],
   webServer: process.env.HEIMDALL_E2E_DEMO === "1" ? undefined : [

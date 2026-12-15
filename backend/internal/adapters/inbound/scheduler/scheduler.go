@@ -11,6 +11,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	platformotel "github.com/joseernestoRH/heimdall/backend/internal/platform/otel"
 )
 
 const (
@@ -246,6 +247,7 @@ func (s *Scheduler) dispatch(ctx context.Context, sem chan struct{}, wg *sync.Wa
 		s.logger.Error("list due monitors failed", "err", err)
 		return
 	}
+	platformotel.ObserveSchedulerLag(ctx, maxDueLag(now, due))
 	for _, m := range due {
 		if ctx.Err() != nil {
 			return
@@ -294,6 +296,19 @@ func (s *Scheduler) dispatch(ctx context.Context, sem chan struct{}, wg *sync.Wa
 			}
 		}(mon, sched)
 	}
+}
+
+func maxDueLag(now time.Time, due []monitor.Monitor) time.Duration {
+	var maxLag time.Duration
+	for i := range due {
+		if due[i].NextCheckAt.IsZero() {
+			continue
+		}
+		if lag := now.Sub(due[i].NextCheckAt.UTC()); lag > maxLag {
+			maxLag = lag
+		}
+	}
+	return maxLag
 }
 
 func (s *Scheduler) tryBeginMonitor(id string) bool {

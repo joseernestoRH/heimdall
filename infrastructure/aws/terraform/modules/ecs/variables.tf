@@ -102,6 +102,22 @@ variable "alert_events_table_name" {
   type = string
 }
 
+variable "memberships_table_name" {
+  type = string
+}
+
+variable "memberships" {
+  type        = string
+  description = "Bootstrap HEIMDALL_MEMBERSHIPS. Empty prefers existing DynamoDB rows."
+  default     = ""
+  sensitive   = true
+}
+
+variable "owner_monitor_quota" {
+  type    = number
+  default = 50
+}
+
 variable "webhook_secret_arn" {
   type = string
 }

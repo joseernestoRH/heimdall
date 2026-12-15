@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
+	platformotel "github.com/joseernestoRH/heimdall/backend/internal/platform/otel"
 )
 
 // OutboxPoller delivers due alert events on a tick (same process as the scheduler).
@@ -56,6 +57,7 @@ func (p *OutboxPoller) Run(ctx context.Context) error {
 			if err := p.deliver.Tick(ctx); err != nil && ctx.Err() == nil {
 				p.logger.Warn("outbox tick failed", "err", err)
 			}
+			platformotel.ObserveOutboxBacklog(ctx, p.deliver.DueBatchSize())
 		}
 	}
 }

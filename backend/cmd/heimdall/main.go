@@ -9,6 +9,7 @@ import (
 	stdhttp "net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -24,10 +25,12 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
+	"github.com/joseernestoRH/heimdall/backend/internal/migration/ownerattr"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/clock"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/config"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/idgen"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/netpolicy"
+	"github.com/joseernestoRH/heimdall/backend/internal/platform/otel"
 )
 
 func main() {
@@ -56,6 +59,18 @@ func run() error {
 
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	defer rootCancel()
+
+	shutdownTel, err := otel.Setup(rootCtx, otel.Config{ServiceName: "heimdall", Endpoint: cfg.OTELEndpoint}, logger)
+	if err != nil {
+		return fmt.Errorf("opentelemetry: %w", err)
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdownTel(shutdownCtx); err != nil {
+			logger.Warn("opentelemetry shutdown", "error", err)
+		}
+	}()
 
 	demoAllow, err := cfg.DemoAllowlist()
 	if err != nil {
@@ -125,7 +140,7 @@ func run() error {
 	var monitorsAPI *httpserver.MonitorAPI
 	if enableAPI {
 		monitorsAPI = &httpserver.MonitorAPI{
-			Create:  usecases.NewCreateMonitor(monitorsRepo, clk, ids, 50),
+			Create:  usecases.NewCreateMonitor(monitorsRepo, clk, ids, cfg.OwnerMonitorQuota),
 			Get:     usecases.NewGetMonitor(monitorsRepo),
 			List:    usecases.NewListMonitors(monitorsRepo),
 			Update:  usecases.NewUpdateMonitor(monitorsRepo, clk),
@@ -147,7 +162,35 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	srv := httpserver.NewServer(cfg.HTTPAddr, logger, monitorsAPI, authDeps)
+	if cfg.MigrateCheckpointURI != "" {
+		if _, _, err := ownerattr.ParseCheckpointURI(cfg.MigrateCheckpointURI); err != nil {
+			return err
+		}
+	}
+	readyCheck := migrationReadyCheck(cfg)
+	satisfied, readyErr := readyCheck(rootCtx)
+	if readyErr != nil {
+		logger.Warn("migration readiness check failed", "err", readyErr)
+		satisfied = false
+	}
+	srv := httpserver.NewServer(cfg.HTTPAddr, logger, monitorsAPI, authDeps, httpserver.ServerOptions{
+		RateLimitRPS:   cfg.RateLimitRPS,
+		RateLimitBurst: cfg.RateLimitBurst,
+	})
+	// Close the gate before Serve when migration is required and unfinished.
+	// NewServer defaults to ready so local and test processes stay unchanged.
+	var acceptReady atomic.Bool
+	acceptReady.Store(true)
+	srv.SetReady(ownerattr.InitialReady(cfg.MigrationRequired, satisfied))
+	if cfg.MigrationRequired && !srv.Ready() {
+		logger.Warn("readiness closed until incident-owner migration is complete",
+			"migrationRequired", true,
+			"completedEnv", cfg.MigrationCompleted,
+			"markerPath", cfg.MigrationMarkerPath,
+			"checkpointURI", cfg.MigrateCheckpointURI,
+		)
+		go watchMigrationReady(rootCtx, ownerattr.ReadyPollInterval, srv, readyCheck, logger, &acceptReady)
+	}
 
 	ln, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
@@ -227,12 +270,14 @@ func run() error {
 	select {
 	case res := <-errCh:
 		expect--
+		acceptReady.Store(false)
 		rootCancel()
 		if res.err != nil && !errors.Is(res.err, stdhttp.ErrServerClosed) && !errors.Is(res.err, context.Canceled) {
 			return fmt.Errorf("%s: %w", res.name, res.err)
 		}
 	case sig := <-sigCh:
 		logger.Info("shutdown signal received", "signal", sig.String())
+		acceptReady.Store(false)
 		rootCancel()
 	}
 
@@ -319,9 +364,9 @@ func buildAuthDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) 
 		if err != nil {
 			return httpserver.AuthDeps{}, fmt.Errorf("oidc verifier: %w", err)
 		}
-		members := memory.NewMembershipStore()
-		for _, g := range cfg.Memberships {
-			members.Grant(g.Subject, g.OwnerID, g.Role)
+		members, err := newMembershipStore(ctx, cfg, logger)
+		if err != nil {
+			return httpserver.AuthDeps{}, err
 		}
 		return httpserver.AuthDeps{
 			Mode:        httpserver.AuthModeOIDC,
@@ -333,6 +378,65 @@ func buildAuthDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) 
 		// Health-only: any accidental protected route denies.
 		return httpserver.AuthDeps{Auditor: auditor}, nil
 	}
+}
+
+func newMembershipStore(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MembershipStore, error) {
+	store := cfg.MembershipStore
+	if store == "" {
+		store = config.MembershipStoreMemory
+	}
+	if store == config.MembershipStoreMemory {
+		if cfg.Hosted && cfg.AuthMode == config.AuthModeOIDC {
+			return nil, fmt.Errorf("refusing to start: hosted OIDC requires HEIMDALL_MEMBERSHIP_STORE=dynamodb")
+		}
+		members := memory.NewMembershipStore()
+		for _, g := range cfg.Memberships {
+			members.Grant(g.Subject, g.OwnerID, g.Role)
+		}
+		if len(cfg.Memberships) == 0 {
+			logger.Warn("OIDC membership store is empty; unknown subjects are denied until HEIMDALL_MEMBERSHIPS is set")
+		}
+		return members, nil
+	}
+	if store != config.MembershipStoreDynamoDB {
+		return nil, fmt.Errorf("invalid HEIMDALL_MEMBERSHIP_STORE %q", store)
+	}
+	if !cfg.UsesDynamoDBMonitorStore() {
+		return nil, fmt.Errorf("membership store dynamodb requires HEIMDALL_MONITOR_STORE=dynamodb")
+	}
+	clientSettings, err := cfg.DynamoDBClientSettings()
+	if err != nil {
+		return nil, err
+	}
+	client, err := ddbadapter.NewClient(ctx, ddbadapter.ClientConfig{
+		Region:          clientSettings.Region,
+		Endpoint:        clientSettings.Endpoint,
+		AccessKeyID:     clientSettings.AccessKeyID,
+		SecretAccessKey: clientSettings.SecretAccessKey,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if cfg.DynamoDBLocal {
+		if err := ddbadapter.EnsureMembershipsTable(ctx, client, cfg.DynamoDBMembershipsTable); err != nil {
+			return nil, fmt.Errorf("ensure memberships table: %w", err)
+		}
+	}
+	ms := ddbadapter.NewMembershipStore(client, cfg.DynamoDBMembershipsTable)
+	// Env grants seed memory. On DynamoDB they sync only during local demo startup.
+	// Hosted reads the table and does not write this list.
+	if cfg.DynamoDBLocal && cfg.DemoLab {
+		for _, g := range cfg.Memberships {
+			if err := ms.Put(ctx, g.Subject, g.OwnerID, g.Role); err != nil {
+				return nil, fmt.Errorf("sync demo membership: %w", err)
+			}
+		}
+		logger.Info("demo memberships synced into dynamodb", "grants", len(cfg.Memberships))
+	} else if len(cfg.Memberships) > 0 {
+		logger.Warn("ignoring HEIMDALL_MEMBERSHIPS; DynamoDB membership rows are authoritative", "grants", len(cfg.Memberships))
+	}
+	logger.Info("using dynamodb membership store", "table", cfg.DynamoDBMembershipsTable)
+	return ms, nil
 }
 
 func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, ports.CheckRepository, incidentStore, error) {

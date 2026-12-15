@@ -1,11 +1,16 @@
 #!/bin/sh
 # Idempotent Demo Lab monitor seed via Keycloak password grant + Heimdall API.
 # Local credentials only. Re-runs skip monitors that already exist by name.
+#
+# TEST-ONLY: heimdall-seed is a public client with direct access grants so this
+# script can use the password grant. The console client (heimdall-console) is
+# confidential and has direct access grants disabled. Do not use heimdall-seed
+# outside the local Demo Lab.
 set -eu
 
 KEYCLOAK_TOKEN_URL="${KEYCLOAK_TOKEN_URL:-http://keycloak:8080/realms/heimdall/protocol/openid-connect/token}"
 API="${HEIMDALL_API:-http://heimdall-api:8080}"
-CLIENT_ID="${OIDC_CLIENT_ID:-heimdall-console}"
+CLIENT_ID="${OIDC_CLIENT_ID:-heimdall-seed}"
 USER="${DEMO_SEED_USER:-alice}"
 PASS="${DEMO_SEED_PASS:-alice-demo-pass}"
 OWNER="${DEMO_SEED_OWNER:-owner-a}"

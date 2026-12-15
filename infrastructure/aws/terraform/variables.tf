@@ -111,3 +111,21 @@ variable "oidc_client_id" {
   description = "OIDC client id placeholder. Not a secret."
   default     = "heimdall-console"
 }
+
+variable "owner_monitor_quota" {
+  type        = number
+  description = "Per-owner monitor quota passed as HEIMDALL_OWNER_MONITOR_QUOTA."
+  default     = 50
+
+  validation {
+    condition     = var.owner_monitor_quota > 0 && var.owner_monitor_quota <= 10000
+    error_message = "owner_monitor_quota must be between 1 and 10000."
+  }
+}
+
+variable "memberships" {
+  type        = string
+  description = "Bootstrap HEIMDALL_MEMBERSHIPS (subject:ownerId:role, comma-separated). Default empty. Prefer DynamoDB membership rows. The hosted API does not write this value into the memberships table."
+  default     = ""
+  sensitive   = true
+}

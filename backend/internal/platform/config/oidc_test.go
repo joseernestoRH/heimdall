@@ -28,6 +28,44 @@ func TestLoadFrom_DemoLabRequiresAllowlist(t *testing.T) {
 	}
 }
 
+func TestLoadFrom_HostedOIDCRefusesMemoryMemberships(t *testing.T) {
+	base := map[string]string{
+		envHosted:       "true",
+		envAuthMode:     AuthModeOIDC,
+		envOIDCIssuer:   "https://issuer.example/realms/x",
+		envOIDCAudience: "heimdall-api",
+		envOIDCJWKSURL:  "https://issuer.example/certs",
+		envMonitorStore: MonitorStoreDynamoDB,
+		envMemberships:  "sub-a:owner-a:admin",
+	}
+	load := func(extra map[string]string) (Config, error) {
+		env := map[string]string{}
+		for k, v := range base {
+			env[k] = v
+		}
+		for k, v := range extra {
+			env[k] = v
+		}
+		return LoadFrom(func(k string) string { return env[k] })
+	}
+	if _, err := load(nil); err == nil {
+		t.Fatal("expected hosted OIDC with the default memory membership store to be refused")
+	}
+	cfg, err := load(map[string]string{envMembershipStore: MembershipStoreDynamoDB})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MembershipStore != MembershipStoreDynamoDB {
+		t.Fatalf("store=%q", cfg.MembershipStore)
+	}
+	if cfg.DynamoDBMembershipsTable != defaultMembershipsTable {
+		t.Fatalf("table=%q", cfg.DynamoDBMembershipsTable)
+	}
+	if len(cfg.Memberships) != 1 {
+		t.Fatalf("grants=%d", len(cfg.Memberships))
+	}
+}
+
 func TestLoadFrom_HostedRejectsDemo(t *testing.T) {
 	env := map[string]string{
 		envHosted:               "true",

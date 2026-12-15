@@ -2,6 +2,9 @@ import http from "k6/http";
 import { check, sleep } from "k6";
 
 // Local reproducible smoke load (AC-15). Targets loopback only.
+// Assumptions: one process, GET /health/live, about 45s, VUs 1→5→10→0.
+// CI uploads the k6 summary for that SHA. Do not copy those numbers into docs.
+// CPU and memory are not sampled. This is not a staging measurement.
 export const options = {
   scenarios: {
     ramp: {

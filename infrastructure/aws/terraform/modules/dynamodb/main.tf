@@ -8,6 +8,7 @@ locals {
   checks       = "${var.project}-checks"
   incidents    = "${var.project}-incidents"
   alert_events = "${var.project}-alert-events"
+  memberships  = "${var.project}-memberships"
 }
 
 resource "aws_dynamodb_table" "monitors" {
@@ -161,6 +162,31 @@ resource "aws_dynamodb_table" "alert_events" {
     hash_key        = "dueBucket"
     range_key       = "dueSk"
     projection_type = "ALL"
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  server_side_encryption {
+    enabled = true
+  }
+}
+
+resource "aws_dynamodb_table" "memberships" {
+  name                        = local.memberships
+  billing_mode                = "PAY_PER_REQUEST"
+  hash_key                    = "pk"
+  range_key                   = "sk"
+  deletion_protection_enabled = var.deletion_protection
+
+  attribute {
+    name = "pk"
+    type = "S"
+  }
+  attribute {
+    name = "sk"
+    type = "S"
   }
 
   point_in_time_recovery {

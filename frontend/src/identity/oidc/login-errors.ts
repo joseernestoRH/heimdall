@@ -4,7 +4,10 @@ const LOGIN_ERROR_MESSAGES = {
   bad_pkce: "Sign-in could not be verified. Start again.",
   state_mismatch: "Sign-in did not match this browser. Start again.",
   token_exchange: "The identity provider rejected the sign-in request.",
+  id_token: "The identity provider returned an ID token this server could not accept.",
+  nonce_mismatch: "Sign-in did not match this browser. Start again.",
   no_sub: "The identity provider did not return a subject.",
+  no_membership: "This account has no Heimdall owner membership.",
   provider: "The identity provider rejected sign-in.",
   config: "Sign-in is not configured on this server.",
 } as const;

@@ -4,6 +4,7 @@ output "table_names" {
     checks       = aws_dynamodb_table.checks.name
     incidents    = aws_dynamodb_table.incidents.name
     alert_events = aws_dynamodb_table.alert_events.name
+    memberships  = aws_dynamodb_table.memberships.name
   }
 }
 
@@ -13,7 +14,16 @@ output "table_name_list" {
     aws_dynamodb_table.checks.name,
     aws_dynamodb_table.incidents.name,
     aws_dynamodb_table.alert_events.name,
+    aws_dynamodb_table.memberships.name,
   ]
+}
+
+output "memberships_table_arn" {
+  value = aws_dynamodb_table.memberships.arn
+}
+
+output "memberships_table_name" {
+  value = aws_dynamodb_table.memberships.name
 }
 
 output "monitors_table_arn" {

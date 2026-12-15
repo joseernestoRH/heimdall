@@ -135,6 +135,17 @@ Two sparse GSIs on `heimdall-incidents`, both with range key `incidentSk` (`{ope
 - **Lock cancellation:** inline and reconciler evaluations of one monitor serialize on an in-process striped `sync.Mutex` (64 stripes). A waiter cannot abandon the wait when its context is canceled; it is bounded only by the holder finishing under its own context deadline, and unrelated monitors sharing a stripe also wait. A context-aware lock (for example a channel semaphore per stripe) is the follow-up. Cross-process safety relies on the versioned checkpoint, not this lock.
 - **Destination fingerprint:** `destination` is `whd1_` + 128 bits of SHA-256 over the domain-separated webhook URL. It is unsalted, so a party that can already guess the full URL (including any token) can confirm it; it is never shown in the console (incident detail lists delivery state, attempts and the sanitized error class only). Mismatched events are dead-lettered and re-driving them still has no tooling.
 
+## Implemented table (T010): `heimdall-memberships`
+
+Subject→owner grants for OIDC (ADR-0006). The API reads this table; it does not write it in hosted mode.
+
+| Key | Definition |
+| --- | --- |
+| PK `pk` | `SUB#<subject>` |
+| SK `sk` | `OWN#<ownerId>` |
+
+Attribute: `role` (`viewer`, `operator`, or `admin`). `ListBySubject` is a consistent query on `pk` with `sk` beginning `OWN#`. `Get` is a consistent `GetItem`. Unknown subjects return no rows and the API denies them. `EnsureMembershipsTable` creates the table for DynamoDB Local only.
+
 ## Planned tables (later tasks)
 
 - (none for core MVP beyond T008; revisit single-table vs multiple tables after load benchmarks)

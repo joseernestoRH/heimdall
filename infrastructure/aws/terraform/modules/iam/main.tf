@@ -1,6 +1,7 @@
 data "aws_caller_identity" "current" {}
 
 locals {
+  # Memberships stay off this list: the API task may read grants, not write them.
   table_arns = [
     var.monitors_table_arn,
     var.checks_table_arn,
@@ -156,6 +157,17 @@ data "aws_iam_policy_document" "api_task" {
       "dynamodb:DescribeTable",
     ]
     resources = concat(local.table_arns, local.index_arns)
+  }
+
+  # Owner grants are read on each authenticated request. Writes stay outside the API task.
+  statement {
+    sid    = "MembershipRead"
+    effect = "Allow"
+    actions = [
+      "dynamodb:GetItem",
+      "dynamodb:Query",
+    ]
+    resources = [var.memberships_table_arn]
   }
 
   # Reconcile and the owner-attribute migration scan monitors and incidents only.

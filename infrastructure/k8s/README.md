@@ -19,7 +19,9 @@ Replace `image:` with an immutable digest before a cluster pull. The `:local` ta
 
 ## Scheduler
 
-The API Deployment is `replicas: 1` with `maxSurge: 0` and `maxUnavailable: 1`. A rolling update stops the old pod before starting the new one, so two schedulers do not overlap. Do not raise the API replica count. The console Deployment uses the same strategy and stays at one replica in this minimal set; extra console replicas would not start another scheduler. `terminationGracePeriodSeconds` is `30`, matching `HEIMDALL_SHUTDOWN_TIMEOUT=30s`. On SIGTERM the process drains in-flight work; when the grace period ends, kubelet sends SIGKILL.
+The API Deployment is `replicas: 1` with `strategy: Recreate`. Kubernetes deletes the existing pod before creating the replacement, so two schedulers do not run together. Do not raise the API replica count. The console Deployment stays at one replica in this minimal set and still uses a rolling update with `maxSurge: 0` and `maxUnavailable: 1`; extra console replicas would not start another scheduler.
+
+The API container `preStop` hook runs `/bin/sleep 5` before SIGTERM. `terminationGracePeriodSeconds` is `35`, which covers that sleep plus `HEIMDALL_SHUTDOWN_TIMEOUT=30s`. The process drains in-flight work after SIGTERM; when the grace period ends, kubelet sends SIGKILL.
 
 ## Configuration and secrets
 
@@ -30,7 +32,7 @@ The API Deployment is `replicas: 1` with `maxSurge: 0` and `maxUnavailable: 1`. 
 
 Leave the DynamoDB keys unset to use the AWS default credential chain. This directory does not configure IRSA, and the pods do not mount a service-account token. Set both keys or neither; the process rejects a single static key. Table names in the ConfigMap are placeholders (`placeholder-monitors` and the matching checks, incidents and alert-events names). Point them at the tables from an approved Terraform plan. DynamoDB remains the production store. These manifests do not claim a self-hosted database.
 
-`HEIMDALL_HOSTED=true` selects auth mode `oidc`. Issuer, audience and `HEIMDALL_OIDC_JWKS_URL` use `https://oidc.example.invalid`, which is not a live provider. `HEIMDALL_MEMBERSHIPS` is omitted. With the current process, an empty grant list denies every authenticated caller until grants are supplied out of band.
+`HEIMDALL_HOSTED=true` selects auth mode `oidc` and `HEIMDALL_MEMBERSHIP_STORE=dynamodb`. Issuer, audience and `HEIMDALL_OIDC_JWKS_URL` use `https://oidc.example.invalid`, which is not a live provider. `HEIMDALL_MEMBERSHIPS` is omitted. Grants live in the memberships table. The process refuses to start on an in-memory store, and an authenticated subject with no row is denied.
 
 The Go server serves `GET /health/live` and `GET /health/ready` on 8080. The console probes `GET /api/health` on 3000 (auth-free). Do not probe `/` for readiness: an unauthenticated OIDC console may render a login gate or fail closed without a session secret.
 

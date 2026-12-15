@@ -30,6 +30,10 @@ variable "alert_events_table_arn" {
   type = string
 }
 
+variable "memberships_table_arn" {
+  type = string
+}
+
 variable "api_log_group_arn" {
   type = string
 }

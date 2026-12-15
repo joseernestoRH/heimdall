@@ -2,6 +2,7 @@ package usecases
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -21,9 +22,9 @@ type CreateMonitorInput struct {
 
 // CreateMonitor validates input, assigns identity, and persists a monitor.
 type CreateMonitor struct {
-	repo       ports.MonitorRepository
-	clock      ports.Clock
-	ids        ports.IDGenerator
+	repo        ports.MonitorRepository
+	clock       ports.Clock
+	ids         ports.IDGenerator
 	maxPerOwner int
 }
 
@@ -41,27 +42,6 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 
 	if err := netpolicy.ValidateMonitorURL(in.URL); err != nil {
 		return monitor.Monitor{}, err
-	}
-
-	if uc.maxPerOwner > 0 {
-		// Best-effort count under single-writer assumption (ADR-0007). Concurrent
-		// creates at the boundary may briefly exceed; documented limitation.
-		n := 0
-		cursor := ""
-		for {
-			page, err := uc.repo.ListByOwner(ctx, in.OwnerID, ports.MaxMonitorListLimit, cursor)
-			if err != nil {
-				return monitor.Monitor{}, err
-			}
-			n += len(page.Items)
-			if n >= uc.maxPerOwner {
-				return monitor.Monitor{}, ports.ErrQuotaExceeded
-			}
-			if page.NextCursor == "" {
-				break
-			}
-			cursor = page.NextCursor
-		}
 	}
 
 	id, err := uc.ids.NewID()
@@ -85,6 +65,35 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 	})
 	if err != nil {
 		return monitor.Monitor{}, err
+	}
+
+	if uc.maxPerOwner > 0 {
+		if q, ok := uc.repo.(ports.MonitorQuotaEnforcer); ok {
+			if err := q.CreateUnderQuota(ctx, created, uc.maxPerOwner); err != nil {
+				if errors.Is(err, ports.ErrQuotaExceeded) || errors.Is(err, ports.ErrConflict) {
+					return monitor.Monitor{}, err
+				}
+				return monitor.Monitor{}, fmt.Errorf("persist monitor: %w", err)
+			}
+			return created, nil
+		}
+		// Fallback for adapters without atomic quota: count then create.
+		n := 0
+		cursor := ""
+		for {
+			page, err := uc.repo.ListByOwner(ctx, created.OwnerID, ports.MaxMonitorListLimit, cursor)
+			if err != nil {
+				return monitor.Monitor{}, err
+			}
+			n += len(page.Items)
+			if n >= uc.maxPerOwner {
+				return monitor.Monitor{}, ports.ErrQuotaExceeded
+			}
+			if page.NextCursor == "" {
+				break
+			}
+			cursor = page.NextCursor
+		}
 	}
 
 	if err := uc.repo.Create(ctx, created); err != nil {

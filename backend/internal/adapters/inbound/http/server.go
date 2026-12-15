@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
+	"github.com/joseernestoRH/heimdall/backend/internal/platform/otel"
 )
 
 const (
@@ -27,6 +28,13 @@ type Server struct {
 	logger     *slog.Logger
 	monitors   *MonitorAPI
 	auth       AuthDeps
+	limiter    *TokenBucket
+}
+
+// ServerOptions configures optional HTTP adapter behavior.
+type ServerOptions struct {
+	RateLimitRPS   float64
+	RateLimitBurst int
 }
 
 type statusResponse struct {
@@ -36,7 +44,7 @@ type statusResponse struct {
 // NewServer constructs an HTTP server bound to addr.
 // When monitors is nil, only health endpoints are registered.
 // auth defaults to AuthModeDev when Mode is empty (unit tests).
-func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth AuthDeps) *Server {
+func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth AuthDeps, opts ...ServerOptions) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -45,12 +53,22 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 	}
 
 	s := &Server{logger: logger, monitors: monitors, auth: auth}
+	if len(opts) > 0 {
+		o := opts[0]
+		if o.RateLimitRPS > 0 || o.RateLimitBurst > 0 {
+			s.limiter = NewTokenBucket(o.RateLimitRPS, o.RateLimitBurst)
+		}
+	}
+	// Local and test servers start ready. When HEIMDALL_MIGRATION_REQUIRED=true
+	// the composition root calls SetReady(false) before Serve and opens the
+	// gate only after a completion marker is present.
 	s.ready.Store(true)
 
 	mux := stdhttp.NewServeMux()
 	mux.HandleFunc("/health/live", s.handleLive)
 	mux.HandleFunc("/health/ready", s.handleReady)
 	if monitors != nil {
+		mux.Handle("/api/v1/me", s.withRateLimit(stdhttp.HandlerFunc(s.handleMe)))
 		mux.Handle("/api/v1/monitors", s.protect(s.handleMonitorsCollection, identity.ActionRead, identity.ActionWriteMonitor))
 		mux.Handle("/api/v1/monitors/{monitorId}", s.protectMonitorItem(s.handleMonitorItem))
 		if monitors.Checks != nil {
@@ -71,7 +89,7 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 
 	s.httpServer = &stdhttp.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           otel.WrapHTTP(mux),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -138,9 +156,9 @@ func writeHealthJSON(w stdhttp.ResponseWriter, status int, body statusResponse) 
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// protect authenticates then authorizes: readAction for GET/HEAD, writeAction otherwise.
+// protect authenticates, rate-limits by owner, then authorizes.
 func (s *Server) protect(h stdhttp.HandlerFunc, readAction, writeAction identity.Action) stdhttp.Handler {
-	return s.auth.requireAuth(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	return s.auth.requireAuth(s.withRateLimit(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		action := readAction
 		switch r.Method {
 		case stdhttp.MethodGet, stdhttp.MethodHead:
@@ -149,11 +167,11 @@ func (s *Server) protect(h stdhttp.HandlerFunc, readAction, writeAction identity
 			action = writeAction
 		}
 		requireAction(action, h).ServeHTTP(w, r)
-	}))
+	})))
 }
 
 func (s *Server) protectMonitorItem(h stdhttp.HandlerFunc) stdhttp.Handler {
-	return s.auth.requireAuth(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	return s.auth.requireAuth(s.withRateLimit(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		var action identity.Action
 		switch r.Method {
 		case stdhttp.MethodGet, stdhttp.MethodHead:
@@ -164,5 +182,12 @@ func (s *Server) protectMonitorItem(h stdhttp.HandlerFunc) stdhttp.Handler {
 			action = identity.ActionWriteMonitor
 		}
 		requireAction(action, h).ServeHTTP(w, r)
-	}))
+	})))
+}
+
+func (s *Server) withRateLimit(next stdhttp.Handler) stdhttp.Handler {
+	if s.limiter == nil {
+		return next
+	}
+	return s.limiter.middleware(next)
 }
