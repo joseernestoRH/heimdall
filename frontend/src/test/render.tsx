@@ -3,6 +3,7 @@ import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createMemoryRouter, RouterProvider, type RouteObject } from "react-router";
 import { createApiClient } from "@/api/client";
+import { NoticeProvider, NoticeRegion } from "@/components/states/Notice";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TestIdentityProvider } from "@/identity/identity";
 import { ThemeProvider } from "@/theme/theme";
@@ -35,7 +36,10 @@ export function renderWithProviders(ui: ReactElement, options: Options = {}) {
       <QueryClientProvider client={queryClient}>
         <TestIdentityProvider ownerId={ownerId} api={api}>
           <TooltipProvider>
-            <RouterProvider router={router} />
+            <NoticeProvider>
+              <RouterProvider router={router} />
+              <NoticeRegion />
+            </NoticeProvider>
           </TooltipProvider>
         </TestIdentityProvider>
       </QueryClientProvider>

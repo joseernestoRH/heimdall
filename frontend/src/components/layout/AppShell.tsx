@@ -3,6 +3,7 @@ import { Activity, LayoutDashboard, Menu, Moon, RefreshCw, Settings, Siren, Sun,
 import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { queryKeys } from "@/api/queryKeys";
+import { NoticeRegion } from "@/components/states/Notice";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -172,6 +173,7 @@ export function AppShell() {
         <main id="main" tabIndex={-1} key={location.pathname} className="mx-auto w-full max-w-[1600px] p-3 outline-none sm:p-5">
           <Outlet />
         </main>
+        <NoticeRegion />
       </div>
       </div>
     </div>

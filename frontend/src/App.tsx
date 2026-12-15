@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import { AppShell } from "@/components/layout/AppShell";
+import { NoticeProvider } from "@/components/states/Notice";
 import { PanelSkeleton } from "@/components/states/States";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { IdentityProvider } from "@/identity/identity";
@@ -48,7 +49,9 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <IdentityProvider>
           <TooltipProvider delayDuration={200}>
-            <RouterProvider router={router} />
+            <NoticeProvider>
+              <RouterProvider router={router} />
+            </NoticeProvider>
           </TooltipProvider>
         </IdentityProvider>
       </QueryClientProvider>
