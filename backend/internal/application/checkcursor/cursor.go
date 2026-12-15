@@ -40,6 +40,7 @@ type Cursor struct {
 	From      time.Time
 	To        time.Time
 	SortKey   string // last consumed sort key: "{scheduledAt}#{checkId}"
+	Ascending bool   // page direction; a cursor only resumes the direction it was issued for
 }
 
 type wire struct {
@@ -48,6 +49,7 @@ type wire struct {
 	F string `json:"f"`
 	T string `json:"t"`
 	K string `json:"k"`
+	A bool   `json:"a,omitempty"`
 }
 
 // SortKey returns the persisted sort key for a check.
@@ -82,6 +84,7 @@ func Encode(c Cursor) string {
 		F: c.From.UTC().Format(TimeLayout),
 		T: c.To.UTC().Format(TimeLayout),
 		K: c.SortKey,
+		A: c.Ascending,
 	})
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
@@ -128,14 +131,15 @@ func Decode(raw string) (Cursor, error) {
 	if w.K < lo || w.K > hi {
 		return Cursor{}, ErrInvalid
 	}
-	return Cursor{MonitorID: w.M, From: from, To: to, SortKey: w.K}, nil
+	return Cursor{MonitorID: w.M, From: from, To: to, SortKey: w.K, Ascending: w.A}, nil
 }
 
-// Matches reports whether c was issued for this monitor and exact range.
-func (c Cursor) Matches(monitorID string, from, to time.Time) bool {
+// Matches reports whether c was issued for this monitor, exact range and direction.
+func (c Cursor) Matches(monitorID string, from, to time.Time, ascending bool) bool {
 	return c.MonitorID == monitorID &&
 		c.From.Equal(truncate(from)) &&
-		c.To.Equal(truncate(to))
+		c.To.Equal(truncate(to)) &&
+		c.Ascending == ascending
 }
 
 // truncate normalizes t to the precision representable in TimeLayout.

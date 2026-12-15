@@ -134,14 +134,13 @@ func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q port
 		limit = ports.MaxCheckPageLimit
 	}
 	lo, hi := checkcursor.RangeBounds(q.From, q.To)
-	start := hi
-	exclusive := false
+	resume := ""
 	if q.Cursor != "" {
 		c, err := checkcursor.Decode(q.Cursor)
-		if err != nil || !c.Matches(monitorID, q.From, q.To) {
+		if err != nil || !c.Matches(monitorID, q.From, q.To, q.Ascending) {
 			return ports.CheckPage{}, ports.ErrInvalidCursor
 		}
-		start, exclusive = c.SortKey, true
+		resume = c.SortKey
 	}
 
 	r.mu.Lock()
@@ -158,18 +157,26 @@ func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q port
 			continue
 		}
 		sk := checkcursor.SortKey(rec.ScheduledAt, rec.ID)
-		if sk < lo || sk > start || (exclusive && sk == start) {
+		if sk < lo || sk > hi {
+			continue
+		}
+		if resume != "" && ((q.Ascending && sk <= resume) || (!q.Ascending && sk >= resume)) {
 			continue
 		}
 		matched = append(matched, keyed{sk: sk, rec: rec})
 	}
-	sort.Slice(matched, func(i, j int) bool { return matched[i].sk > matched[j].sk })
+	sort.Slice(matched, func(i, j int) bool {
+		if q.Ascending {
+			return matched[i].sk < matched[j].sk
+		}
+		return matched[i].sk > matched[j].sk
+	})
 
 	page := ports.CheckPage{Items: make([]check.Record, 0, min(limit, len(matched)))}
 	for i, k := range matched {
 		if i == limit {
 			page.NextCursor = checkcursor.Encode(checkcursor.Cursor{
-				MonitorID: monitorID, From: q.From, To: q.To, SortKey: matched[i-1].sk,
+				MonitorID: monitorID, From: q.From, To: q.To, SortKey: matched[i-1].sk, Ascending: q.Ascending,
 			})
 			break
 		}

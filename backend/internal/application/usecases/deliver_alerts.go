@@ -22,16 +22,19 @@ type DeliverAlerts struct {
 	backoffMax  time.Duration
 	timeout     time.Duration
 	batchLimit  int
+
+	persistTimeout time.Duration
 }
 
 // DeliverAlertsOptions configures delivery.
 type DeliverAlertsOptions struct {
-	WebhookURL  string
-	MaxAttempts int
-	BackoffBase time.Duration
-	BackoffMax  time.Duration
-	Timeout     time.Duration
-	BatchLimit  int
+	WebhookURL     string
+	MaxAttempts    int
+	BackoffBase    time.Duration
+	BackoffMax     time.Duration
+	Timeout        time.Duration
+	BatchLimit     int
+	PersistTimeout time.Duration // bound for recording a finished attempt; default 5s
 }
 
 // NewDeliverAlerts constructs the use case. Empty WebhookURL makes Tick a no-op.
@@ -69,10 +72,15 @@ func NewDeliverAlerts(incidents ports.IncidentRepository, notify ports.Notificat
 		backoffMax:  max,
 		timeout:     timeout,
 		batchLimit:  batch,
+
+		persistTimeout: orDefaultDuration(opts.PersistTimeout, 5*time.Second),
 	}
 }
 
-// Tick delivers one batch of due events. Parent cancellation stops between events.
+// Tick delivers one batch of due events. Every event in the batch is attempted
+// even when an earlier one fails; failures to read or record delivery state
+// are joined into the returned error (event IDs and repository errors only,
+// never the webhook URL). Parent cancellation stops the batch.
 func (uc *DeliverAlerts) Tick(ctx context.Context) error {
 	if uc.webhookURL == "" || uc.notify == nil {
 		return nil
@@ -80,51 +88,90 @@ func (uc *DeliverAlerts) Tick(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	now := uc.clock.Now().UTC()
-	events, err := uc.incidents.ListDueEvents(ctx, now, uc.batchLimit)
+	events, err := uc.incidents.ListDueEvents(ctx, uc.clock.Now().UTC(), uc.batchLimit)
 	if err != nil {
-		return err
+		return fmt.Errorf("list due alert events: %w", err)
 	}
-	for _, ev := range events {
+	var errs []error
+	for _, candidate := range events {
 		if err := ctx.Err(); err != nil {
-			return err
+			errs = append(errs, err)
+			break
 		}
-		if err := uc.deliverOne(ctx, ev, now); err != nil && !errors.Is(err, ports.ErrConflict) {
-			// Continue the batch; individual failures are recorded on the event.
-			_ = err
+		if err := uc.deliverOne(ctx, candidate.ID); err != nil {
+			if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+				errs = append(errs, err)
+				break
+			}
+			errs = append(errs, fmt.Errorf("alert event %s: %w", candidate.ID, err))
 		}
-		now = uc.clock.Now().UTC()
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
-func (uc *DeliverAlerts) deliverOne(ctx context.Context, ev incident.Event, now time.Time) error {
+// deliverOne acts on the strongly consistent copy of the event, never on the
+// (possibly stale) due-index copy, and records the outcome conditionally on
+// the attempt count it read.
+func (uc *DeliverAlerts) deliverOne(ctx context.Context, eventID string) error {
+	ev, err := uc.incidents.GetEvent(ctx, eventID)
+	if errors.Is(err, ports.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read event: %w", err)
+	}
+	if ev.State != incident.DeliveryPending || ev.NextAttempt.After(uc.clock.Now().UTC()) {
+		return nil
+	}
 	body, err := json.Marshal(ev.Payload)
 	if err != nil {
-		return err
+		return fmt.Errorf("marshal payload: %w", err)
 	}
-	err = uc.notify.Deliver(ctx, ports.NotificationRequest{
+	sendErr := uc.notify.Deliver(ctx, ports.NotificationRequest{
 		URL:     uc.webhookURL,
 		EventID: ev.ID,
 		Body:    body,
 		Timeout: uc.timeout,
 	})
-	if err == nil {
-		return uc.incidents.MarkDelivered(ctx, ev.ID, now)
+	if err := ctx.Err(); err != nil {
+		// Shutdown interrupted the attempt; it is not counted against the event.
+		return err
 	}
-	attempts := ev.Attempts + 1
-	dead := attempts >= uc.maxAttempts
-	next := now.Add(incident.NextBackoff(attempts, uc.backoffBase, uc.backoffMax))
-	lastErr := truncateErr(err, 512)
-	return uc.incidents.MarkAttempt(ctx, ev.ID, attempts, next, lastErr, dead, now)
+	done := uc.clock.Now().UTC()
+
+	// The attempt finished; record it even if shutdown begins now.
+	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), uc.persistTimeout)
+	defer cancel()
+	if sendErr == nil {
+		err = uc.incidents.MarkDelivered(persistCtx, ev.ID, ev.Attempts, done)
+	} else {
+		attempts := ev.Attempts + 1
+		err = uc.incidents.MarkAttempt(persistCtx, ev.ID, ev.Attempts, ports.DeliveryAttempt{
+			Attempts:    attempts,
+			NextAttempt: done.Add(incident.NextBackoff(attempts, uc.backoffBase, uc.backoffMax)),
+			LastError:   sanitizedDeliveryError(sendErr),
+			DeadLetter:  attempts >= uc.maxAttempts,
+			At:          done,
+		})
+	}
+	if errors.Is(err, ports.ErrConflict) {
+		// Another poller recorded newer progress for this event.
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("record delivery result: %w", err)
+	}
+	return nil
 }
 
-func truncateErr(err error, n int) string {
-	s := err.Error()
-	if len(s) <= n {
-		return s
+// sanitizedDeliveryError keeps only the adapter's classification. Anything
+// else is replaced, because raw transport errors can embed the webhook URL.
+func sanitizedDeliveryError(err error) string {
+	var ne *ports.NotificationError
+	if errors.As(err, &ne) && ne.Class != "" {
+		return ne.Error()
 	}
-	return s[:n]
+	return "delivery_failed"
 }
 
 // String for logging helpers.

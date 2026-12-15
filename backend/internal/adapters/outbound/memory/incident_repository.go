@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -11,11 +12,12 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
 )
 
-// IncidentRepository is an in-memory IncidentRepository with transactional ApplyTransition.
+// IncidentRepository is an in-memory IncidentRepository with all-or-nothing ApplyTransition.
 type IncidentRepository struct {
 	mu        sync.Mutex
 	incidents map[string]incident.Incident // id -> incident
 	openByMon map[string]string            // monitorID -> open incident id
+	trackers  map[string]incident.Tracker  // monitorID -> checkpoint
 	events    map[string]incident.Event
 }
 
@@ -24,21 +26,30 @@ func NewIncidentRepository() *IncidentRepository {
 	return &IncidentRepository{
 		incidents: make(map[string]incident.Incident),
 		openByMon: make(map[string]string),
+		trackers:  make(map[string]incident.Tracker),
 		events:    make(map[string]incident.Event),
 	}
 }
 
 var _ ports.IncidentRepository = (*IncidentRepository)(nil)
 
-// ApplyTransition atomically opens/resolves an incident and optionally enqueues an event.
+// ApplyTransition validates every precondition before mutating anything.
 func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.IncidentTransition) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	monitorID := strings.TrimSpace(t.Tracker.MonitorID)
+	if monitorID == "" {
+		return fmt.Errorf("tracker monitor id must not be empty")
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if r.trackers[monitorID].Version != t.ExpectedTrackerVersion {
+		return ports.ErrConflict
+	}
 	switch t.Action {
+	case incident.ActionNone:
 	case incident.ActionOpen:
 		if _, ok := r.openByMon[t.Incident.MonitorID]; ok {
 			return ports.ErrConflict
@@ -46,16 +57,6 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 		if _, ok := r.incidents[t.Incident.ID]; ok {
 			return ports.ErrConflict
 		}
-		if t.Enqueue {
-			if _, ok := r.events[t.Event.ID]; ok {
-				return ports.ErrConflict
-			}
-			r.events[t.Event.ID] = t.Event
-		}
-		r.incidents[t.Incident.ID] = t.Incident
-		r.openByMon[t.Incident.MonitorID] = t.Incident.ID
-		return nil
-
 	case incident.ActionResolve:
 		curID, ok := r.openByMon[t.Incident.MonitorID]
 		if !ok || curID != t.Incident.ID {
@@ -65,19 +66,45 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 		if !ok || cur.State != incident.StateOpen || cur.Version != t.Incident.Version-1 {
 			return ports.ErrConflict
 		}
-		if t.Enqueue {
-			if _, ok := r.events[t.Event.ID]; ok {
-				return ports.ErrConflict
-			}
-			r.events[t.Event.ID] = t.Event
+	default:
+		return fmt.Errorf("unknown incident action %q", t.Action)
+	}
+	if t.Action != incident.ActionNone && t.Enqueue {
+		if _, ok := r.events[t.Event.ID]; ok {
+			return ports.ErrConflict
 		}
+	}
+
+	switch t.Action {
+	case incident.ActionOpen:
+		r.incidents[t.Incident.ID] = t.Incident
+		r.openByMon[t.Incident.MonitorID] = t.Incident.ID
+	case incident.ActionResolve:
 		r.incidents[t.Incident.ID] = t.Incident
 		delete(r.openByMon, t.Incident.MonitorID)
-		return nil
-
-	default:
-		return nil
 	}
+	if t.Action != incident.ActionNone && t.Enqueue {
+		r.events[t.Event.ID] = t.Event
+	}
+	tr := t.Tracker
+	tr.MonitorID = monitorID
+	tr.Version = t.ExpectedTrackerVersion + 1
+	r.trackers[monitorID] = tr
+	return nil
+}
+
+// GetTracker returns the checkpoint or an empty tracker.
+func (r *IncidentRepository) GetTracker(ctx context.Context, monitorID string) (incident.Tracker, error) {
+	if err := ctx.Err(); err != nil {
+		return incident.Tracker{}, err
+	}
+	monitorID = strings.TrimSpace(monitorID)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if tr, ok := r.trackers[monitorID]; ok {
+		return tr, nil
+	}
+	return incident.NewTracker(monitorID), nil
 }
 
 // GetOpenByMonitor returns the open incident for the monitor.
@@ -111,10 +138,7 @@ func (r *IncidentRepository) ListDueEvents(ctx context.Context, asOf time.Time, 
 	asOf = asOf.UTC()
 	out := make([]incident.Event, 0)
 	for _, ev := range r.events {
-		if ev.State != incident.DeliveryPending {
-			continue
-		}
-		if ev.NextAttempt.After(asOf) {
+		if ev.State != incident.DeliveryPending || ev.NextAttempt.After(asOf) {
 			continue
 		}
 		out = append(out, ev)
@@ -131,37 +155,6 @@ func (r *IncidentRepository) ListDueEvents(ctx context.Context, asOf time.Time, 
 	return out, nil
 }
 
-// MarkDelivered marks an event delivered.
-func (r *IncidentRepository) MarkDelivered(ctx context.Context, eventID string, at time.Time) error {
-	return r.updateEvent(ctx, eventID, func(ev *incident.Event) error {
-		if ev.State != incident.DeliveryPending {
-			return ports.ErrConflict
-		}
-		ev.State = incident.DeliveryDelivered
-		ev.UpdatedAt = at.UTC()
-		ev.LastError = ""
-		return nil
-	})
-}
-
-// MarkAttempt records a failed delivery attempt or dead-letters the event.
-func (r *IncidentRepository) MarkAttempt(ctx context.Context, eventID string, attempts int, nextAttempt time.Time, lastError string, deadLetter bool, at time.Time) error {
-	return r.updateEvent(ctx, eventID, func(ev *incident.Event) error {
-		if ev.State != incident.DeliveryPending {
-			return ports.ErrConflict
-		}
-		ev.Attempts = attempts
-		ev.LastError = lastError
-		ev.UpdatedAt = at.UTC()
-		if deadLetter {
-			ev.State = incident.DeliveryDeadLettered
-			return nil
-		}
-		ev.NextAttempt = nextAttempt.UTC()
-		return nil
-	})
-}
-
 // GetEvent returns one event by ID.
 func (r *IncidentRepository) GetEvent(ctx context.Context, eventID string) (incident.Event, error) {
 	if err := ctx.Err(); err != nil {
@@ -176,7 +169,30 @@ func (r *IncidentRepository) GetEvent(ctx context.Context, eventID string) (inci
 	return ev, nil
 }
 
-func (r *IncidentRepository) updateEvent(ctx context.Context, eventID string, fn func(*incident.Event) error) error {
+// MarkDelivered marks an event delivered if it is still pending at expectedAttempts.
+func (r *IncidentRepository) MarkDelivered(ctx context.Context, eventID string, expectedAttempts int, at time.Time) error {
+	return r.updateEvent(ctx, eventID, expectedAttempts, func(ev *incident.Event) {
+		ev.State = incident.DeliveryDelivered
+		ev.UpdatedAt = at.UTC()
+		ev.LastError = ""
+	})
+}
+
+// MarkAttempt records a failed attempt (or dead-letters) if still pending at expectedAttempts.
+func (r *IncidentRepository) MarkAttempt(ctx context.Context, eventID string, expectedAttempts int, a ports.DeliveryAttempt) error {
+	return r.updateEvent(ctx, eventID, expectedAttempts, func(ev *incident.Event) {
+		ev.Attempts = a.Attempts
+		ev.LastError = a.LastError
+		ev.UpdatedAt = a.At.UTC()
+		if a.DeadLetter {
+			ev.State = incident.DeliveryDeadLettered
+			return
+		}
+		ev.NextAttempt = a.NextAttempt.UTC()
+	})
+}
+
+func (r *IncidentRepository) updateEvent(ctx context.Context, eventID string, expectedAttempts int, fn func(*incident.Event)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -186,9 +202,10 @@ func (r *IncidentRepository) updateEvent(ctx context.Context, eventID string, fn
 	if !ok {
 		return ports.ErrNotFound
 	}
-	if err := fn(&ev); err != nil {
-		return err
+	if ev.State != incident.DeliveryPending || ev.Attempts != expectedAttempts {
+		return ports.ErrConflict
 	}
+	fn(&ev)
 	r.events[eventID] = ev
 	return nil
 }

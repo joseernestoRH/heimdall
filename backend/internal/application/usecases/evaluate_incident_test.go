@@ -132,14 +132,191 @@ func TestEvaluateIncident_AC03_DuplicateEvaluationNoSecondEvent(t *testing.T) {
 	if err := uc.Execute(ctx, "m1"); err != nil {
 		t.Fatal(err)
 	}
-	err := incidents.ApplyTransition(ctx, ports.IncidentTransition{
-		Action:   incident.ActionOpen,
-		Incident: open,
-		Event:    incident.Event{ID: incident.StableEventID(open.ID, incident.EventOpened)},
-		Enqueue:  true,
+	if due, _ := incidents.ListDueEvents(ctx, historyNow, 10); len(due) != 1 {
+		t.Fatalf("due=%d want exactly one opened event", len(due))
+	}
+	tr, err := incidents.GetTracker(ctx, "m1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = incidents.ApplyTransition(ctx, ports.IncidentTransition{
+		Action:                 incident.ActionOpen,
+		Incident:               open,
+		Event:                  incident.Event{ID: incident.StableEventID(open.ID, incident.EventOpened)},
+		Enqueue:                true,
+		Tracker:                tr,
+		ExpectedTrackerVersion: tr.Version,
 	})
 	if !errors.Is(err, ports.ErrConflict) {
 		t.Fatalf("err=%v want conflict", err)
+	}
+}
+
+// flakyIncidents fails the next failApply ApplyTransition calls with applyErr.
+type flakyIncidents struct {
+	*memory.IncidentRepository
+	failApply int
+	applyErr  error
+}
+
+func (f *flakyIncidents) ApplyTransition(ctx context.Context, t ports.IncidentTransition) error {
+	if f.failApply > 0 {
+		f.failApply--
+		return f.applyErr
+	}
+	return f.IncidentRepository.ApplyTransition(ctx, t)
+}
+
+func TestEvaluateIncident_RecoversOutageAfterEvaluationFailure(t *testing.T) {
+	checks := memory.NewCheckRepository()
+	incidents := &flakyIncidents{IncidentRepository: memory.NewIncidentRepository(), applyErr: errors.New("dynamodb unavailable")}
+	uc := usecases.NewEvaluateIncident(checks, incidents, fixedClock{now: historyNow}, usecases.EvaluateIncidentOptions{
+		OpenAfter: 2, ResolveAfter: 2, WebhookURL: "https://hooks.example/hook",
+	})
+	ctx := context.Background()
+
+	putEligible(t, checks, "m1", historyNow.Add(-3*time.Minute), false)
+	if err := uc.Execute(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	failAt := historyNow.Add(-2 * time.Minute)
+	putEligible(t, checks, "m1", failAt, false)
+	incidents.failApply = 1
+	if err := uc.Execute(ctx, "m1"); err == nil {
+		t.Fatal("infrastructure error must be returned, not swallowed")
+	}
+	if _, err := incidents.GetOpenByMonitor(ctx, "m1"); !errors.Is(err, ports.ErrNotFound) {
+		t.Fatal("failed evaluation must not open")
+	}
+
+	putEligible(t, checks, "m1", historyNow.Add(-time.Minute), true)
+	if err := uc.Execute(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	open, err := incidents.GetOpenByMonitor(ctx, "m1")
+	if err != nil {
+		t.Fatalf("outage lost after evaluation failure: %v", err)
+	}
+	if !open.OpenedAt.Equal(failAt) {
+		t.Fatalf("openedAt=%v want second failure %v", open.OpenedAt, failAt)
+	}
+	if _, err := incidents.GetEvent(ctx, incident.StableEventID(open.ID, incident.EventOpened)); err != nil {
+		t.Fatalf("opened event: %v", err)
+	}
+	tr, _ := incidents.GetTracker(ctx, "m1")
+	if tr.Successes != 1 || tr.Failures != 0 {
+		t.Fatalf("tracker=%+v want one success after the outage", tr)
+	}
+}
+
+func TestEvaluateIncident_ConflictRetriesFromFreshCheckpoint(t *testing.T) {
+	checks := memory.NewCheckRepository()
+	incidents := &flakyIncidents{IncidentRepository: memory.NewIncidentRepository(), applyErr: ports.ErrConflict, failApply: 1}
+	uc := usecases.NewEvaluateIncident(checks, incidents, fixedClock{now: historyNow}, usecases.EvaluateIncidentOptions{
+		OpenAfter: 2, ResolveAfter: 2,
+	})
+	ctx := context.Background()
+	putEligible(t, checks, "m1", historyNow.Add(-2*time.Minute), false)
+	putEligible(t, checks, "m1", historyNow.Add(-time.Minute), false)
+	if err := uc.Execute(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := incidents.GetOpenByMonitor(ctx, "m1"); err != nil {
+		t.Fatalf("want open after retry: %v", err)
+	}
+}
+
+func TestEvaluateIncident_Threshold101WithCanceledAcrossPages(t *testing.T) {
+	checks := memory.NewCheckRepositoryWithOptions(memory.CheckRepositoryOptions{MaxRecordsPerMonitor: 1000})
+	incidents := memory.NewIncidentRepository()
+	uc := usecases.NewEvaluateIncident(checks, incidents, fixedClock{now: historyNow}, usecases.EvaluateIncidentOptions{
+		OpenAfter: 101, ResolveAfter: 101, WebhookURL: "https://hooks.example/hook",
+	})
+	ctx := context.Background()
+
+	// 101 failures interleaved with 100 canceled checks span three pages of 100.
+	start := historyNow.Add(-10 * time.Hour)
+	at := start
+	for i := 0; i < 101; i++ {
+		if i > 0 {
+			putCanceled(t, checks, "m1", at)
+			at = at.Add(time.Minute)
+		}
+		putEligible(t, checks, "m1", at, false)
+		at = at.Add(time.Minute)
+	}
+	if err := uc.Execute(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	open, err := incidents.GetOpenByMonitor(ctx, "m1")
+	if err != nil {
+		t.Fatalf("threshold 101 never opened: %v", err)
+	}
+
+	for i := 0; i < 101; i++ {
+		putCanceled(t, checks, "m1", at)
+		at = at.Add(time.Minute)
+		putEligible(t, checks, "m1", at, true)
+		at = at.Add(time.Minute)
+	}
+	if err := uc.Execute(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := incidents.GetOpenByMonitor(ctx, "m1"); !errors.Is(err, ports.ErrNotFound) {
+		t.Fatal("threshold 101 never resolved")
+	}
+	if _, err := incidents.GetEvent(ctx, incident.StableEventID(open.ID, incident.EventResolved)); err != nil {
+		t.Fatalf("resolved event: %v", err)
+	}
+}
+
+func TestEvaluateIncident_BudgetResumesAcrossExecutions(t *testing.T) {
+	checks := memory.NewCheckRepositoryWithOptions(memory.CheckRepositoryOptions{MaxRecordsPerMonitor: 1000})
+	incidents := memory.NewIncidentRepository()
+	uc := usecases.NewEvaluateIncident(checks, incidents, fixedClock{now: historyNow}, usecases.EvaluateIncidentOptions{
+		OpenAfter: 50, ResolveAfter: 2, PageLimit: 10, MaxPages: 2, MaxRecords: 20,
+	})
+	ctx := context.Background()
+	for i := 0; i < 50; i++ {
+		putEligible(t, checks, "m1", historyNow.Add(-time.Hour+time.Duration(i)*time.Minute), false)
+	}
+	for run, wantFailures := range []int{20, 40} {
+		if err := uc.Execute(ctx, "m1"); err != nil {
+			t.Fatal(err)
+		}
+		tr, _ := incidents.GetTracker(ctx, "m1")
+		if tr.Failures != wantFailures {
+			t.Fatalf("run %d failures=%d want %d", run, tr.Failures, wantFailures)
+		}
+		if _, err := incidents.GetOpenByMonitor(ctx, "m1"); !errors.Is(err, ports.ErrNotFound) {
+			t.Fatalf("run %d opened too early", run)
+		}
+	}
+	if err := uc.Execute(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := incidents.GetOpenByMonitor(ctx, "m1"); err != nil {
+		t.Fatalf("want open once backlog consumed: %v", err)
+	}
+}
+
+func TestEvaluateIncident_SingleRecordPagesStillProgress(t *testing.T) {
+	checks := memory.NewCheckRepository()
+	incidents := memory.NewIncidentRepository()
+	uc := usecases.NewEvaluateIncident(checks, incidents, fixedClock{now: historyNow}, usecases.EvaluateIncidentOptions{
+		OpenAfter: 3, ResolveAfter: 2, PageLimit: 1, MaxPages: 1,
+	})
+	ctx := context.Background()
+	for i := 3; i > 0; i-- {
+		putEligible(t, checks, "m1", historyNow.Add(-time.Duration(i)*time.Minute), false)
+	}
+	for i := 0; i < 3; i++ {
+		if err := uc.Execute(ctx, "m1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := incidents.GetOpenByMonitor(ctx, "m1"); err != nil {
+		t.Fatalf("checkpoint must not be re-read: %v", err)
 	}
 }
 

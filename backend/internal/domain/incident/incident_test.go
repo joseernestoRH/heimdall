@@ -11,28 +11,30 @@ import (
 
 var now = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 
-func TestCountStreak_IgnoresCanceled(t *testing.T) {
-	newestFirst := []check.Record{
-		{Outcome: check.OutcomeUnhealthy, FailureReason: check.ReasonCanceled},
-		{Outcome: check.OutcomeUnhealthy, FailureReason: check.ReasonTimeout},
-		{Outcome: check.OutcomeUnhealthy, FailureReason: check.ReasonDNS},
-		{Outcome: check.OutcomeHealthy},
+func TestTracker_ObserveOldestFirst(t *testing.T) {
+	oldestFirst := []check.Record{
+		{Outcome: check.OutcomeHealthy, ScheduledAt: now},
+		{Outcome: check.OutcomeUnhealthy, FailureReason: check.ReasonTimeout, ScheduledAt: now.Add(time.Minute)},
+		{Outcome: check.OutcomeUnhealthy, FailureReason: check.ReasonCanceled, ScheduledAt: now.Add(2 * time.Minute)},
+		{Outcome: check.OutcomeUnhealthy, FailureReason: check.ReasonDNS, ScheduledAt: now.Add(3 * time.Minute)},
 	}
-	s := incident.CountStreak(newestFirst)
-	if s.Failures != 2 || s.Successes != 0 {
-		t.Fatalf("streak=%+v want failures=2", s)
+	tr := incident.NewTracker("m1")
+	for i, r := range oldestFirst {
+		tr = tr.Observe(r, string(rune('a'+i)))
+	}
+	if s := tr.Streak(); s.Failures != 2 || s.Successes != 0 {
+		t.Fatalf("streak=%+v want failures=2 (canceled ignored, healthy reset)", s)
+	}
+	if tr.LastCheckSK != "d" || !tr.LastCheckAt.Equal(now.Add(3*time.Minute)) {
+		t.Fatalf("checkpoint=%q %v", tr.LastCheckSK, tr.LastCheckAt)
 	}
 }
 
-func TestCountStreak_StopsAtOpposite(t *testing.T) {
-	newestFirst := []check.Record{
-		{Outcome: check.OutcomeHealthy},
-		{Outcome: check.OutcomeHealthy},
-		{Outcome: check.OutcomeUnhealthy, FailureReason: check.ReasonTimeout},
-	}
-	s := incident.CountStreak(newestFirst)
-	if s.Successes != 2 || s.Failures != 0 {
-		t.Fatalf("streak=%+v", s)
+func TestTracker_CanceledAdvancesCheckpointOnly(t *testing.T) {
+	tr := incident.NewTracker("m1").Observe(check.Record{Outcome: check.OutcomeHealthy, ScheduledAt: now}, "a")
+	tr = tr.Observe(check.Record{Outcome: check.OutcomeUnhealthy, FailureReason: check.ReasonCanceled, ScheduledAt: now.Add(time.Minute)}, "b")
+	if s := tr.Streak(); s.Successes != 1 || s.Failures != 0 || tr.LastCheckSK != "b" {
+		t.Fatalf("tracker=%+v", tr)
 	}
 }
 

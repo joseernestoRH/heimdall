@@ -78,11 +78,15 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 | Key | Definition |
 | --- | --- |
 | PK | `monitorId` |
-| SK | `incidentSk` = `{openedAt}#{incidentId}` for history rows; literal `OPEN` for the current open pointer |
+| SK | `incidentSk` = `{openedAt}#{incidentId}` for history rows; literal `OPEN` for the current open pointer; literal `TRACKER` for the evaluation checkpoint |
 
 Attributes: `incidentId` (stable `{monitorId}:{openedAt}`), `openedAt`, `resolvedAt`, `state` (`open`\|`resolved`), `version`.
 
+**Evaluation checkpoint (`TRACKER`):** `lastCheckSk`, `lastCheckAt`, `failures`, `successes`, `version`. Every transition writes it in the same `TransactWriteItems` as the incident change, conditioned on `attribute_not_exists` (first write) or `version = :expected`. Evaluation reads it with a consistent `GetItem`, then replays checks strictly after `lastCheckAt` **oldest-first** (`ScanIndexForward=true`, consistent reads, following cursors), evaluating at each eligible check. A failed evaluation leaves the checkpoint unchanged, so the next one reprocesses the same checks and no outage is lost. Reads per evaluation are bounded (default 10 pages / 1,000 checks); a larger backlog is consumed across subsequent evaluations, so thresholds up to the configured max of 1,000 stay reachable. **Known limitation:** the checkpoint assumes a monitor's checks are persisted in `scheduledAt` order. `ClaimDue` advances one slot at a time and monitor validation requires `timeout <= interval`, so overlap is rare. It is still possible when the timeout is close to the interval and persistence is slow: a check persisted after a later one has already been folded is skipped by the streak (it is still stored and visible in history).
+
 Open/resolve + optional outbox put use `TransactWriteItems`. Opening requires `attribute_not_exists` on both the history row and the `OPEN` pointer. Resolving conditions on `state=open` + expected version and deletes the `OPEN` pointer when it still points at that incident.
+
+**Transaction error classification:** a `TransactionCanceledException` maps to a conflict only when every failing item reports `ConditionalCheckFailed` (stale checkpoint, already open/resolved, duplicate event). `TransactionConflict`, throttling, capacity and validation reasons are returned as infrastructure errors and the checkpoint is not advanced.
 
 ### `heimdall-alert-events`
 
@@ -95,7 +99,11 @@ Attributes: `monitorId`, `incidentId`, `type`, `state` (`pending`\|`delivered`\|
 
 **Delivery semantics (AC-05):** webhook delivery is **at-least-once**. A crash between HTTP 200 and `MarkDelivered` can redeliver; consumers must dedupe on `eventId` / `Idempotency-Key`. Process-wide `HEIMDALL_WEBHOOK_URL`; empty URL still opens/resolves incidents but does not enqueue events. Retries are env-bounded (`HEIMDALL_WEBHOOK_MAX_ATTEMPTS`, backoff base/max) then `dead_lettered`.
 
-**Streaks:** consecutive **eligible** checks only (T007: canceled ignored). Thresholds: `HEIMDALL_INCIDENT_OPEN_AFTER` / `HEIMDALL_INCIDENT_RESOLVE_AFTER` (default 2).
+**Delivery consistency:** `deliveryDue-index` is eventually consistent and may return a stale copy of an event that was already delivered, dead-lettered or rescheduled. The poller only uses it as a candidate list: each event is re-read with a consistent `GetItem` and skipped unless it is still `pending` with `nextAttemptAt <= now`. `MarkDelivered` / `MarkAttempt` are conditioned on `state = pending AND attempts = :expected`, so a stale worker cannot overwrite newer progress or exceed the attempt limit. The next attempt is scheduled from the time the attempt **finished** (`finishedAt + backoff`). An attempt interrupted by shutdown is not counted. Failures to read or record delivery state do not stop the batch; they are joined and returned to the poller, which logs them.
+
+**`lastError` sanitization:** only a classified reason is stored (`timeout`, `dns`, `connect`, `tls`, `policy_denied`, `redirect_denied`, `http_status <code>`, `request_invalid`, `transport`, or `delivery_failed` for unclassified errors). Raw transport errors are never persisted or logged because they can embed the webhook URL and any token in its path or query.
+
+**Streaks:** consecutive **eligible** checks only (T007: canceled ignored; they advance the checkpoint without touching the streak). Thresholds: `HEIMDALL_INCIDENT_OPEN_AFTER` / `HEIMDALL_INCIDENT_RESOLVE_AFTER` (default 2, max 1,000). Incident `openedAt` / `resolvedAt` are the `scheduledAt` of the check that crossed the threshold, so replays produce the same stable IDs.
 
 ## Planned tables (later tasks)
 

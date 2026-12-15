@@ -443,7 +443,7 @@ func scanChecks(parent context.Context, repo ports.CheckRepository, monitorID st
 			return res, nil
 		}
 		c, err := checkcursor.Decode(page.NextCursor)
-		if err != nil || !c.Matches(monitorID, q.From, q.To) {
+		if err != nil || !c.Matches(monitorID, q.From, q.To, false) {
 			return res, fmt.Errorf("check repository returned an invalid continuation cursor")
 		}
 		// The cursor must move strictly past the previous one and never back

@@ -36,6 +36,23 @@ func TestIncidentRepositoryIntegration_AtomicOpenAndConflict(t *testing.T) {
 	}
 
 	now := time.Now().UTC().Truncate(time.Millisecond)
+
+	empty, err := repo.GetTracker(ctx, "mon-1")
+	if err != nil || empty.Version != 0 || empty.LastCheckSK != "" {
+		t.Fatalf("empty tracker=%+v err=%v", empty, err)
+	}
+	tr := incident.Tracker{MonitorID: "mon-1", LastCheckSK: "sk-1", LastCheckAt: now, Failures: 1}
+	if err := repo.ApplyTransition(ctx, ports.IncidentTransition{Tracker: tr}); err != nil {
+		t.Fatalf("tracker-only advance: %v", err)
+	}
+	if err := repo.ApplyTransition(ctx, ports.IncidentTransition{Tracker: tr}); !errors.Is(err, ports.ErrConflict) {
+		t.Fatalf("stale tracker err=%v want conflict", err)
+	}
+	gotTr, err := repo.GetTracker(ctx, "mon-1")
+	if err != nil || gotTr.Version != 1 || gotTr.LastCheckSK != "sk-1" || gotTr.Failures != 1 || !gotTr.LastCheckAt.Equal(now) {
+		t.Fatalf("tracker=%+v err=%v", gotTr, err)
+	}
+
 	inc, err := incident.NewOpen("mon-1", now)
 	if err != nil {
 		t.Fatal(err)
@@ -44,8 +61,10 @@ func TestIncidentRepositoryIntegration_AtomicOpenAndConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tr.LastCheckSK, tr.Failures = "sk-2", 2
 	if err := repo.ApplyTransition(ctx, ports.IncidentTransition{
 		Action: incident.ActionOpen, Incident: inc, Event: ev, Enqueue: true,
+		Tracker: tr, ExpectedTrackerVersion: 1,
 	}); err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -59,8 +78,12 @@ func TestIncidentRepositoryIntegration_AtomicOpenAndConflict(t *testing.T) {
 	}
 	if err := repo.ApplyTransition(ctx, ports.IncidentTransition{
 		Action: incident.ActionOpen, Incident: inc, Event: ev, Enqueue: true,
+		Tracker: tr, ExpectedTrackerVersion: 2,
 	}); !errors.Is(err, ports.ErrConflict) {
 		t.Fatalf("duplicate open err=%v want conflict", err)
+	}
+	if gotTr, _ := repo.GetTracker(ctx, "mon-1"); gotTr.Version != 2 {
+		t.Fatalf("failed transaction must not advance tracker: %+v", gotTr)
 	}
 
 	due, err := repo.ListDueEvents(ctx, now.Add(time.Second), 10)
@@ -76,8 +99,10 @@ func TestIncidentRepositoryIntegration_AtomicOpenAndConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tr.LastCheckSK, tr.Failures, tr.Successes = "sk-3", 0, 2
 	if err := repo.ApplyTransition(ctx, ports.IncidentTransition{
 		Action: incident.ActionResolve, Incident: resolved, Event: rev, Enqueue: true,
+		Tracker: tr, ExpectedTrackerVersion: 2,
 	}); err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -85,14 +110,32 @@ func TestIncidentRepositoryIntegration_AtomicOpenAndConflict(t *testing.T) {
 		t.Fatalf("err=%v want not found", err)
 	}
 
-	if err := repo.MarkAttempt(ctx, ev.ID, 1, now.Add(time.Hour), "boom", false, now); err != nil {
+	if err := repo.MarkAttempt(ctx, ev.ID, 0, ports.DeliveryAttempt{
+		Attempts: 1, NextAttempt: now.Add(time.Hour), LastError: "connect", At: now,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.MarkAttempt(ctx, ev.ID, 8, now, "final", true, now); err != nil {
+	if err := repo.MarkAttempt(ctx, ev.ID, 0, ports.DeliveryAttempt{
+		Attempts: 1, NextAttempt: now, LastError: "stale", At: now,
+	}); !errors.Is(err, ports.ErrConflict) {
+		t.Fatalf("stale attempts err=%v want conflict", err)
+	}
+	if err := repo.MarkDelivered(ctx, ev.ID, 0, now); !errors.Is(err, ports.ErrConflict) {
+		t.Fatalf("stale delivered err=%v want conflict", err)
+	}
+	if err := repo.MarkAttempt(ctx, ev.ID, 1, ports.DeliveryAttempt{
+		Attempts: 8, LastError: "timeout", DeadLetter: true, At: now,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	dead, err := repo.GetEvent(ctx, ev.ID)
-	if err != nil || dead.State != incident.DeliveryDeadLettered || dead.LastError != "final" {
+	if err != nil || dead.State != incident.DeliveryDeadLettered || dead.LastError != "timeout" || dead.Attempts != 8 {
 		t.Fatalf("dead=%+v err=%v", dead, err)
+	}
+	if err := repo.MarkDelivered(ctx, rev.ID, 0, now); err != nil {
+		t.Fatalf("deliver resolved: %v", err)
+	}
+	if err := repo.MarkDelivered(ctx, rev.ID, 0, now); !errors.Is(err, ports.ErrConflict) {
+		t.Fatalf("redeliver err=%v want conflict", err)
 	}
 }

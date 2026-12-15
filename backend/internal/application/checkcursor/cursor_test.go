@@ -35,14 +35,29 @@ func TestRoundTripAndMatches(t *testing.T) {
 	if got.MonitorID != "m1" || !got.From.Equal(from) || !got.To.Equal(to) || got.SortKey != valid().SortKey {
 		t.Fatalf("got=%+v", got)
 	}
-	if !got.Matches("m1", from, to) {
+	if !got.Matches("m1", from, to, false) {
 		t.Fatal("should match its own query")
 	}
-	if got.Matches("m2", from, to) {
+	if got.Matches("m2", from, to, false) {
 		t.Fatal("must not match another monitor")
 	}
-	if got.Matches("m1", from.Add(time.Second), to) || got.Matches("m1", from, to.Add(time.Nanosecond)) {
+	if got.Matches("m1", from.Add(time.Second), to, false) || got.Matches("m1", from, to.Add(time.Nanosecond), false) {
 		t.Fatal("must not match a different range")
+	}
+	if got.Matches("m1", from, to, true) {
+		t.Fatal("descending cursor must not resume an ascending query")
+	}
+}
+
+func TestAscendingRoundTrip(t *testing.T) {
+	c := valid()
+	c.Ascending = true
+	got, err := checkcursor.Decode(checkcursor.Encode(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Ascending || !got.Matches("m1", from, to, true) || got.Matches("m1", from, to, false) {
+		t.Fatalf("got=%+v", got)
 	}
 }
 

@@ -28,6 +28,8 @@ const (
 
 	// Open pointer item: SK fixed so GetOpen is a consistent GetItem.
 	openPointerSK = "OPEN"
+	// Evaluation checkpoint item, one per monitor.
+	trackerSK = "TRACKER"
 
 	attrEvID          = "eventId"
 	attrEvMonitorID   = "monitorId"
@@ -77,6 +79,16 @@ type openPointerItem struct {
 	State      string `dynamodbav:"state"`
 }
 
+type trackerItem struct {
+	MonitorID   string `dynamodbav:"monitorId"`
+	IncidentSK  string `dynamodbav:"incidentSk"`
+	LastCheckSK string `dynamodbav:"lastCheckSk,omitempty"`
+	LastCheckAt string `dynamodbav:"lastCheckAt,omitempty"`
+	Failures    int    `dynamodbav:"failures"`
+	Successes   int    `dynamodbav:"successes"`
+	Version     int    `dynamodbav:"version"`
+}
+
 type eventItem struct {
 	EventID     string `dynamodbav:"eventId"`
 	MonitorID   string `dynamodbav:"monitorId"`
@@ -106,13 +118,19 @@ func NewIncidentRepository(client *awsdynamodb.Client, incidentsTable, eventsTab
 	return &IncidentRepository{client: client, incidentsTable: incidentsTable, eventsTable: eventsTable}, nil
 }
 
-// ApplyTransition writes the incident change and optional outbox event atomically.
+// ApplyTransition writes the checkpoint, incident change and optional outbox
+// event in one transaction.
 func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.IncidentTransition) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var items []types.TransactWriteItem
+	trackerPut, err := r.trackerPut(t.Tracker, t.ExpectedTrackerVersion)
+	if err != nil {
+		return err
+	}
+	items := []types.TransactWriteItem{{Put: trackerPut}}
 	switch t.Action {
+	case incident.ActionNone:
 	case incident.ActionOpen:
 		incAV, err := attributevalue.MarshalMap(toIncidentItem(t.Incident))
 		if err != nil {
@@ -186,10 +204,10 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 			}},
 		)
 	default:
-		return nil
+		return fmt.Errorf("unknown incident action %q", t.Action)
 	}
 
-	if t.Enqueue {
+	if t.Action != incident.ActionNone && t.Enqueue {
 		evAV, err := attributevalue.MarshalMap(toEventItem(t.Event))
 		if err != nil {
 			return err
@@ -202,17 +220,116 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 		}})
 	}
 
-	_, err := r.client.TransactWriteItems(ctx, &awsdynamodb.TransactWriteItemsInput{
+	_, err = r.client.TransactWriteItems(ctx, &awsdynamodb.TransactWriteItemsInput{
 		TransactItems: items,
 	})
+	return classifyTransactionError(err)
+}
+
+func (r *IncidentRepository) trackerPut(tr incident.Tracker, expectedVersion int) (*types.Put, error) {
+	monitorID := strings.TrimSpace(tr.MonitorID)
+	if monitorID == "" {
+		return nil, fmt.Errorf("tracker monitor id must not be empty")
+	}
+	item := trackerItem{
+		MonitorID:   monitorID,
+		IncidentSK:  trackerSK,
+		LastCheckSK: tr.LastCheckSK,
+		Failures:    tr.Failures,
+		Successes:   tr.Successes,
+		Version:     expectedVersion + 1,
+	}
+	if !tr.LastCheckAt.IsZero() {
+		item.LastCheckAt = tr.LastCheckAt.UTC().Format(timeLayoutInc)
+	}
+	av, err := attributevalue.MarshalMap(item)
 	if err != nil {
-		var tx *types.TransactionCanceledException
-		if errors.As(err, &tx) {
+		return nil, err
+	}
+	put := &types.Put{
+		TableName: aws.String(r.incidentsTable),
+		Item:      av,
+	}
+	if expectedVersion == 0 {
+		put.ConditionExpression = aws.String("attribute_not_exists(#sk)")
+		put.ExpressionAttributeNames = map[string]string{"#sk": attrIncSK}
+	} else {
+		put.ConditionExpression = aws.String("#ver = :exp")
+		put.ExpressionAttributeNames = map[string]string{"#ver": attrIncVersion}
+		put.ExpressionAttributeValues = map[string]types.AttributeValue{
+			":exp": &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", expectedVersion)},
+		}
+	}
+	return put, nil
+}
+
+// classifyTransactionError maps a cancellation to ErrConflict only when every
+// failing item failed its condition. Contention (TransactionConflict),
+// throttling, capacity and validation reasons are infrastructure errors and
+// are returned wrapped so callers retry instead of silently dropping work.
+func classifyTransactionError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var tx *types.TransactionCanceledException
+	if errors.As(err, &tx) {
+		conditional := false
+		for _, reason := range tx.CancellationReasons {
+			code := aws.ToString(reason.Code)
+			switch code {
+			case "", "None":
+			case "ConditionalCheckFailed":
+				conditional = true
+			default:
+				return fmt.Errorf("apply incident transition: canceled (%s): %w", code, err)
+			}
+		}
+		if conditional {
 			return ports.ErrConflict
 		}
-		return fmt.Errorf("apply incident transition: %w", err)
 	}
-	return nil
+	return fmt.Errorf("apply incident transition: %w", err)
+}
+
+// GetTracker reads the checkpoint with a strongly consistent GetItem.
+func (r *IncidentRepository) GetTracker(ctx context.Context, monitorID string) (incident.Tracker, error) {
+	if err := ctx.Err(); err != nil {
+		return incident.Tracker{}, err
+	}
+	monitorID = strings.TrimSpace(monitorID)
+	out, err := r.client.GetItem(ctx, &awsdynamodb.GetItemInput{
+		TableName:      aws.String(r.incidentsTable),
+		ConsistentRead: aws.Bool(true),
+		Key: map[string]types.AttributeValue{
+			attrIncMonitorID: &types.AttributeValueMemberS{Value: monitorID},
+			attrIncSK:        &types.AttributeValueMemberS{Value: trackerSK},
+		},
+	})
+	if err != nil {
+		return incident.Tracker{}, fmt.Errorf("get incident tracker: %w", err)
+	}
+	if len(out.Item) == 0 {
+		return incident.NewTracker(monitorID), nil
+	}
+	var item trackerItem
+	if err := attributevalue.UnmarshalMap(out.Item, &item); err != nil {
+		return incident.Tracker{}, err
+	}
+	tr := incident.Tracker{
+		MonitorID:   item.MonitorID,
+		LastCheckSK: item.LastCheckSK,
+		Failures:    item.Failures,
+		Successes:   item.Successes,
+		Version:     item.Version,
+	}
+	if item.LastCheckAt != "" {
+		at, err := time.Parse(timeLayoutInc, item.LastCheckAt)
+		if err != nil {
+			return incident.Tracker{}, fmt.Errorf("parse tracker lastCheckAt: %w", err)
+		}
+		tr.LastCheckAt = at
+	}
+	return tr, nil
 }
 
 // GetOpenByMonitor reads the OPEN pointer then the incident row.
@@ -297,17 +414,24 @@ func (r *IncidentRepository) ListDueEvents(ctx context.Context, asOf time.Time, 
 	return events, nil
 }
 
+// eventCondition guards delivery updates against stale (GSI-sourced) callers.
+const eventCondition = "#st = :pending AND #att = :expAtt"
+
 // MarkDelivered clears the due GSI attributes and sets delivered.
-func (r *IncidentRepository) MarkDelivered(ctx context.Context, eventID string, at time.Time) error {
+func (r *IncidentRepository) MarkDelivered(ctx context.Context, eventID string, expectedAttempts int, at time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	_, err := r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
 		TableName: aws.String(r.eventsTable),
 		Key: map[string]types.AttributeValue{
 			attrEvID: &types.AttributeValueMemberS{Value: eventID},
 		},
 		UpdateExpression:    aws.String("SET #st = :delivered, #ua = :ua REMOVE #lb, #dueB, #dueSK"),
-		ConditionExpression: aws.String("#st = :pending"),
+		ConditionExpression: aws.String(eventCondition),
 		ExpressionAttributeNames: map[string]string{
 			"#st":    attrEvState,
+			"#att":   attrEvAttempts,
 			"#ua":    attrEvUpdatedAt,
 			"#lb":    attrEvLastError,
 			"#dueB":  attrEvDueBucket,
@@ -316,6 +440,7 @@ func (r *IncidentRepository) MarkDelivered(ctx context.Context, eventID string, 
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":delivered": &types.AttributeValueMemberS{Value: string(incident.DeliveryDelivered)},
 			":pending":   &types.AttributeValueMemberS{Value: string(incident.DeliveryPending)},
+			":expAtt":    &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", expectedAttempts)},
 			":ua":        &types.AttributeValueMemberS{Value: at.UTC().Format(timeLayoutInc)},
 		},
 	})
@@ -323,7 +448,10 @@ func (r *IncidentRepository) MarkDelivered(ctx context.Context, eventID string, 
 }
 
 // MarkAttempt updates attempts / nextAttempt or dead-letters.
-func (r *IncidentRepository) MarkAttempt(ctx context.Context, eventID string, attempts int, nextAttempt time.Time, lastError string, deadLetter bool, at time.Time) error {
+func (r *IncidentRepository) MarkAttempt(ctx context.Context, eventID string, expectedAttempts int, a ports.DeliveryAttempt) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	names := map[string]string{
 		"#st":  attrEvState,
 		"#att": attrEvAttempts,
@@ -332,21 +460,23 @@ func (r *IncidentRepository) MarkAttempt(ctx context.Context, eventID string, at
 	}
 	values := map[string]types.AttributeValue{
 		":pending": &types.AttributeValueMemberS{Value: string(incident.DeliveryPending)},
-		":att":     &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", attempts)},
-		":ua":      &types.AttributeValueMemberS{Value: at.UTC().Format(timeLayoutInc)},
-		":le":      &types.AttributeValueMemberS{Value: lastError},
+		":expAtt":  &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", expectedAttempts)},
+		":att":     &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", a.Attempts)},
+		":ua":      &types.AttributeValueMemberS{Value: a.At.UTC().Format(timeLayoutInc)},
+		":le":      &types.AttributeValueMemberS{Value: a.LastError},
 	}
 	var update string
-	if deadLetter {
+	if a.DeadLetter {
 		names["#dueB"] = attrEvDueBucket
 		names["#dueSK"] = attrEvDueSK
 		values[":dl"] = &types.AttributeValueMemberS{Value: string(incident.DeliveryDeadLettered)}
 		update = "SET #st = :dl, #att = :att, #ua = :ua, #le = :le REMOVE #dueB, #dueSK"
 	} else {
+		next := a.NextAttempt.UTC().Format(timeLayoutInc)
 		names["#na"] = attrEvNextAttempt
 		names["#dueSK"] = attrEvDueSK
-		values[":na"] = &types.AttributeValueMemberS{Value: nextAttempt.UTC().Format(timeLayoutInc)}
-		values[":dueSK"] = &types.AttributeValueMemberS{Value: nextAttempt.UTC().Format(timeLayoutInc) + "#" + eventID}
+		values[":na"] = &types.AttributeValueMemberS{Value: next}
+		values[":dueSK"] = &types.AttributeValueMemberS{Value: next + "#" + eventID}
 		update = "SET #att = :att, #na = :na, #dueSK = :dueSK, #ua = :ua, #le = :le"
 	}
 	_, err := r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
@@ -355,23 +485,29 @@ func (r *IncidentRepository) MarkAttempt(ctx context.Context, eventID string, at
 			attrEvID: &types.AttributeValueMemberS{Value: eventID},
 		},
 		UpdateExpression:          aws.String(update),
-		ConditionExpression:       aws.String("#st = :pending"),
+		ConditionExpression:       aws.String(eventCondition),
 		ExpressionAttributeNames:  names,
 		ExpressionAttributeValues: values,
 	})
 	return mapConditional(err)
 }
 
-// GetEvent loads one outbox event.
+// GetEvent loads one outbox event with a strongly consistent read, so callers
+// can verify state and schedule that the eventually consistent due index may
+// report stale.
 func (r *IncidentRepository) GetEvent(ctx context.Context, eventID string) (incident.Event, error) {
+	if err := ctx.Err(); err != nil {
+		return incident.Event{}, err
+	}
 	out, err := r.client.GetItem(ctx, &awsdynamodb.GetItemInput{
-		TableName: aws.String(r.eventsTable),
+		TableName:      aws.String(r.eventsTable),
+		ConsistentRead: aws.Bool(true),
 		Key: map[string]types.AttributeValue{
 			attrEvID: &types.AttributeValueMemberS{Value: eventID},
 		},
 	})
 	if err != nil {
-		return incident.Event{}, err
+		return incident.Event{}, fmt.Errorf("get alert event: %w", err)
 	}
 	if len(out.Item) == 0 {
 		return incident.Event{}, ports.ErrNotFound
@@ -387,7 +523,7 @@ func mapConditional(err error) error {
 	if errors.As(err, &cond) {
 		return ports.ErrConflict
 	}
-	return err
+	return fmt.Errorf("update alert event: %w", err)
 }
 
 func toIncidentItem(inc incident.Incident) incidentItem {

@@ -184,7 +184,7 @@ func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q port
 	var startKey map[string]types.AttributeValue
 	if q.Cursor != "" {
 		c, err := checkcursor.Decode(q.Cursor)
-		if err != nil || !c.Matches(monitorID, q.From, q.To) {
+		if err != nil || !c.Matches(monitorID, q.From, q.To, q.Ascending) {
 			return ports.CheckPage{}, ports.ErrInvalidCursor
 		}
 		startKey = map[string]types.AttributeValue{
@@ -210,7 +210,7 @@ func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q port
 				":lo":  &types.AttributeValueMemberS{Value: lo},
 				":hi":  &types.AttributeValueMemberS{Value: hi},
 			},
-			ScanIndexForward:  aws.Bool(false),
+			ScanIndexForward:  aws.Bool(q.Ascending),
 			Limit:             aws.Int32(int32(listQueryPageCap)),
 			ExclusiveStartKey: startKey,
 			ConsistentRead:    aws.Bool(q.ConsistentRead),
@@ -246,7 +246,7 @@ func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q port
 	}
 	if more && resumeSK != "" {
 		page.NextCursor = checkcursor.Encode(checkcursor.Cursor{
-			MonitorID: monitorID, From: q.From, To: q.To, SortKey: resumeSK,
+			MonitorID: monitorID, From: q.From, To: q.To, SortKey: resumeSK, Ascending: q.Ascending,
 		})
 	}
 	return page, nil
