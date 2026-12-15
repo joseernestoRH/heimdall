@@ -98,19 +98,22 @@ export function AppShell() {
         Skip to content
       </a>
 
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-sidebar text-sidebar-foreground lg:flex">
-        <div className="flex h-14 items-center border-b px-4">
-          <Brand />
-        </div>
-        <nav aria-label="Primary" className="flex-1 overflow-y-auto p-3">
-          <NavItems />
-        </nav>
-        <div className="border-t p-3">
-          <IdentityChip />
+      <div className="lg:flex">
+      <aside className="hidden w-60 shrink-0 border-r bg-sidebar text-sidebar-foreground lg:block">
+        <div className="sticky top-0 flex h-dvh flex-col">
+          <div className="flex h-14 items-center border-b px-4">
+            <Brand />
+          </div>
+          <nav aria-label="Primary" className="flex-1 overflow-y-auto p-3">
+            <NavItems />
+          </nav>
+          <div className="border-t p-3">
+            <IdentityChip />
+          </div>
         </div>
       </aside>
 
-      <div className="lg:pl-60">
+      <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/70 sm:px-5">
           <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
             <SheetTrigger asChild>
@@ -169,6 +172,7 @@ export function AppShell() {
         <main id="main" tabIndex={-1} key={location.pathname} className="mx-auto w-full max-w-[1600px] p-3 outline-none sm:p-5">
           <Outlet />
         </main>
+      </div>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 interface PanelProps {
@@ -12,7 +12,8 @@ interface PanelProps {
 }
 
 export function Panel({ title, description, actions, children, className, bodyClassName, id }: PanelProps) {
-  const headingId = id ? `${id}-title` : undefined;
+  const autoId = useId();
+  const headingId = id ? `${id}-title` : autoId;
   return (
     <section
       id={id}
@@ -21,7 +22,7 @@ export function Panel({ title, description, actions, children, className, bodyCl
     >
       {(title || actions) && (
         <header className="flex flex-wrap items-start justify-between gap-2 border-b px-4 py-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-[1_1_14rem]">
             {title && (
               <h2 id={headingId} className="text-sm font-semibold tracking-tight">
                 {title}

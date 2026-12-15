@@ -19,8 +19,9 @@ export function HealthDistribution({ counts, scopeLabel, onSelect }: HealthDistr
     .map((s) => ({ ...s, name: STATUS_META[s.status].label, fill: STATUS_META[s.status].color }));
 
   return (
-    <div className="grid items-center gap-5 sm:grid-cols-[176px_minmax(0,1fr)]">
-      <div className="relative mx-auto size-44" aria-hidden>
+    <div className="@container">
+    <div className="grid items-center gap-5 @[26rem]:grid-cols-[148px_minmax(0,1fr)]">
+      <div className="relative mx-auto size-[148px]" aria-hidden>
         {counts.total > 0 ? (
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
@@ -85,6 +86,7 @@ export function HealthDistribution({ counts, scopeLabel, onSelect }: HealthDistr
         </ul>
         <p className="mt-2 px-2 text-xs text-muted-foreground">{scopeLabel}</p>
       </div>
+    </div>
     </div>
   );
 }

@@ -14,6 +14,9 @@ const CELL_CLASS: Record<CheckCell["outcome"], string> = {
 /** Compact, non-interactive strip for table rows (hover shows details). */
 export function CheckStrip({ checks, limit, className }: { checks: Check[]; limit: number; className?: string }) {
   const cells = checkCells(checks);
+  if (cells.length === 0) {
+    return <span className={cn("text-xs text-muted-foreground", className)}>No checks in window</span>;
+  }
   return (
     <div className={cn("flex items-center gap-2", className)}>
       <div className="flex h-5 items-stretch gap-[2px]" aria-hidden>

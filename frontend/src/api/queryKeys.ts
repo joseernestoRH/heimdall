@@ -12,8 +12,8 @@ export const queryKeys = {
     ["owner", owner, "monitors", id, "summary", window] as const,
   checks: (owner: string, id: string, from: string, to: string, cursor: string) =>
     ["owner", owner, "monitors", id, "checks", from, to, cursor] as const,
-  series: (owner: string, id: string, window: TimeWindow, to: string) =>
-    ["owner", owner, "monitors", id, "series", window, to] as const,
+  series: (owner: string, id: string, window: TimeWindow, maxPages: number) =>
+    ["owner", owner, "monitors", id, "series", window, maxPages] as const,
   monitorIncidents: (owner: string, id: string, window: TimeWindow) =>
     ["owner", owner, "monitors", id, "incidents", window] as const,
   incidents: (owner: string, status: IncidentStatusFilter, cursor: string) =>

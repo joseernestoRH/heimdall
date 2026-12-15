@@ -25,6 +25,8 @@ interface LatencyChartProps {
   height?: number;
   /** Short caption describing where the data came from and its limits. */
   sourceNote?: string;
+  /** Checks before this time were not loaded; the range is shaded, not empty. */
+  notLoadedBefore?: number;
 }
 
 function ticks(from: number, to: number, count = 6): number[] {
@@ -105,7 +107,17 @@ function ChartTooltip({ active, payload }: TooltipContentProps) {
   );
 }
 
-export function LatencyChart({ series, from, to, incidents = [], onIncidentSelect, height = 260, sourceNote }: LatencyChartProps) {
+export function LatencyChart({
+  series,
+  from,
+  to,
+  incidents = [],
+  onIncidentSelect,
+  height = 260,
+  sourceNote,
+  notLoadedBefore,
+}: LatencyChartProps) {
+  const hasUnloaded = notLoadedBefore !== undefined && notLoadedBefore > from;
   const [showTable, setShowTable] = useState(false);
   const tableId = useId();
   const span = to - from;
@@ -113,7 +125,9 @@ export function LatencyChart({ series, from, to, incidents = [], onIncidentSelec
     () => series.points.flatMap((p) => (p.latency === null ? [] : [p.latency])),
     [series.points],
   );
-  const maxLatency = Math.max(0, ...healthyLatencies, ...series.points.flatMap((p) => (p.failure === null ? [] : [p.failure])));
+  // Scatter gets only real failures: Recharts would place null values on
+  // the chart edge, which would read as fabricated markers.
+  const failurePoints = useMemo(() => series.points.filter((p) => p.failure !== null), [series.points]);
 
   const summary =
     series.rawChecks === 0
@@ -146,15 +160,32 @@ export function LatencyChart({ series, from, to, incidents = [], onIncidentSelec
               allowDataOverflow
             />
             <YAxis
-              width={52}
-              domain={[0, Math.max(10, Math.ceil(maxLatency * 1.1))]}
-              tickFormatter={(v: number) => `${v}`}
+              width={60}
+              domain={[0, "auto"]}
+              allowDecimals={false}
+              tickFormatter={(v: number) => v.toLocaleString("en-US")}
               stroke="var(--chart-axis)"
               tick={{ fontSize: 11, fill: "var(--chart-axis)" }}
               tickLine={false}
               axisLine={false}
-              label={{ value: "ms", position: "insideTopLeft", offset: 0, dy: -4, fontSize: 11, fill: "var(--chart-axis)" }}
+              label={{
+                value: "Latency (ms)",
+                angle: -90,
+                position: "insideLeft",
+                offset: 4,
+                style: { textAnchor: "middle", fontSize: 11, fill: "var(--chart-axis)" },
+              }}
             />
+            {hasUnloaded && (
+              <ReferenceArea
+                x1={from}
+                x2={notLoadedBefore}
+                fill="var(--muted-foreground)"
+                fillOpacity={0.08}
+                ifOverflow="hidden"
+                label={{ value: "Not loaded", position: "insideTop", fontSize: 11, fill: "var(--chart-axis)" }}
+              />
+            )}
             {incidents.map((i) => (
               <ReferenceArea
                 key={i.incident.id}
@@ -180,7 +211,13 @@ export function LatencyChart({ series, from, to, incidents = [], onIncidentSelec
               isAnimationActive={false}
               name="Healthy latency"
             />
-            <Scatter dataKey="failure" shape={<FailureMarker />} isAnimationActive={false} name="Failed check" />
+            <Scatter
+              data={failurePoints}
+              dataKey="failure"
+              shape={<FailureMarker />}
+              isAnimationActive={false}
+              name="Failed check"
+            />
             <Tooltip content={(props) => <ChartTooltip {...props} />} cursor={{ stroke: "var(--chart-axis)", strokeDasharray: "3 3" }} />
           </ComposedChart>
         </ResponsiveContainer>
@@ -198,6 +235,12 @@ export function LatencyChart({ series, from, to, incidents = [], onIncidentSelec
             <span className="h-3 w-4 rounded-sm bg-unhealthy/20 ring-1 ring-unhealthy/40" aria-hidden /> Incident
           </span>
           <span>Breaks in the line are intervals with no recorded checks.</span>
+          {hasUnloaded && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-3 w-4 rounded-sm bg-muted-foreground/15" aria-hidden /> Not loaded (older than the
+              newest checks fetched)
+            </span>
+          )}
         </div>
         <p>{summary}</p>
         {series.downsampled && (

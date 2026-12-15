@@ -67,7 +67,7 @@ export const STATUS_META: Record<MonitorStatus, StatusMeta> = {
     text: "text-neutral-fg",
     fill: "bg-neutral/60",
     soft: "bg-neutral/10 ring-neutral/25",
-    color: "var(--status-neutral)",
+    color: "color-mix(in oklab, var(--status-neutral) 55%, var(--card))",
     rank: 4,
   },
 };
