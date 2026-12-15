@@ -6,8 +6,14 @@ import (
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/repocontract"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 )
+
+func TestCheckRepository_PagingContract(t *testing.T) {
+	base := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour)
+	repocontract.RunCheckRepositoryPaging(t, memory.NewCheckRepository(), base)
+}
 
 type fixedClock struct{ now time.Time }
 

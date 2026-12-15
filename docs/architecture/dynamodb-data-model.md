@@ -1,6 +1,6 @@
 # DynamoDB access patterns
 
-**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local. Incident/alert tables remain design-only until later tasks.
+**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local; T007 adds history/summary range queries on the checks table. Incident/alert tables remain design-only until later tasks.
 
 Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read/write patterns.
 
@@ -10,8 +10,8 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 | --- | --- |
 | Fetch a monitor | `GetItem` by `monitorId` (**strongly consistent**) |
 | List monitors for an owner | Query `ownerId-createdAt-index` (GSI), paginated (eventually consistent) |
-| List recent checks for one monitor | Query by `monitorId`, sort key `checkedAt#checkId` descending, limit 50 |
-| Query checks in a time window | Same monitor partition with sort key `BETWEEN` |
+| List recent checks for one monitor | Query by `monitorId`, sort key `scheduledAt#checkId` descending, limit 50 (max 100) |
+| Query checks in a time window | Same monitor partition with sort key `BETWEEN` (T007 history + summary) |
 | Read incident history for a monitor | Query incident partition by monitor ID, descending timestamp |
 | Find notifications eligible for retry | Query `deliveryState-nextAttemptAt-index` (sparse GSI), bounded page |
 | Find due monitors | Query a dedicated due bucket index or future schedule queue; **do not scan all monitors every second** |
@@ -27,7 +27,7 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 
 **GSI `due-nextCheckAt-index` (T006):** HASH `dueBucket`, RANGE `dueSk` — query due monitors without table scans. Disabled monitors omit sparse keys.
 
-**Deferred:** `health` status aggregation (T007+). Do not invent health semantics beyond check history.
+**Health status (T007):** derived at read time from check history; nothing is stored on the monitor row. See "History and summary queries" below.
 
 ## Implemented table (T006): `heimdall-checks`
 
@@ -41,6 +41,17 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 **History ordering:** queries return items by **ScheduledAt** descending (not CheckedAt). Replaying the same scheduled attempt with a different `checkedAt` is idempotent (one item).
 
 **Deleted monitors:** check history is retained until TTL/eviction; T007+ APIs should treat missing monitors as empty/not found without requiring cascade deletes.
+
+### History and summary queries (T007)
+
+- **History page** (`GET /monitors/{id}/checks`): `Query` on the monitor partition with `checkSk BETWEEN :from AND :to#~`, `ScanIndexForward=false`. Order is ScheduledAt descending, ties by check ID descending (sort-key order). Logically expired items (TTL not yet applied) are skipped and the page refilled within a bounded number of reads (5 × 100 items), so a page can be **empty yet carry a cursor**; clients and use cases keep following it. `from`/`to` default to the retention window ending now.
+- **Cursor codec** (`internal/application/checkcursor`, shared by the memory and DynamoDB adapters): base64url of JSON `{v, m, f, t, k}` = version (1), monitor ID, original `from`/`to`, last consumed `checkSk`. Max 1024 chars. Decoding validates size, strict JSON, version, timestamps, `from ≤ to`, that `k` is a stable check ID of `m`, and that `k` lies in `[f, t]`. Adapters reject a cursor whose monitor or exact `from`/`to` differ from the query. On follow-up requests omitted `from`/`to` are restored from the cursor, so pagination is stable while the clock advances. **Base64 is encoding, not integrity**: cursors are not signed and can be forged; this only lets a caller choose a resume position inside a monitor they already own, because ownership is checked before the cursor is interpreted.
+- **Current status:** newest-first `Query` over `[now − retention, now]` with `ConsistentRead=true` (a check written just before the request is visible), continuing across canceled checks and empty pages until the first eligible check. Budget: 20 pages, 2,000 items read, 2 s. `statusResolution` is `resolved`, `no_eligible_checks` (whole retention searched → `pending`) or `incomplete` (budget hit → `unknown`). Pending is never reported just because the budget ran out.
+- **Summary** (`GET /monitors/{id}/summary?window=1h|24h|7d`): reads `[max(now − window, now − retention), now]` newest first (eventually consistent) under independent budgets: 25,000 samples (`MaxSummarySamples`), 400 pages, 40,000 items read, 5 s deadline. Every repository call counts toward the page budget, empty pages included; record budgets are checked between pages, so a single page may overshoot by at most one page of reads. Continuation cursors must strictly advance; a repeated or backwards cursor stops the read (`non_progressing_cursor`). Parent-context cancellation is returned as an error, not as a partial summary. No table scans.
+- **Coverage:** every summary returns `coverage {from, to, complete, retentionLimited, truncatedReason, pagesRead, recordsRead}`. When a budget is hit, `truncated=true`, `truncatedReason` names it and `coverage.from` moves to the oldest consumed position; counts, uptime and latency describe `coverage` only, never the full requested window. `retentionLimited=true` when the window starts before the retention horizon. `complete` is true only when neither applies.
+- **Semantics:** UTC throughout. `status` is `paused` (monitor disabled), `pending` (complete search, no eligible check), `unknown` (incomplete search), or the newest eligible check's outcome. Eligible samples exclude `canceled` checks (shutdown, not target health). Uptime = healthy / eligible; `null` when there are no eligible samples (never 100% by default). Paused or missing intervals produce no samples and are **not** in the denominator: there is no pause audit trail, so gaps are reported as uncounted rather than estimated. Latency (min/avg/p50/p95/p99/max) uses healthy samples only with the nearest-rank method (rank = ⌈p/100 · n⌉, always an observed sample). Durations stay `time.Duration` until HTTP conversion to decimal milliseconds; DynamoDB stores `durationMs` as whole milliseconds, so values read from DynamoDB carry millisecond precision. Responses include `calculatedAt` and `retentionDays`.
+- **Cost note:** a 7-day window at the 30 s minimum interval reads ~20k items per request (≈200 queries). **Future scalability work (not implemented):** pre-aggregated per-monitor buckets (for example hourly counts and latency sketches) written alongside checks would make summaries O(buckets) instead of O(checks). Out of scope for T007.
+- **Deleted monitors:** owner check fails first, so history of a deleted monitor returns 404 even before TTL removes it.
 
 **Due GSI capacity:** the schedule index uses a single `dueBucket="due"` partition for the single-instance MVP. Before multi-tenant or high-cardinality scale-out, shard buckets (for example by hash of `monitorId` or time window) and document lease ownership.
 

@@ -12,6 +12,7 @@ import (
 	awsdynamodb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	"github.com/joseernestoRH/heimdall/backend/internal/application/checkcursor"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 )
@@ -157,6 +158,98 @@ func (r *CheckRepository) ListByMonitor(ctx context.Context, monitorID string, l
 		startKey = out.LastEvaluatedKey
 	}
 	return recs, nil
+}
+
+// ListPage queries one monitor partition with checkSk BETWEEN the range bounds,
+// newest first. Logically expired items are skipped and the page is refilled
+// within a bounded number of reads (an empty page with a cursor is possible).
+// Cursors use the shared checkcursor codec bound to monitor + exact range.
+func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q ports.CheckQuery) (ports.CheckPage, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.CheckPage{}, err
+	}
+	monitorID = strings.TrimSpace(monitorID)
+	if monitorID == "" {
+		return ports.CheckPage{}, fmt.Errorf("monitorID must not be empty")
+	}
+	limit := q.Limit
+	if limit <= 0 {
+		limit = ports.DefaultCheckPageLimit
+	}
+	if limit > ports.MaxCheckPageLimit {
+		limit = ports.MaxCheckPageLimit
+	}
+	lo, hi := checkcursor.RangeBounds(q.From, q.To)
+
+	var startKey map[string]types.AttributeValue
+	if q.Cursor != "" {
+		c, err := checkcursor.Decode(q.Cursor)
+		if err != nil || !c.Matches(monitorID, q.From, q.To) {
+			return ports.CheckPage{}, ports.ErrInvalidCursor
+		}
+		startKey = map[string]types.AttributeValue{
+			attrCheckMonitorID: &types.AttributeValueMemberS{Value: monitorID},
+			attrCheckSK:        &types.AttributeValueMemberS{Value: c.SortKey},
+		}
+	}
+
+	now := r.now().UTC()
+	page := ports.CheckPage{Items: make([]check.Record, 0, limit)}
+	resumeSK := ""
+	more := false
+	for read := 0; read < listQueryMaxPages; read++ {
+		out, err := r.client.Query(ctx, &awsdynamodb.QueryInput{
+			TableName:              aws.String(r.tableName),
+			KeyConditionExpression: aws.String("#mid = :mid AND #sk BETWEEN :lo AND :hi"),
+			ExpressionAttributeNames: map[string]string{
+				"#mid": attrCheckMonitorID,
+				"#sk":  attrCheckSK,
+			},
+			ExpressionAttributeValues: map[string]types.AttributeValue{
+				":mid": &types.AttributeValueMemberS{Value: monitorID},
+				":lo":  &types.AttributeValueMemberS{Value: lo},
+				":hi":  &types.AttributeValueMemberS{Value: hi},
+			},
+			ScanIndexForward:  aws.Bool(false),
+			Limit:             aws.Int32(int32(listQueryPageCap)),
+			ExclusiveStartKey: startKey,
+			ConsistentRead:    aws.Bool(q.ConsistentRead),
+		})
+		if err != nil {
+			return ports.CheckPage{}, fmt.Errorf("list check page: %w", err)
+		}
+		stoppedEarly := false
+		for i, raw := range out.Items {
+			var item checkItem
+			if err := attributevalue.UnmarshalMap(raw, &item); err != nil {
+				return ports.CheckPage{}, fmt.Errorf("unmarshal check: %w", err)
+			}
+			rec, err := fromCheckItem(item)
+			if err != nil {
+				return ports.CheckPage{}, err
+			}
+			page.Scanned++
+			resumeSK = item.CheckSK
+			if rec.ExpiresAt.IsZero() || rec.ExpiresAt.After(now) {
+				page.Items = append(page.Items, rec)
+			}
+			if len(page.Items) == limit {
+				stoppedEarly = i < len(out.Items)-1
+				break
+			}
+		}
+		more = stoppedEarly || len(out.LastEvaluatedKey) > 0
+		if len(page.Items) == limit || len(out.LastEvaluatedKey) == 0 {
+			break
+		}
+		startKey = out.LastEvaluatedKey
+	}
+	if more && resumeSK != "" {
+		page.NextCursor = checkcursor.Encode(checkcursor.Cursor{
+			MonitorID: monitorID, From: q.From, To: q.To, SortKey: resumeSK,
+		})
+	}
+	return page, nil
 }
 
 func toCheckItem(rec check.Record) checkItem {

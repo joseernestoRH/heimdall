@@ -15,6 +15,9 @@ var (
 	// ErrConflict is returned when a create hits a duplicate ID or an update
 	// loses an optimistic concurrency race (stale version).
 	ErrConflict = errors.New("monitor conflict")
+	// ErrInvalidCursor is returned when an opaque page cursor cannot be decoded
+	// or does not belong to the requested query.
+	ErrInvalidCursor = errors.New("invalid cursor")
 )
 
 const (
@@ -67,13 +70,46 @@ type MonitorRepository interface {
 	ReconcileMissingSchedules(ctx context.Context, now time.Time, cursor string, limit int) (ScheduleReconcilePage, error)
 }
 
+const (
+	// DefaultCheckPageLimit is used when ListPage is called with Limit <= 0.
+	DefaultCheckPageLimit = 50
+	// MaxCheckPageLimit caps a single ListPage page.
+	MaxCheckPageLimit = 100
+)
+
+// CheckQuery selects one monitor's checks with ScheduledAt in [From, To] (UTC, inclusive).
+// Cursor must have been issued for the same monitor and exact From/To.
+// ConsistentRead requests a strongly consistent read where the store supports it.
+type CheckQuery struct {
+	From           time.Time
+	To             time.Time
+	Limit          int
+	Cursor         string
+	ConsistentRead bool
+}
+
+// CheckPage is one newest-first page of check history.
+// NextCursor is empty when no further page exists. A page may be empty while
+// NextCursor is set (e.g. only logically expired items were read); callers
+// must keep following the cursor. Scanned counts stored items read to build
+// the page (including skipped expired ones) for read-work budgeting.
+type CheckPage struct {
+	Items      []check.Record
+	NextCursor string
+	Scanned    int
+}
+
 // CheckRepository appends idempotent check outcomes.
 // Put is idempotent on Record.ID (stable per monitor+scheduledAt).
 // ListByMonitor returns non-expired records ordered by ScheduledAt descending
 // (not CheckedAt). Deleted monitors' history is retained until TTL/eviction.
+// ListPage is a monitor-partition range query (no table scans) ordered by
+// ScheduledAt descending, ties by check ID descending; logically expired rows
+// are excluded. A cursor outside the query range returns ErrInvalidCursor.
 type CheckRepository interface {
 	Put(ctx context.Context, rec check.Record) error
 	ListByMonitor(ctx context.Context, monitorID string, limit int) ([]check.Record, error)
+	ListPage(ctx context.Context, monitorID string, q CheckQuery) (CheckPage, error)
 }
 
 // Clock provides the current time for deterministic tests.

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joseernestoRH/heimdall/backend/internal/application/checkcursor"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 )
@@ -116,6 +117,66 @@ func (r *CheckRepository) ListByMonitor(ctx context.Context, monitorID string, l
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+// ListPage returns one newest-first page of a monitor's checks within q's range.
+// Cursors use the shared checkcursor codec and are bound to monitor + exact range.
+func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q ports.CheckQuery) (ports.CheckPage, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.CheckPage{}, err
+	}
+	monitorID = strings.TrimSpace(monitorID)
+	limit := q.Limit
+	if limit <= 0 {
+		limit = ports.DefaultCheckPageLimit
+	}
+	if limit > ports.MaxCheckPageLimit {
+		limit = ports.MaxCheckPageLimit
+	}
+	lo, hi := checkcursor.RangeBounds(q.From, q.To)
+	start := hi
+	exclusive := false
+	if q.Cursor != "" {
+		c, err := checkcursor.Decode(q.Cursor)
+		if err != nil || !c.Matches(monitorID, q.From, q.To) {
+			return ports.CheckPage{}, ports.ErrInvalidCursor
+		}
+		start, exclusive = c.SortKey, true
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.purgeExpiredLocked()
+
+	type keyed struct {
+		sk  string
+		rec check.Record
+	}
+	matched := make([]keyed, 0)
+	for _, rec := range r.items {
+		if rec.MonitorID != monitorID {
+			continue
+		}
+		sk := checkcursor.SortKey(rec.ScheduledAt, rec.ID)
+		if sk < lo || sk > start || (exclusive && sk == start) {
+			continue
+		}
+		matched = append(matched, keyed{sk: sk, rec: rec})
+	}
+	sort.Slice(matched, func(i, j int) bool { return matched[i].sk > matched[j].sk })
+
+	page := ports.CheckPage{Items: make([]check.Record, 0, min(limit, len(matched)))}
+	for i, k := range matched {
+		if i == limit {
+			page.NextCursor = checkcursor.Encode(checkcursor.Cursor{
+				MonitorID: monitorID, From: q.From, To: q.To, SortKey: matched[i-1].sk,
+			})
+			break
+		}
+		page.Items = append(page.Items, k.rec)
+	}
+	page.Scanned = len(page.Items)
+	return page, nil
 }
 
 func (r *CheckRepository) purgeExpiredLocked() {

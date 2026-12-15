@@ -18,12 +18,15 @@ import (
 const maxMonitorBodyBytes = 1 << 16
 
 // MonitorAPI wires monitor use cases into the inbound HTTP adapter.
+// Checks and Summary are optional; their routes are registered only when set.
 type MonitorAPI struct {
-	Create *usecases.CreateMonitor
-	Get    *usecases.GetMonitor
-	List   *usecases.ListMonitors
-	Update *usecases.UpdateMonitor
-	Delete *usecases.DeleteMonitor
+	Create  *usecases.CreateMonitor
+	Get     *usecases.GetMonitor
+	List    *usecases.ListMonitors
+	Update  *usecases.UpdateMonitor
+	Delete  *usecases.DeleteMonitor
+	Checks  *usecases.ListMonitorChecks
+	Summary *usecases.GetMonitorSummary
 }
 
 type createMonitorRequest struct {
@@ -353,6 +356,18 @@ func writeUseCaseError(w stdhttp.ResponseWriter, err error) {
 	}
 
 	switch {
+	case errors.Is(err, ports.ErrInvalidCursor):
+		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid cursor", []fieldDetail{{
+			Field: "cursor", Message: "must be a valid opaque cursor for this query",
+		}})
+	case errors.Is(err, usecases.ErrInvalidTimeRange):
+		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid time range", []fieldDetail{{
+			Field: "from", Message: "must not be after to",
+		}})
+	case errors.Is(err, usecases.ErrInvalidWindow):
+		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid summary window", []fieldDetail{{
+			Field: "window", Message: "must be one of 1h, 24h, 7d",
+		}})
 	case errors.Is(err, ports.ErrNotFound):
 		writeError(w, stdhttp.StatusNotFound, codeNotFound, "monitor not found", nil)
 	case errors.Is(err, ports.ErrConflict):
