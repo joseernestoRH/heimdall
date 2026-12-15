@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/devfixtures"
 	httpserver "github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/http"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/scheduler"
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
@@ -94,6 +95,28 @@ func run() error {
 		BackoffBase: cfg.WebhookBackoffBase,
 		BackoffMax:  cfg.WebhookBackoffMax,
 	})
+
+	if cfg.DevFixtures != "" {
+		// Fixture incidents enqueue outbox events toward a reserved .invalid
+		// hook so delivery status is visible; the outbox poller never runs
+		// because fixtures require the scheduler to be disabled.
+		fixtureEval := usecases.NewEvaluateIncident(checksRepo, incidentsRepo, clk, usecases.EvaluateIncidentOptions{
+			Monitors:     monitorsRepo,
+			OpenAfter:    cfg.IncidentOpenAfter,
+			ResolveAfter: cfg.IncidentResolveAfter,
+			WebhookURL:   "https://hooks.fixture.invalid/heimdall",
+			Lookback:     retention,
+		})
+		seeded, err := devfixtures.Seed(rootCtx, cfg.DevFixtures, devfixtures.Deps{
+			Monitors: monitorsRepo, Checks: checksRepo, Evaluate: fixtureEval, Retention: retention,
+		}, clk.Now())
+		if err != nil {
+			return fmt.Errorf("seed dev fixtures: %w", err)
+		}
+		logger.Warn("DEV FIXTURES LOADED: synthetic data, local development only",
+			"scenario", cfg.DevFixtures, "monitors", seeded.Monitors, "checks", seeded.Checks,
+			"owners", []string{devfixtures.PrimaryOwner, devfixtures.SecondaryOwner})
+	}
 
 	var monitorsAPI *httpserver.MonitorAPI
 	if cfg.DevOwnerAuth {
@@ -240,7 +263,14 @@ type incidentStore interface {
 func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, ports.CheckRepository, incidentStore, error) {
 	if !cfg.UsesDynamoDBMonitorStore() {
 		logger.Info("using in-memory repositories", "store", cfg.MonitorStore)
-		return memory.NewMonitorRepository(), memory.NewCheckRepository(), memory.NewIncidentRepository(), nil
+		checks := memory.NewCheckRepository()
+		if cfg.DevFixtures != "" {
+			checks = memory.NewCheckRepositoryWithOptions(memory.CheckRepositoryOptions{
+				MaxRecordsPerMonitor: devfixtures.MinChecksPerMonitor,
+				MaxRecordsTotal:      devfixtures.MinChecksTotal,
+			})
+		}
+		return memory.NewMonitorRepository(), checks, memory.NewIncidentRepository(), nil
 	}
 
 	clientSettings, err := cfg.DynamoDBClientSettings()
