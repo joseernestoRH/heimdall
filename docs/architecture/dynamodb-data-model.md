@@ -1,6 +1,6 @@
 # DynamoDB access patterns
 
-**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local; T007 adds history/summary range queries on the checks table. T008 implements incidents + alert outbox tables (atomic transition + delivery GSI).
+**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local; T007 adds history/summary range queries on the checks table. T008 implements incidents + alert outbox tables (atomic transition + delivery GSI). T009 adds sparse owner GSIs on incidents for console reads.
 
 Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read/write patterns.
 
@@ -116,6 +116,24 @@ Attributes: `monitorId`, `incidentId`, `type`, `state` (`pending`\|`delivered`\|
 **`lastError` sanitization:** only a classified reason is stored (`timeout`, `dns`, `connect`, `tls`, `policy_denied`, `redirect_denied`, `http_status <code>`, `response_read`, `request_invalid`, `transport`, `destination_mismatch`, or `delivery_failed` for unclassified errors). Raw transport errors are never persisted or logged because they can embed the webhook URL and any token in its path or query.
 
 **Streaks:** consecutive **eligible** checks only (T007: canceled ignored; they advance the checkpoint without touching the streak). Thresholds: `HEIMDALL_INCIDENT_OPEN_AFTER` / `HEIMDALL_INCIDENT_RESOLVE_AFTER` (default 2, max 1,000). Incident `openedAt` / `resolvedAt` are the `scheduledAt` of the check that crossed the threshold, so replays produce the same stable IDs.
+
+### Owner read indexes (T009)
+
+Two sparse GSIs on `heimdall-incidents`, both with range key `incidentSk` (`{openedAt}#{incidentId}`) and `ALL` projection, serve the console's owner-scoped reads ([ADR-0004](../adr/0004-console-read-models.md)):
+
+| GSI | Hash key | Present on | Used for |
+| --- | --- | --- | --- |
+| `ownerOpenedAt-index` | `ownerId` | every incident history row written since T009 | `GET /incidents` (`all`, `resolved` with a bounded filter: at most 4 query rounds per page, short page + cursor otherwise) |
+| `ownerOpen-index` | `openOwnerId` | history rows while `state=open` (removed on resolve) | `GET /incidents?status=open`, overview open counts |
+
+`OPEN` pointer and `TRACKER` rows carry neither attribute, so they never appear in owner lists. Queries are newest-first, eventually consistent, and use opaque cursors bound to owner and filter (a cursor reused with another owner or filter is rejected). `GET /incidents/{id}` and `/monitors/{id}/incidents` verify monitor ownership first and then read the monitor's partition of the base table. Monitor incident history (`ListByMonitor`) uses a DynamoDB page size independent of the caller item limit and treats a non-empty `LastEvaluatedKey` as incomplete (follow pages or return `complete=false` with a cursor on the last consumed sort key) — a short page is never assumed finished. `EnsureIncidentOwnerIndexes` adds both indexes to a pre-T009 Local table one `UpdateTable` at a time; production should create them with IaC. Rows written before T009 have no owner attributes and stay out of the indexes until the [owner migration](./incident-owner-migration.md) (Local startup reconciler today; production gate in T010).
+
+### T008 follow-ups (documented, not changed in T009)
+
+- **Reconciliation scan cost:** each sweep is O(monitors) projection-only `Scan` pages over the monitors table, bounded per tick. Fine for the single-instance MVP; at larger scale add a pending-evaluation index (monitors with checks after their checkpoint) so sweeps read only work.
+- **Retention-gap streak semantics:** after a gap longer than check retention, evaluation restarts at `now − retention` and carries the stored failure/success streak across the gap (`RetentionGap=true` is logged). An outage that began and ended inside expired checks is lost, and a carried streak can combine checks separated by the gap. A future option is resetting streaks on a gap; that changes incident semantics and needs its own decision.
+- **Lock cancellation:** inline and reconciler evaluations of one monitor serialize on an in-process striped `sync.Mutex` (64 stripes). A waiter cannot abandon the wait when its context is canceled; it is bounded only by the holder finishing under its own context deadline, and unrelated monitors sharing a stripe also wait. A context-aware lock (for example a channel semaphore per stripe) is the follow-up. Cross-process safety relies on the versioned checkpoint, not this lock.
+- **Destination fingerprint:** `destination` is `whd1_` + 128 bits of SHA-256 over the domain-separated webhook URL. It is unsalted, so a party that can already guess the full URL (including any token) can confirm it; it is never shown in the console (incident detail lists delivery state, attempts and the sanitized error class only). Mismatched events are dead-lettered and re-driving them still has no tooling.
 
 ## Planned tables (later tasks)
 

@@ -276,19 +276,25 @@ func (uc *GetMonitorSummary) Execute(ctx context.Context, in GetMonitorSummaryIn
 	if err != nil {
 		return MonitorSummary{}, err
 	}
+	sum, _, err := uc.summarize(ctx, m, window, uc.clock.Now().UTC())
+	return sum, err
+}
 
-	now := uc.clock.Now().UTC()
+// summarize computes the summary of an already-authorized monitor and also
+// returns the window records read (newest first) for callers that render
+// recent samples.
+func (uc *GetMonitorSummary) summarize(ctx context.Context, m monitor.Monitor, window time.Duration, now time.Time) (MonitorSummary, []check.Record, error) {
 	retainedFrom := now.Add(-uc.retention)
 
 	latest, resolution, err := uc.resolveStatus(ctx, m.ID, retainedFrom, now)
 	if err != nil {
-		return MonitorSummary{}, err
+		return MonitorSummary{}, nil, err
 	}
 
 	requested := check.Window{From: now.Add(-window), To: now}
 	records, coverage, err := uc.readWindow(ctx, m.ID, requested, retainedFrom)
 	if err != nil {
-		return MonitorSummary{}, err
+		return MonitorSummary{}, nil, err
 	}
 
 	return MonitorSummary{
@@ -302,7 +308,7 @@ func (uc *GetMonitorSummary) Execute(ctx context.Context, in GetMonitorSummaryIn
 		Summary:          check.Summarize(records, check.Window{From: coverage.From, To: coverage.To}),
 		CalculatedAt:     now,
 		Retention:        uc.retention,
-	}, nil
+	}, records, nil
 }
 
 // resolveStatus searches retained history newest-first, across canceled

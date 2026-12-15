@@ -35,8 +35,12 @@ const (
 )
 
 // Incident is one open or resolved outage for a monitor.
+// OwnerID is copied from the monitor when the incident opens so owner-scoped
+// reads do not depend on the monitor still existing. Incidents persisted
+// before T009 have no owner and are not visible to owner-scoped reads.
 type Incident struct {
 	ID         string
+	OwnerID    string
 	MonitorID  string
 	OpenedAt   time.Time
 	ResolvedAt *time.Time
@@ -85,6 +89,31 @@ func StableEventID(incidentID string, typ EventType) string {
 // SortKey is the incidents table SK: openedAt#incidentId.
 func SortKey(openedAt time.Time, incidentID string) string {
 	return openedAt.UTC().Format(timeLayout) + "#" + incidentID
+}
+
+// ParseIncidentID splits a StableIncidentID into monitor ID and open instant.
+func ParseIncidentID(id string) (monitorID string, openedAt time.Time, err error) {
+	// The timestamp itself contains ':' characters; it has a fixed width.
+	const tsLen = len(timeLayout)
+	if len(id) <= tsLen+1 {
+		return "", time.Time{}, fmt.Errorf("invalid incident id")
+	}
+	i := len(id) - tsLen - 1
+	if id[i] != ':' {
+		return "", time.Time{}, fmt.Errorf("invalid incident id")
+	}
+	monitorID = strings.TrimSpace(id[:i])
+	if monitorID == "" {
+		return "", time.Time{}, fmt.Errorf("invalid incident id")
+	}
+	openedAt, err = time.Parse(timeLayout, id[i+1:])
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("invalid incident id")
+	}
+	if StableIncidentID(monitorID, openedAt) != id {
+		return "", time.Time{}, fmt.Errorf("invalid incident id")
+	}
+	return monitorID, openedAt.UTC(), nil
 }
 
 // NewOpen builds a validated open incident.

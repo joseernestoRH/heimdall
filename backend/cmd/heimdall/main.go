@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/devfixtures"
 	httpserver "github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/http"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/scheduler"
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
@@ -72,6 +73,7 @@ func run() error {
 	retention := time.Duration(cfg.CheckRetentionDays) * 24 * time.Hour
 
 	evaluate := usecases.NewEvaluateIncident(checksRepo, incidentsRepo, clk, usecases.EvaluateIncidentOptions{
+		Monitors:     monitorsRepo,
 		OpenAfter:    cfg.IncidentOpenAfter,
 		ResolveAfter: cfg.IncidentResolveAfter,
 		WebhookURL:   cfg.WebhookURL,
@@ -94,6 +96,28 @@ func run() error {
 		BackoffMax:  cfg.WebhookBackoffMax,
 	})
 
+	if cfg.DevFixtures != "" {
+		// Fixture incidents enqueue outbox events toward a reserved .invalid
+		// hook so delivery status is visible; the outbox poller never runs
+		// because fixtures require the scheduler to be disabled.
+		fixtureEval := usecases.NewEvaluateIncident(checksRepo, incidentsRepo, clk, usecases.EvaluateIncidentOptions{
+			Monitors:     monitorsRepo,
+			OpenAfter:    cfg.IncidentOpenAfter,
+			ResolveAfter: cfg.IncidentResolveAfter,
+			WebhookURL:   "https://hooks.fixture.invalid/heimdall",
+			Lookback:     retention,
+		})
+		seeded, err := devfixtures.Seed(rootCtx, cfg.DevFixtures, devfixtures.Deps{
+			Monitors: monitorsRepo, Checks: checksRepo, Evaluate: fixtureEval, Retention: retention,
+		}, clk.Now())
+		if err != nil {
+			return fmt.Errorf("seed dev fixtures: %w", err)
+		}
+		logger.Warn("DEV FIXTURES LOADED: synthetic data, local development only",
+			"scenario", cfg.DevFixtures, "monitors", seeded.Monitors, "checks", seeded.Checks,
+			"owners", []string{devfixtures.PrimaryOwner, devfixtures.SecondaryOwner})
+	}
+
 	var monitorsAPI *httpserver.MonitorAPI
 	if cfg.DevOwnerAuth {
 		monitorsAPI = &httpserver.MonitorAPI{
@@ -104,6 +128,11 @@ func run() error {
 			Delete:  usecases.NewDeleteMonitor(monitorsRepo),
 			Checks:  usecases.NewListMonitorChecks(monitorsRepo, checksRepo, clk, retention),
 			Summary: usecases.NewGetMonitorSummary(monitorsRepo, checksRepo, clk, retention),
+
+			Incidents:        usecases.NewListIncidents(incidentsRepo, monitorsRepo),
+			Incident:         usecases.NewGetIncident(incidentsRepo, incidentsRepo, monitorsRepo),
+			MonitorIncidents: usecases.NewListMonitorIncidents(incidentsRepo, monitorsRepo, clk),
+			Overview:         usecases.NewGetOverview(monitorsRepo, checksRepo, incidentsRepo, clk, retention, usecases.DefaultOverviewLimits()),
 		}
 		logger.Info("monitor API enabled", "devOwnerAuth", true, "addr", cfg.HTTPAddr)
 	} else {
@@ -225,10 +254,23 @@ func run() error {
 	return nil
 }
 
-func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, ports.CheckRepository, ports.IncidentRepository, error) {
+// incidentStore is implemented by both incident adapters (write + read ports).
+type incidentStore interface {
+	ports.IncidentRepository
+	ports.IncidentReader
+}
+
+func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, ports.CheckRepository, incidentStore, error) {
 	if !cfg.UsesDynamoDBMonitorStore() {
 		logger.Info("using in-memory repositories", "store", cfg.MonitorStore)
-		return memory.NewMonitorRepository(), memory.NewCheckRepository(), memory.NewIncidentRepository(), nil
+		checks := memory.NewCheckRepository()
+		if cfg.DevFixtures != "" {
+			checks = memory.NewCheckRepositoryWithOptions(memory.CheckRepositoryOptions{
+				MaxRecordsPerMonitor: devfixtures.MinChecksPerMonitor,
+				MaxRecordsTotal:      devfixtures.MinChecksTotal,
+			})
+		}
+		return memory.NewMonitorRepository(), checks, memory.NewIncidentRepository(), nil
 	}
 
 	clientSettings, err := cfg.DynamoDBClientSettings()
@@ -276,6 +318,18 @@ func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	incidents.SetMonitorOwnerLookup(func(ctx context.Context, monitorID string) (string, error) {
+		m, err := monitors.GetByID(ctx, monitorID)
+		if err != nil {
+			return "", err
+		}
+		return m.OwnerID, nil
+	})
+	if cfg.DynamoDBLocal {
+		if err := reconcileIncidentOwners(ctx, incidents, logger); err != nil {
+			return nil, nil, nil, fmt.Errorf("reconcile incident owners: %w", err)
+		}
+	}
 
 	logger.Info("using dynamodb repositories",
 		"store", cfg.MonitorStore,
@@ -288,4 +342,48 @@ func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger
 		"region", clientSettings.Region,
 	)
 	return monitors, checks, incidents, nil
+}
+
+// incidentOwnerReconcileTimeout bounds the entire pre-T009 owner backfill so a
+// large table cannot hang process startup indefinitely.
+const incidentOwnerReconcileTimeout = 2 * time.Minute
+
+// reconcileIncidentOwners runs the bounded, idempotent pre-T009 owner backfill
+// until the scan cursor is exhausted (DynamoDB Local / tests only). Unresolved
+// conditional conflicts after per-row retry are reported as an error.
+func reconcileIncidentOwners(ctx context.Context, r ports.IncidentOwnerReconciler, logger *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(ctx, incidentOwnerReconcileTimeout)
+	defer cancel()
+
+	cursor := ""
+	var updated, skipped, conflicts int
+	for {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("incident owner reconcile deadline exceeded after updated=%d unattributable=%d conflicts=%d: %w",
+				updated, skipped, conflicts, err)
+		}
+		page, err := r.ReconcileMissingOwnerAttributes(ctx, cursor, 100)
+		if err != nil {
+			return err
+		}
+		updated += page.Updated
+		skipped += page.SkippedUnattributable
+		conflicts += page.Conflicts
+		if page.NextCursor == "" {
+			break
+		}
+		if page.NextCursor == cursor {
+			return fmt.Errorf("incident owner reconcile repeated cursor %q", cursor)
+		}
+		cursor = page.NextCursor
+	}
+	if updated > 0 || skipped > 0 || conflicts > 0 {
+		logger.Info("reconciled incident owner attributes",
+			"updated", updated, "unattributable", skipped, "conflicts", conflicts)
+	}
+	if conflicts > 0 {
+		return fmt.Errorf("incident owner reconcile left %d unresolved conditional conflicts (updated=%d unattributable=%d); re-run migration before relying on owner indexes",
+			conflicts, updated, skipped)
+	}
+	return nil
 }

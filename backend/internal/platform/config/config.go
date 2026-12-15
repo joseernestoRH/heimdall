@@ -65,6 +65,7 @@ const (
 	envSchedulerTick            = "HEIMDALL_SCHEDULER_TICK"
 	envSchedulerEnabled         = "HEIMDALL_SCHEDULER_ENABLED"
 	envCheckRetentionDays       = "HEIMDALL_CHECK_RETENTION_DAYS"
+	envDevFixtures              = "HEIMDALL_DEV_FIXTURES"
 
 	defaultSchedulerWorkers   = 32
 	defaultSchedulerTick      = time.Second
@@ -140,6 +141,9 @@ type Config struct {
 	SchedulerTick time.Duration
 	// CheckRetentionDays controls check history TTL (expiresAt).
 	CheckRetentionDays int
+	// DevFixtures seeds labeled synthetic data at startup ("" disables).
+	// Local development only; see ValidateDevFixtures.
+	DevFixtures string
 }
 
 // Load reads configuration from process environment variables.
@@ -366,11 +370,15 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		SchedulerWorkers:          schedulerWorkers,
 		SchedulerTick:             schedulerTick,
 		CheckRetentionDays:        retentionDays,
+		DevFixtures:               strings.TrimSpace(getenv(envDevFixtures)),
 	}
 	if err := cfg.validateStoreConsistency(); err != nil {
 		return Config{}, err
 	}
 	if err := cfg.ValidateProbeTLS(); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.ValidateDevFixtures(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

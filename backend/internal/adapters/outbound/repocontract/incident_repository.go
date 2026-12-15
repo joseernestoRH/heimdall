@@ -25,6 +25,7 @@ func RunIncidentRepository(t *testing.T, repo ports.IncidentRepository, now time
 		if err != nil {
 			t.Fatal(err)
 		}
+		inc.OwnerID = "owner-contract"
 		ev, err := incident.NewEvent(inc, incident.EventOpened, at)
 		if err != nil {
 			t.Fatal(err)

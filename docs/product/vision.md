@@ -23,7 +23,7 @@ An operator configures an HTTP(S) monitor, sees its recent checks and latency, a
 7. Run locally with DynamoDB Local and plan a secure hosted AWS deployment.
 
 ## Explicit engineering direction
-Hexagonal architecture separates domain/application from HTTP, DynamoDB and AWS. Amazon DynamoDB is the primary NoSQL database. AWS ECS Fargate and S3/CloudFront are the target hosting stack, not yet deployed.
+Hexagonal architecture separates domain/application from HTTP, DynamoDB and AWS. Amazon DynamoDB is the primary NoSQL database. AWS ECS Fargate (Go API + Next.js console) behind an ALB/CloudFront is the target hosting stack, not yet deployed.
 
 ## Out of scope for MVP
 Multi-region agents, tracing/log ingestion, subscription billing, SSO, Kubernetes, multi-scheduler high availability, ML anomaly detection and public status pages.

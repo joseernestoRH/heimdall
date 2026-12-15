@@ -5,19 +5,21 @@
 ```mermaid
 flowchart TD
   USER[Browser] --> CF[CloudFront]
-  CF --> S3[S3 static React assets]
-  USER --> ALB[HTTPS Application Load Balancer]
-  ALB --> ECS[ECS Fargate: Go API + single scheduler/worker instance]
-  ECS --> DDB[(DynamoDB)]
-  ECS --> CW[CloudWatch logs / metrics / alarms]
+  CF --> ALB[HTTPS Application Load Balancer]
+  ALB --> WEB[ECS Fargate: Next.js console]
+  ALB --> API[ECS Fargate: Go API + single scheduler/worker instance]
+  WEB --> API
+  API --> DDB[(DynamoDB)]
+  API --> CW[CloudWatch logs / metrics / alarms]
   GHA[GitHub Actions with AWS OIDC] --> ECR[Amazon ECR]
-  ECR --> ECS
+  ECR --> WEB
+  ECR --> API
 ```
 
 ## Initial deployment decisions
 
 - **Compute:** ECS Fargate to run Go API and bounded workers in a single task; start with one running scheduler instance until distributed coordination is ready.
-- **Frontend:** build React static assets to an S3 bucket fronted by CloudFront; private bucket with Origin Access Control, cache policy and HTTPS.
+- **Frontend:** Next.js App Router console on a Node-compatible runtime (same ECS/ALB plane or a sibling task). Not a static S3 export — the app includes a same-origin `/api/v1` proxy and Server Actions. CloudFront may still front the ALB. Exact topology is T010.
 - **Data:** DynamoDB with provisioned permissions via task IAM role; DynamoDB Local remains a development-only adapter target.
 - **Network:** public ALB + private Fargate tasks where practical; TLS certificates via ACM; outbound egress rules are security-critical because the product probes external URLs.
 - **Artifacts:** Amazon ECR; GitHub Actions assumes AWS roles with OIDC (short-lived credentials), not stored AWS access keys.

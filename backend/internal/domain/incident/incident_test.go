@@ -130,3 +130,16 @@ func TestStableIDsDeterministic(t *testing.T) {
 		t.Fatal("event id")
 	}
 }
+
+func TestParseIncidentID(t *testing.T) {
+	id := incident.StableIncidentID("mon:with:colons", now.Add(123*time.Nanosecond))
+	mon, at, err := incident.ParseIncidentID(id)
+	if err != nil || mon != "mon:with:colons" || !at.Equal(now.Add(123*time.Nanosecond)) {
+		t.Fatalf("mon=%q at=%v err=%v", mon, at, err)
+	}
+	for _, bad := range []string{"", "m1", ":2026-12-14T12:00:00.000000000Z", "m1:2026-12-14T12:00:00Z", "m1;2026-12-14T12:00:00.000000000Z", "m1:2026-13-14T12:00:00.000000000Z"} {
+		if _, _, err := incident.ParseIncidentID(bad); err == nil {
+			t.Fatalf("expected error for %q", bad)
+		}
+	}
+}

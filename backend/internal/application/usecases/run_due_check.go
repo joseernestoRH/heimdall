@@ -101,7 +101,7 @@ func (uc *RunDueCheck) Execute(ctx context.Context, m monitor.Monitor, scheduled
 		// Incident evaluation uses the same persist budget so shutdown can finish.
 		// It resumes from a per-monitor checkpoint, so a failure here is
 		// recovered by the next evaluation of this monitor.
-		if err := uc.incidents.Execute(persistCtx, m.ID); err != nil {
+		if err := uc.incidents.ExecuteForOwner(persistCtx, m.ID, m.OwnerID); err != nil {
 			return rec, fmt.Errorf("evaluate incident: %w", err)
 		}
 	}

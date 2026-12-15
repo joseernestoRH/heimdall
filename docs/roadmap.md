@@ -1,6 +1,6 @@
 # Heimdall Roadmap
 
-**Planning only.** All T### items below are open GitHub issues; they are **not implemented**. For authoritative detailed acceptance criteria and tests, open each linked issue. Follow the T-code rather than GitHub issue number.
+**Status (2026-12-15):** T001–T008 are implemented and merged to `main` (PRs [#13](https://github.com/joseernestoRH/heimdall/pull/13), [#14](https://github.com/joseernestoRH/heimdall/pull/14), [#15](https://github.com/joseernestoRH/heimdall/pull/15), [#16](https://github.com/joseernestoRH/heimdall/pull/16), [#17](https://github.com/joseernestoRH/heimdall/pull/17), [#19](https://github.com/joseernestoRH/heimdall/pull/19), [#20](https://github.com/joseernestoRH/heimdall/pull/20), [#21](https://github.com/joseernestoRH/heimdall/pull/21)). T009 is implemented on `feat/t009-operations-console` and awaits review. T010 is not started. For authoritative acceptance criteria and tests, open each linked issue. Follow the T-code rather than GitHub issue number.
 
 ## Ordered MVP execution
 
@@ -23,7 +23,8 @@ See [ordered backlog and issue standard](governance/ordered-backlog.md).
 - DynamoDB is the first production NoSQL adapter; DynamoDB Local for tests.
 - AWS is the first hosted deployment target; OpenShift is a monitored environment **not** a required platform.
 - Customer integration requires explicit authorization and private-network controls.
-- No implementation, tests or AWS resources are yet present as a result of the foundation documentation PR.
+- Backend (T001–T008) and the T009 console run locally only. No AWS resources exist; production exposure is blocked until T010 (authentication, authorization, deployment and release gates).
+- Console read models: [ADR-0004](adr/0004-console-read-models.md).
 
 ## Subsequent phases
 

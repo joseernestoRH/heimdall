@@ -25,6 +25,13 @@ const (
 	attrIncResolvedAt = "resolvedAt"
 	attrIncState      = "state"
 	attrIncVersion    = "version"
+	// Only incident rows carry owner attributes, so the OPEN pointer and
+	// TRACKER items never appear in the owner indexes (sparse GSIs).
+	attrIncOwnerID     = "ownerId"
+	attrIncOpenOwnerID = "openOwnerId"
+
+	incidentOwnerIndex     = "ownerOpenedAt-index"
+	incidentOpenOwnerIndex = "ownerOpen-index"
 
 	// Open pointer item: SK fixed so GetOpen is a consistent GetItem.
 	openPointerSK = "OPEN"
@@ -56,18 +63,21 @@ type IncidentRepository struct {
 	client         *awsdynamodb.Client
 	incidentsTable string
 	eventsTable    string
+	monitorOwner   MonitorOwnerFunc // optional; used by owner-attribute backfill
 }
 
 var _ ports.IncidentRepository = (*IncidentRepository)(nil)
 
 type incidentItem struct {
-	MonitorID  string  `dynamodbav:"monitorId"`
-	IncidentSK string  `dynamodbav:"incidentSk"`
-	IncidentID string  `dynamodbav:"incidentId"`
-	OpenedAt   string  `dynamodbav:"openedAt"`
-	ResolvedAt *string `dynamodbav:"resolvedAt,omitempty"`
-	State      string  `dynamodbav:"state"`
-	Version    int     `dynamodbav:"version"`
+	MonitorID   string  `dynamodbav:"monitorId"`
+	IncidentSK  string  `dynamodbav:"incidentSk"`
+	IncidentID  string  `dynamodbav:"incidentId"`
+	OwnerID     string  `dynamodbav:"ownerId,omitempty"`
+	OpenOwnerID string  `dynamodbav:"openOwnerId,omitempty"`
+	OpenedAt    string  `dynamodbav:"openedAt"`
+	ResolvedAt  *string `dynamodbav:"resolvedAt,omitempty"`
+	State       string  `dynamodbav:"state"`
+	Version     int     `dynamodbav:"version"`
 }
 
 type openPointerItem struct {
@@ -167,6 +177,12 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 		if t.Incident.ResolvedAt != nil {
 			resolvedAt = t.Incident.ResolvedAt.UTC().Format(timeLayoutInc)
 		}
+		ownerID := strings.TrimSpace(t.Incident.OwnerID)
+		if ownerID == "" {
+			return fmt.Errorf("resolve requires incident owner id")
+		}
+		// Always SET ownerId so pre-T009 rows (missing owner attributes) join
+		// ownerOpenedAt-index on resolve; REMOVE openOwnerId for the open GSI.
 		items = append(items,
 			types.TransactWriteItem{Update: &types.Update{
 				TableName: aws.String(r.incidentsTable),
@@ -174,12 +190,14 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 					attrIncMonitorID: &types.AttributeValueMemberS{Value: t.Incident.MonitorID},
 					attrIncSK:        &types.AttributeValueMemberS{Value: incident.SortKey(t.Incident.OpenedAt, t.Incident.ID)},
 				},
-				UpdateExpression:    aws.String("SET #st = :resolved, #ra = :ra, #ver = :newVer"),
+				UpdateExpression:    aws.String("SET #st = :resolved, #ra = :ra, #ver = :newVer, #owner = :owner REMOVE #oo"),
 				ConditionExpression: aws.String("#st = :open AND #ver = :expVer"),
 				ExpressionAttributeNames: map[string]string{
-					"#st":  attrIncState,
-					"#ra":  attrIncResolvedAt,
-					"#ver": attrIncVersion,
+					"#st":    attrIncState,
+					"#ra":    attrIncResolvedAt,
+					"#ver":   attrIncVersion,
+					"#oo":    attrIncOpenOwnerID,
+					"#owner": attrIncOwnerID,
 				},
 				ExpressionAttributeValues: map[string]types.AttributeValue{
 					":resolved": &types.AttributeValueMemberS{Value: string(incident.StateResolved)},
@@ -187,6 +205,7 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 					":ra":       &types.AttributeValueMemberS{Value: resolvedAt},
 					":newVer":   &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", t.Incident.Version)},
 					":expVer":   &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", t.Incident.Version-1)},
+					":owner":    &types.AttributeValueMemberS{Value: ownerID},
 				},
 			}},
 			types.TransactWriteItem{Delete: &types.Delete{
@@ -532,9 +551,13 @@ func toIncidentItem(inc incident.Incident) incidentItem {
 		MonitorID:  inc.MonitorID,
 		IncidentSK: incident.SortKey(inc.OpenedAt, inc.ID),
 		IncidentID: inc.ID,
+		OwnerID:    inc.OwnerID,
 		OpenedAt:   inc.OpenedAt.UTC().Format(timeLayoutInc),
 		State:      string(inc.State),
 		Version:    inc.Version,
+	}
+	if inc.State == incident.StateOpen {
+		item.OpenOwnerID = inc.OwnerID
 	}
 	if inc.ResolvedAt != nil {
 		s := inc.ResolvedAt.UTC().Format(timeLayoutInc)
@@ -577,6 +600,7 @@ func fromIncidentItemMap(m map[string]types.AttributeValue) (incident.Incident, 
 	}
 	inc := incident.Incident{
 		ID:        item.IncidentID,
+		OwnerID:   item.OwnerID,
 		MonitorID: item.MonitorID,
 		OpenedAt:  openedAt,
 		State:     incident.State(item.State),

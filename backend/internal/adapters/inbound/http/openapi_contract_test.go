@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	stdhttp "net/http"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -238,6 +239,52 @@ func TestOpenAPIContract_RealResponses(t *testing.T) {
 			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 		}
 		spec.assertBody(t, "MonitorSummary", rec.Body.Bytes())
+	})
+
+	t.Run("incident reads", func(t *testing.T) {
+		srv, monitors, incidents := newTestIncidentServer(t)
+		seedHistoryMonitor(t, monitors, "m1", "owner-a", true)
+		old := openIncident(t, incidents, "owner-a", "m1", historyClockNow.Add(-3*time.Hour), true)
+		resolveIncident(t, incidents, old, historyClockNow.Add(-2*time.Hour))
+		openIncident(t, incidents, "owner-a", "m1", historyClockNow.Add(-time.Hour), false)
+		orphan := openIncident(t, incidents, "owner-a", "deleted-monitor", historyClockNow.Add(-time.Hour), false)
+		for _, tc := range []struct{ target, schema string }{
+			{"/api/v1/incidents", "IncidentList"},
+			{"/api/v1/incidents?status=resolved&limit=1", "IncidentList"},
+			{"/api/v1/incidents/" + url.PathEscape(old.ID), "IncidentDetail"},
+			{"/api/v1/incidents/" + url.PathEscape(orphan.ID), "IncidentDetail"},
+			{"/api/v1/monitors/m1/incidents?window=7d", "MonitorIncidentList"},
+		} {
+			rec := getAs(t, srv, "owner-a", tc.target)
+			if rec.Code != stdhttp.StatusOK {
+				t.Fatalf("%s status=%d body=%s", tc.target, rec.Code, rec.Body.String())
+			}
+			spec.assertBody(t, tc.schema, rec.Body.Bytes())
+		}
+		rec := getAs(t, srv, "owner-b", "/api/v1/incidents/"+url.PathEscape(old.ID))
+		if rec.Code != stdhttp.StatusNotFound {
+			t.Fatalf("cross-owner status=%d", rec.Code)
+		}
+		spec.assertBody(t, "Error", rec.Body.Bytes())
+	})
+
+	t.Run("overview", func(t *testing.T) {
+		srv, monitors, checks, incidents := newTestOverviewServer(t, usecases.OverviewLimits{})
+		seedHistoryMonitor(t, monitors, "m1", "owner-a", true)
+		seedHistoryMonitor(t, monitors, "m-paused", "owner-a", false)
+		seedHistoryMonitor(t, monitors, "m-pending", "owner-a", true)
+		seedHistoryCheck(t, checks, "m1", 2*time.Minute, check.Healthy(200, 80*time.Millisecond, historyClockNow))
+		seedHistoryCheck(t, checks, "m1", time.Minute, check.Unhealthy(check.ReasonTimeout, nil, 2*time.Second, historyClockNow))
+		openIncident(t, incidents, "owner-a", "m1", historyClockNow.Add(-time.Minute), false)
+		for _, target := range []string{"/api/v1/overview", "/api/v1/overview?window=7d&limit=1", "/api/v1/overview?window=1h"} {
+			rec := getAs(t, srv, "owner-a", target)
+			if rec.Code != stdhttp.StatusOK {
+				t.Fatalf("%s status=%d body=%s", target, rec.Code, rec.Body.String())
+			}
+			spec.assertBody(t, "Overview", rec.Body.Bytes())
+		}
+		empty := getAs(t, srv, "owner-nobody", "/api/v1/overview")
+		spec.assertBody(t, "Overview", empty.Body.Bytes())
 	})
 
 	t.Run("detects drift", func(t *testing.T) {

@@ -1,0 +1,22 @@
+import type { IncidentStatusFilter, TimeWindow } from "./schemas";
+
+// Every key starts with the owner so cached data can never be served to a
+// different identity, even if the cache were not cleared on switch.
+export const queryKeys = {
+  owner: (owner: string) => ["owner", owner] as const,
+  overview: (owner: string, window: TimeWindow, cursor: string) =>
+    ["owner", owner, "overview", window, cursor] as const,
+  monitors: (owner: string) => ["owner", owner, "monitors"] as const,
+  monitor: (owner: string, id: string) => ["owner", owner, "monitors", id] as const,
+  summary: (owner: string, id: string, window: TimeWindow) =>
+    ["owner", owner, "monitors", id, "summary", window] as const,
+  checks: (owner: string, id: string, from: string, to: string, cursor: string) =>
+    ["owner", owner, "monitors", id, "checks", from, to, cursor] as const,
+  series: (owner: string, id: string, window: TimeWindow, maxPages: number) =>
+    ["owner", owner, "monitors", id, "series", window, maxPages] as const,
+  monitorIncidents: (owner: string, id: string, window: TimeWindow) =>
+    ["owner", owner, "monitors", id, "incidents", window] as const,
+  incidents: (owner: string, status: IncidentStatusFilter, cursor: string) =>
+    ["owner", owner, "incidents", status, cursor] as const,
+  incident: (owner: string, id: string) => ["owner", owner, "incident", id] as const,
+};

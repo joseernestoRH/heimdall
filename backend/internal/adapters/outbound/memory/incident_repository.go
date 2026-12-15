@@ -14,11 +14,12 @@ import (
 
 // IncidentRepository is an in-memory IncidentRepository with all-or-nothing ApplyTransition.
 type IncidentRepository struct {
-	mu        sync.Mutex
-	incidents map[string]incident.Incident // id -> incident
-	openByMon map[string]string            // monitorID -> open incident id
-	trackers  map[string]incident.Tracker  // monitorID -> checkpoint
-	events    map[string]incident.Event
+	mu          sync.Mutex
+	incidents   map[string]incident.Incident // id -> incident
+	openByMon   map[string]string            // monitorID -> open incident id
+	trackers    map[string]incident.Tracker  // monitorID -> checkpoint
+	events      map[string]incident.Event
+	ownerLookup func(ctx context.Context, monitorID string) (string, error)
 }
 
 // NewIncidentRepository constructs an empty store.
