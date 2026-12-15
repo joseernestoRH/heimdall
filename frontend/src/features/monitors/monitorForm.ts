@@ -70,3 +70,12 @@ export const FIELD_LABELS: Record<keyof MonitorFormValues, string> = {
 export function changedFields(a: MonitorFormValues, b: MonitorFormValues): (keyof MonitorFormValues)[] {
   return (Object.keys(FIELD_LABELS) as (keyof MonitorFormValues)[]).filter((k) => String(a[k]).trim() !== String(b[k]).trim());
 }
+
+/** Three-way merge: the server's latest values plus only the fields this user edited since `base`. */
+export function mergeEdits(base: MonitorFormValues, mine: MonitorFormValues, server: MonitorFormValues): MonitorFormValues {
+  const merged = { ...server };
+  for (const k of changedFields(base, mine)) {
+    Object.assign(merged, { [k]: mine[k] });
+  }
+  return merged;
+}

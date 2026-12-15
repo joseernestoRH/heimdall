@@ -26,6 +26,7 @@ import {
   FIELD_LABELS,
   formFromMonitor,
   mapServerFields,
+  mergeEdits,
   monitorFormSchema,
   toInput,
   type MonitorFormValues,
@@ -75,18 +76,21 @@ function Field({
 
 function ConflictReview({
   conflict,
+  base,
   mine,
   onReapply,
   onDiscard,
   busy,
 }: {
   conflict: Extract<Conflict, { kind: "changed" }>;
+  base: MonitorFormValues;
   mine: MonitorFormValues;
-  onReapply: () => void;
+  onReapply: (merged: MonitorFormValues) => void;
   onDiscard: () => void;
   busy: boolean;
 }) {
   const server = formFromMonitor(conflict.server);
+  const merged = mergeEdits(base, mine, server);
   const diff = new Set(changedFields(mine, server));
   return (
     <div role="alert" className="space-y-3 rounded-md border border-unknown/50 bg-unknown/8 p-3">
@@ -107,7 +111,8 @@ function ConflictReview({
             <tr className="text-left text-muted-foreground">
               <th scope="col" className="py-1 pr-3 font-medium">Field</th>
               <th scope="col" className="py-1 pr-3 font-medium">Your edit</th>
-              <th scope="col" className="py-1 font-medium">Server (v{conflict.server.version})</th>
+              <th scope="col" className="py-1 pr-3 font-medium">Server (v{conflict.server.version})</th>
+              <th scope="col" className="py-1 font-medium">If you apply</th>
             </tr>
           </thead>
           <tbody className="font-mono">
@@ -118,19 +123,21 @@ function ConflictReview({
                   {diff.has(k) && <span className="sr-only"> (differs)</span>}
                 </th>
                 <td className="max-w-48 truncate py-1 pr-3" title={String(mine[k])}>{String(mine[k])}</td>
-                <td className="max-w-48 truncate py-1" title={String(server[k])}>{String(server[k])}</td>
+                <td className="max-w-48 truncate py-1 pr-3" title={String(server[k])}>{String(server[k])}</td>
+                <td className="max-w-48 truncate py-1" title={String(merged[k])}>{String(merged[k])}</td>
               </tr>
             ))}
             <tr className="border-t border-unknown/20">
               <th scope="row" className="py-1 pr-3 text-left font-sans font-medium">Paused</th>
               <td className="py-1 pr-3 text-muted-foreground">unchanged</td>
+              <td className="py-1 pr-3">{conflict.server.enabled ? "no" : "yes"}</td>
               <td className="py-1">{conflict.server.enabled ? "no" : "yes"}</td>
             </tr>
           </tbody>
         </table>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" onClick={onReapply} disabled={busy}>
+        <Button type="button" size="sm" onClick={() => onReapply(merged)} disabled={busy}>
           {busy && <Loader2 aria-hidden className="animate-spin" />}
           Apply my edits to v{conflict.server.version}
         </Button>
@@ -148,6 +155,7 @@ export function MonitorFormDialog({ open, onOpenChange, mode, onSaved }: Monitor
   const update = useUpdateMonitor();
   const editing = mode.kind === "edit" ? mode.monitor : null;
   const [baseVersion, setBaseVersion] = useState(editing?.version ?? 1);
+  const [base, setBase] = useState<MonitorFormValues>(() => (editing ? formFromMonitor(editing) : DEFAULT_FORM));
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [submitError, setSubmitError] = useState<unknown>(null);
 
@@ -281,16 +289,21 @@ export function MonitorFormDialog({ open, onOpenChange, mode, onSaved }: Monitor
           {conflict?.kind === "changed" && (
             <ConflictReview
               conflict={conflict}
+              base={base}
               mine={getValues()}
               busy={busy}
-              onReapply={() => {
+              onReapply={(merged) => {
                 const version = conflict.server.version;
+                reset(merged);
+                setBase(formFromMonitor(conflict.server));
                 setBaseVersion(version);
                 setConflict(null);
-                void save(getValues(), version);
+                void save(merged, version);
               }}
               onDiscard={() => {
-                reset(formFromMonitor(conflict.server));
+                const latest = formFromMonitor(conflict.server);
+                reset(latest);
+                setBase(latest);
                 setBaseVersion(conflict.server.version);
                 setConflict(null);
               }}
