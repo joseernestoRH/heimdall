@@ -1,10 +1,11 @@
 provider "aws" {
   region = var.aws_region
+
   default_tags {
     tags = {
-      Project   = "heimdall"
-      ManagedBy = "terraform"
-      Env       = var.environment
+      Project     = var.project
+      Environment = var.environment
+      ManagedBy   = "terraform"
     }
   }
 }

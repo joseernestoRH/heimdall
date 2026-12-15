@@ -1,18 +1,17 @@
 # T010 release gate checklist
 
-| Gate | Local evidence | Staging (requires apply auth) |
-| --- | --- | --- |
-| AC-01 Terraform plan reviewed, no secrets | `terraform fmt/validate` | live `plan` in account |
-| AC-06/07 OIDC + RBAC | unit/IT | login smoke |
-| AC-08 quotas/SSRF | unit + SSRF suite | — |
-| AC-09 migration | dry-run/resume tests | live migrate |
-| AC-10 Compose/images | local build/e2e | — |
-| AC-11 scheduler singleton | TF validation + unit | restart drill |
-| AC-12 architecture | TF + ADR-0008 | — |
-| AC-13 telemetry | OTel setup tests | CW alarms |
-| AC-14 CI SHA | GHA | — |
-| AC-15 load test | k6 local report | — |
-| AC-16 staging E2E | **BLOCKED** | when authorized |
-| AC-17 limitations | this PR | — |
+**Staging acceptance is unverified without apply authorization.** Nothing in this repository has been applied. Do not mark a staging acceptance criterion passed — including the staging end-to-end gate referred to as AC-16 in other T010 notes — until José authorizes `terraform apply` and a staging run records evidence. GitHub issue #11 was not re-fetched while this file was written (API forbidden), so this list is not a copy of that issue.
 
-**Status:** Production release **blocked** until staging authorization and AC-16 evidence.
+| Gate | What is true in this change | Staging |
+| --- | --- | --- |
+| Terraform authored, no secrets in state | Modules, fmt, and validate only. Secret resources have no versions | Live plan after authorization |
+| OIDC | Dex fixture in Compose. API env placeholders are not read by the current config loader | Login smoke after auth code and apply |
+| Scheduler singleton | API `desired_count` is 1, min healthy 0, max 100, deployment circuit breaker | Restart drill after apply |
+| DynamoDB shape | Table and GSI names match the adapter, with PITR | Not created |
+| Incident owner migration | Procedure stays in the architecture doc | Do not run against production |
+| Images | Dockerfiles only. Images were not published | — |
+| Private API listener | HTTP on port 8080, security group limited to console tasks | Confirm before any exposure |
+| Alarms | Placeholders with empty actions | Wire notifications before paging |
+| Staging end-to-end | **Unverified** | Blocked without apply authorization |
+
+Production exposure stays blocked until that staging evidence exists. DynamoDB Local in Compose is development-only and is not a substitute for the staging gate.
