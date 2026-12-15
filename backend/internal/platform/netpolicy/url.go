@@ -158,35 +158,3 @@ func looksLikeIPLiteral(host string) bool {
 	}
 	return false
 }
-
-func blockedIP(ip net.IP) bool {
-	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || ip.IsPrivate() {
-		return true
-	}
-
-	if v4 := ip.To4(); v4 != nil {
-		// CGNAT 100.64.0.0/10
-		if v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
-			return true
-		}
-		// 0.0.0.0/8
-		if v4[0] == 0 {
-			return true
-		}
-		// Documentation 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24
-		if (v4[0] == 192 && v4[1] == 0 && v4[2] == 2) ||
-			(v4[0] == 198 && v4[1] == 51 && v4[2] == 100) ||
-			(v4[0] == 203 && v4[1] == 0 && v4[2] == 113) {
-			return true
-		}
-		return false
-	}
-
-	// IPv6 documentation 2001:db8::/32
-	if len(ip) == net.IPv6len && ip[0] == 0x20 && ip[1] == 0x01 && ip[2] == 0x0d && ip[3] == 0xb8 {
-		return true
-	}
-	// IPv6 “IPv4-mapped” and other unspecified edge cases already covered by IsUnspecified/IsPrivate.
-	return false
-}

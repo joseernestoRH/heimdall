@@ -55,11 +55,63 @@ func newTestClient(t *testing.T, opts httpprobe.Options) *httpprobe.Client {
 	if opts.Allowlist == nil {
 		opts.Allowlist = loopbackAllowlist(t)
 	}
-	c, err := httpprobe.New(opts)
+	c, err := httpprobe.NewForTest(opts)
 	if err != nil {
-		t.Fatalf("New: %v", err)
+		t.Fatalf("NewForTest: %v", err)
 	}
 	return c
+}
+
+func TestNew_RejectsAllowlist(t *testing.T) {
+	_, err := httpprobe.New(httpprobe.Options{Allowlist: loopbackAllowlist(t)})
+	if err == nil {
+		t.Fatal("expected New to reject Allowlist")
+	}
+	_, err = httpprobe.New(httpprobe.Options{})
+	if err != nil {
+		t.Fatalf("New without allowlist: %v", err)
+	}
+}
+
+func TestCheck_TimeoutIncludesSemaphoreWait(t *testing.T) {
+	hold := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	client := newTestClient(t, httpprobe.Options{MaxConcurrent: 1})
+
+	startedFirst := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		close(startedFirst)
+		_, _ = client.Check(context.Background(), ports.ProbeRequest{URL: srv.URL, Timeout: 5 * time.Second})
+	}()
+	<-startedFirst
+	time.Sleep(30 * time.Millisecond) // let first Check acquire the semaphore
+
+	started := time.Now()
+	res, err := client.Check(context.Background(), ports.ProbeRequest{URL: srv.URL, Timeout: 80 * time.Millisecond})
+	elapsed := time.Since(started)
+	close(hold)
+	wg.Wait()
+
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if res.FailureReason != check.ReasonTimeout {
+		t.Fatalf("reason=%q want timeout (semaphore wait must honor probe timeout)", res.FailureReason)
+	}
+	if elapsed > 400*time.Millisecond {
+		t.Fatalf("elapsed=%v, expected timeout to bound semaphore wait", elapsed)
+	}
 }
 
 func TestCheck_Healthy2xx(t *testing.T) {

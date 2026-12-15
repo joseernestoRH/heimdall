@@ -68,8 +68,21 @@ func (stdResolver) LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr,
 	return net.DefaultResolver.LookupIPAddr(ctx, host)
 }
 
-// New constructs a production-oriented probe client (empty allowlist).
+// New constructs a production probe client. Allowlist must be nil.
 func New(opts Options) (*Client, error) {
+	if opts.Allowlist != nil {
+		return nil, fmt.Errorf("httpprobe: Allowlist is test-only; use NewForTest")
+	}
+	return newClient(opts)
+}
+
+// NewForTest constructs a probe client that may use a destination allowlist
+// for local fixtures. Do not call from production wiring.
+func NewForTest(opts Options) (*Client, error) {
+	return newClient(opts)
+}
+
+func newClient(opts Options) (*Client, error) {
 	if opts.TLSInsecure {
 		// Caller must enforce hosted-profile rejection before enabling this.
 	}
@@ -155,6 +168,15 @@ func (c *Client) DialedAddresses() []string {
 // Check performs one bounded probe.
 func (c *Client) Check(ctx context.Context, req ports.ProbeRequest) (check.Result, error) {
 	started := c.now()
+
+	timeout := req.Timeout
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	// Bound the whole attempt, including semaphore wait under contention.
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
 	select {
 	case c.sem <- struct{}{}:
 		defer func() { <-c.sem }()
@@ -165,13 +187,6 @@ func (c *Client) Check(ctx context.Context, req ports.ProbeRequest) (check.Resul
 	if err := netpolicy.ValidateProbeURL(req.URL, c.allowlist); err != nil {
 		return check.Unhealthy(check.ReasonInvalidURL, nil, c.now().Sub(started), started), nil
 	}
-
-	timeout := req.Timeout
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
 	if err != nil {
