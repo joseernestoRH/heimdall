@@ -1,6 +1,8 @@
 # Heimdall — Ordered implementation backlog
 
-**Status:** Issues are specifications and planned tasks, not implemented features. Source of truth for implementation is the issue body plus approved specification and ADRs.
+**Status:** Issues are specifications; the table below records delivery state. Source of truth for implementation is the issue body plus approved specification and ADRs.
+
+**Delivery state (2026-12-15):** T001–T008 merged to `main` (verified in `git log origin/main`). T009 implemented on `feat/t009-operations-console`, pending review and merge authorization. T010 not started.
 
 **Execution rule:** work in ascending **T-number order**, not GitHub issue number. Pull requests must reference their T-code and issue. Do not begin dependent implementation before predecessor acceptance. Security specification T002 may be reviewed while T001 code is developed, but all network probes are blocked until T002 requirements are implemented.
 

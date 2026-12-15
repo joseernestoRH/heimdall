@@ -2,7 +2,7 @@
 
 **The guardian that never sleeps.**
 
-> **Status: Monitor CRUD REST + hardened probe + single-instance scheduler.** Local/dev process exposes `/api/v1/monitors` behind `HEIMDALL_DEV_OWNER_AUTH=true` and header `X-Heimdall-Owner-Id`. A SSRF-aware `ProbeClient` and bounded scheduler persist check results. Dashboard and multi-scheduler coordination are not implemented yet.
+> **Status: local MVP (T001–T008 merged; T009 console in review).** Monitor CRUD, hardened probe, single-instance scheduler, history/uptime, incidents with a durable webhook outbox, and a React operations console. The API runs behind the development owner stub (`HEIMDALL_DEV_OWNER_AUTH=true`, header `X-Heimdall-Owner-Id`); **production exposure is blocked until T010** (authentication, authorization, deployment). Multi-scheduler coordination is not implemented.
 
 Heimdall is an open-source, infrastructure-agnostic monitoring and observability platform named after the guardian of the Bifröst in Norse mythology. Its first release will check HTTP(S) endpoints, track latency and availability, detect incidents, and deliver webhook notifications.
 
@@ -91,6 +91,39 @@ curl -sS http://127.0.0.1:8080/health/ready
 
 Send `SIGTERM` or `SIGINT` to stop accepting new work and shut down.
 
+## Operations console (T009)
+
+The React/TypeScript console lives in `frontend/` (Vite, React Router, TanStack Query, Tailwind CSS, shadcn/ui, Recharts; Node 22+). It shows fleet health, per-monitor latency/uptime/coverage, check history and incidents from the real API, in light and dark themes, on desktop and mobile.
+
+![Overview, dark theme](docs/screenshots/t009/overview-desktop-dark.png)
+
+Run it against a local backend with **synthetic** dev fixtures (no outbound probes, `.invalid` hosts only):
+
+```bash
+# terminal 1: API on loopback with dev fixtures and the scheduler off
+cd backend
+HEIMDALL_DEV_OWNER_AUTH=true HEIMDALL_HTTP_ADDR=127.0.0.1:8080 \
+HEIMDALL_SCHEDULER_ENABLED=false HEIMDALL_DEV_FIXTURES=mixed go run ./cmd/heimdall
+
+# terminal 2: console on http://127.0.0.1:5173 (proxies /api to :8080)
+cd frontend
+npm ci
+npm run dev
+```
+
+`HEIMDALL_DEV_FIXTURES` (`mixed` or `empty`) is accepted only with the dev owner stub on loopback and is refused when hosted; it loads into the in-memory stores and logs a warning. Fixture owners are `dev-owner` and `dev-owner-b`; switch identity under **Settings** (development builds only). Set `HEIMDALL_API_PROXY` to point the dev server elsewhere.
+
+```bash
+cd frontend
+npm run lint && npm run typecheck && npm test   # ESLint, tsc, Vitest + Testing Library + MSW
+npm run build && npm run check:bundle           # production build; fails if dev identity or secret-like strings are bundled
+npx playwright install chromium                 # once
+npm run e2e                                     # Playwright against its own fixture stack (ports 18080/15173)
+npm run screenshots                             # regenerates docs/screenshots/t009
+```
+
+Production builds deliberately render a "blocked" screen and never send the dev owner header: there is no authentication until T010. Browser variables must not carry secrets (`VITE_*` is banned by lint). Read models and their limits (bounded overview, client-paged latency series) are described in [ADR-0004](docs/adr/0004-console-read-models.md); API routes in [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
+
 ## Documentation
 
 - [Product vision](docs/product/vision.md)
@@ -104,7 +137,9 @@ Send `SIGTERM` or `SIGINT` to stop accepting new work and shut down.
 - [ADR-0001: modular monolith](docs/adr/0001-modular-monolith.md)
 - [ADR-0002: DynamoDB](docs/adr/0002-dynamodb-primary-store.md)
 - [ADR-0003: AWS ECS Fargate](docs/adr/0003-aws-deployment.md)
-- [Draft OpenAPI specification](docs/api/openapi.yaml)
+- [ADR-0004: console read models](docs/adr/0004-console-read-models.md)
+- [OpenAPI specification](docs/api/openapi.yaml)
+- [Console screenshots (T009)](docs/screenshots/t009/)
 - [Engineering constitution](.specify/constitution.md)
 - [Roadmap](docs/roadmap.md)
 - [Contributing](CONTRIBUTING.md)
@@ -113,7 +148,7 @@ Send `SIGTERM` or `SIGINT` to stop accepting new work and shut down.
 
 Untrusted monitor URLs and webhook destinations create SSRF risks. Hosted operation **must not** become an unrestricted URL-fetch proxy. Restrict egress, DNS/IP resolution, redirects, timeouts, payload sizes, and per-account usage before exposure. Integrating customer services requires their explicit authorization; no customer endpoints, secrets or code belong in this public repository.
 
-No cloud resources or customer environment have been provisioned. The T001 skeleton includes unit tests for domain validation, the CreateMonitor use case, the in-memory repository, and health/shutdown behavior.
+No cloud resources or customer environment have been provisioned. CI runs Go build/vet/tests (with mandatory DynamoDB Local integration and the race detector) and the frontend lint/typecheck/test/build/bundle checks plus Playwright against local synthetic fixtures.
 
 ## License
 
