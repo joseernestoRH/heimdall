@@ -25,6 +25,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ["src/**/*.test.{ts,tsx}", "e2e/**/*.ts"],
+    rules: { "@typescript-eslint/no-non-null-assertion": "off" },
+  },
+  {
     files: ["src/components/ui/**/*.tsx", "src/identity/**/*.tsx", "src/theme/**/*.tsx", "src/test/**/*.tsx", "src/App.tsx"],
     rules: { "react-refresh/only-export-components": "off" },
   },
