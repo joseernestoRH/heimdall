@@ -32,7 +32,7 @@ Leave the DynamoDB keys unset to use the AWS default credential chain. This dire
 
 `HEIMDALL_HOSTED=true` selects auth mode `oidc`. Issuer, audience and `HEIMDALL_OIDC_JWKS_URL` use `https://oidc.example.invalid`, which is not a live provider. `HEIMDALL_MEMBERSHIPS` is omitted. With the current process, an empty grant list denies every authenticated caller until grants are supplied out of band.
 
-The Go server serves `GET /health/live` and `GET /health/ready` on 8080. The console probes `GET /` on 3000. Kubelet treats HTTP 200–399 as healthy, so a console that answers `/` with 500 stays unready.
+The Go server serves `GET /health/live` and `GET /health/ready` on 8080. The console probes `GET /api/health` on 3000 (auth-free). Do not probe `/` for readiness: an unauthenticated OIDC console may render a login gate or fail closed without a session secret.
 
 ## NetworkPolicy
 
