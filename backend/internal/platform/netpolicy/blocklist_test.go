@@ -13,10 +13,10 @@ func TestBlockedEmbeddedIPv6(t *testing.T) {
 		ip   string
 		deny bool
 	}{
-		{name: "nat64-loopback", ip: "64:ff9b::7f00:1", deny: true},           // 127.0.0.1
-		{name: "nat64-metadata", ip: "64:ff9b::a9fe:a9fe", deny: true},        // 169.254.169.254
-		{name: "nat64-private", ip: "64:ff9b::a00:1", deny: true},             // 10.0.0.1
-		{name: "6to4-private", ip: "2002:0a00:0001::1", deny: true},           // 10.0.0.1
+		{name: "nat64-loopback", ip: "64:ff9b::7f00:1", deny: true},    // 127.0.0.1
+		{name: "nat64-metadata", ip: "64:ff9b::a9fe:a9fe", deny: true}, // 169.254.169.254
+		{name: "nat64-private", ip: "64:ff9b::a00:1", deny: true},      // 10.0.0.1
+		{name: "6to4-private", ip: "2002:0a00:0001::1", deny: true},    // 10.0.0.1
 		{name: "ipv4-mapped-loopback", ip: "::ffff:127.0.0.1", deny: true},
 		{name: "public-v6", ip: "2001:4860:4860::8888", deny: false},
 	}
