@@ -93,7 +93,7 @@ Send `SIGTERM` or `SIGINT` to stop accepting new work and shut down.
 
 ## Operations console (T009)
 
-The React/TypeScript console lives in `frontend/` (Vite, React Router, TanStack Query, Tailwind CSS, shadcn/ui, Recharts; Node 22+). It shows fleet health, per-monitor latency/uptime/coverage, check history and incidents from the real API, in light and dark themes, on desktop and mobile.
+The React/TypeScript console lives in `frontend/` (Next.js App Router, TanStack Query, Tailwind CSS, shadcn/ui, Recharts; Node 22+). It shows fleet health, per-monitor latency/uptime/coverage, check history and incidents from the real API, in light and dark themes, on desktop and mobile. Server Components handle the shell; Client Components handle charts, forms and TanStack Query. The Go API remains the only business-logic layer — Next.js only provides a thin same-origin `/api/v1` proxy.
 
 ![Overview, dark theme](docs/screenshots/t009/overview-desktop-dark.png)
 
@@ -105,24 +105,24 @@ cd backend
 HEIMDALL_DEV_OWNER_AUTH=true HEIMDALL_HTTP_ADDR=127.0.0.1:8080 \
 HEIMDALL_SCHEDULER_ENABLED=false HEIMDALL_DEV_FIXTURES=mixed go run ./cmd/heimdall
 
-# terminal 2: console on http://127.0.0.1:5173 (proxies /api to :8080)
+# terminal 2: console on http://127.0.0.1:5173 (Next.js proxies /api/v1 to :8080)
 cd frontend
 npm ci
-npm run dev
+HEIMDALL_API_PROXY=http://127.0.0.1:8080 npm run dev
 ```
 
-`HEIMDALL_DEV_FIXTURES` (`mixed` or `empty`) is accepted only with the dev owner stub on loopback and is refused when hosted; it loads into the in-memory stores and logs a warning. Fixture owners are `dev-owner` and `dev-owner-b`; switch identity under **Settings** (development builds only). Set `HEIMDALL_API_PROXY` to point the dev server elsewhere.
+`HEIMDALL_DEV_FIXTURES` (`mixed` or `empty`) is accepted only with the dev owner stub on loopback and is refused when hosted; it loads into the in-memory stores and logs a warning. Fixture owners are `dev-owner` and `dev-owner-b`; switch identity under **Settings** (development only — an httpOnly cookie; the Next.js proxy injects `X-Heimdall-Owner-Id`). Set `HEIMDALL_API_PROXY` to point the proxy at another loopback backend.
 
 ```bash
 cd frontend
 npm run lint && npm run typecheck && npm test   # ESLint, tsc, Vitest + Testing Library + MSW
-npm run build && npm run check:bundle           # production build; fails if dev identity or secret-like strings are bundled
+npm run build && npm run check:bundle           # next build; fails if client bundle embeds dev identity/secrets
 npx playwright install chromium                 # once
 npm run e2e                                     # Playwright against its own fixture stack (ports 18080/15173)
 npm run screenshots                             # regenerates docs/screenshots/t009
 ```
 
-Production builds deliberately render a "blocked" screen and never send the dev owner header: there is no authentication until T010. Browser variables must not carry secrets (`VITE_*` is banned by lint). Read models and their limits (bounded overview, client-paged latency series) are described in [ADR-0004](docs/adr/0004-console-read-models.md); API routes in [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
+Production builds deliberately render a "blocked" screen and the API proxy refuses traffic: there is no authentication until T010. Do not put secrets in `NEXT_PUBLIC_*` (banned by lint). T010 must choose a Node/OCI runtime for Next.js (not a static S3 export). Read models and their limits are described in [ADR-0004](docs/adr/0004-console-read-models.md); API routes in [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
 
 ## Documentation
 
