@@ -8,6 +8,16 @@ See [release-gate-checklist.md](./release-gate-checklist.md). Staging smoke/rest
 
 ECS service `heimdall-api` must keep `desired_count = 1` and deployment `minimumHealthyPercent=0` / `maximumPercent=100` so two schedulers do not overlap (ADR-0008). Alarm if desired/running count ≠ 1.
 
+The Kubernetes API Deployment uses `strategy: Recreate`, `replicas: 1`, a 5s `preStop` sleep, and `terminationGracePeriodSeconds: 35` (5s sleep plus the 30s process drain). See `infrastructure/k8s/README.md`.
+
+## Telemetry
+
+Set `HEIMDALL_OTEL_ENDPOINT` to an OTLP HTTP URL (`http://collector:4318` or `https://…`). Leave it unset to disable export. Metric attributes are route template, status class, and method. Do not add owner IDs or raw URLs. Export drops are warnings (`opentelemetry export dropped`); they do not fail the request. `/health/live` is process-only. `/health/ready` is the dependency/migration signal.
+
+## Local load smoke
+
+`.github/workflows/t010-release.yml` job `k6-smoke` runs `loadtests/smoke.js` against `GET /health/live` on `127.0.0.1:8080` (memory store, scheduler off, about 45s, VUs 1→5→10→0). The k6 summary artifact for that SHA is the measurement. CPU and memory are not sampled. It is not a staging result. Do not paste those numbers into docs as a capacity claim.
+
 ## API 5xx / dependency failure
 
 1. Check `/health/live` vs `/health/ready` (ready includes migration/dependency flags when wired).

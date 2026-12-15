@@ -30,8 +30,8 @@
 **Code:** `infrastructure/aws/terraform/`. **Not applied.**
 
 ## F — OpenTelemetry
-**Pattern:** Bounded export queue; OTLP endpoint optional.  
-**Exercise:** `TestExportQueue_DropsWhenSaturated`.
+**Pattern:** OTLP HTTP when `HEIMDALL_OTEL_ENDPOINT` is set; empty or invalid endpoint stays no-op. Bounded batcher; failed exports are dropped and counted. RED labels are route template and status class.  
+**Exercise:** `TestExportQueue_DropsWhenSaturated`, `TestSetup_EmptyEndpointNoop`, `TestSetup_InvalidEndpointReturnsShutdown`, `TestDroppingSpanExporter_ExportErrorDrops`.
 
 ## G — CI / load / release gates
 **Pattern:** Terraform validate workflow; k6 local smoke; staging AC-16 blocked until apply auth.  
