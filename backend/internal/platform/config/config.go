@@ -16,31 +16,48 @@ const (
 	defaultDynamoDBRegion        = "us-east-1"
 	defaultMonitorsTable         = "heimdall-monitors"
 	defaultChecksTable           = "heimdall-checks"
+	defaultIncidentsTable        = "heimdall-incidents"
+	defaultAlertEventsTable      = "heimdall-alert-events"
 	defaultDynamoDBLocalEndpoint = "http://127.0.0.1:8000"
 	defaultMonitorStore          = MonitorStoreMemory
+	defaultIncidentOpenAfter     = 2
+	defaultIncidentResolveAfter  = 2
+	defaultWebhookMaxAttempts    = 8
+	defaultWebhookBackoffBase    = time.Second
+	defaultWebhookBackoffMax     = 15 * time.Minute
+	maxIncidentThreshold         = 1000
+	maxWebhookMaxAttempts        = 32
 
 	MonitorStoreMemory   = "memory"
 	MonitorStoreDynamoDB = "dynamodb"
 
-	envHTTPAddr            = "HEIMDALL_HTTP_ADDR"
-	envLogLevel            = "HEIMDALL_LOG_LEVEL"
-	envShutdownTimeout     = "HEIMDALL_SHUTDOWN_TIMEOUT"
-	envMonitorStore        = "HEIMDALL_MONITOR_STORE"
-	envDynamoDBLocal       = "HEIMDALL_DYNAMODB_LOCAL"
-	envDynamoDBEndpoint    = "HEIMDALL_DYNAMODB_ENDPOINT"
-	envDynamoDBRegion      = "HEIMDALL_DYNAMODB_REGION"
-	envDynamoDBTable       = "HEIMDALL_DYNAMODB_MONITORS_TABLE"
-	envDynamoDBChecksTable = "HEIMDALL_DYNAMODB_CHECKS_TABLE"
-	envDynamoDBAccessKeyID = "HEIMDALL_DYNAMODB_ACCESS_KEY_ID"
-	envDynamoDBSecretKey   = "HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY"
-	envDevOwnerAuth        = "HEIMDALL_DEV_OWNER_AUTH"
-	envHosted              = "HEIMDALL_HOSTED"
-	envProbeTLSInsecure    = "HEIMDALL_PROBE_TLS_INSECURE"
-	envProbeMaxConcurrent  = "HEIMDALL_PROBE_MAX_CONCURRENT"
-	envSchedulerWorkers    = "HEIMDALL_SCHEDULER_WORKERS"
-	envSchedulerTick       = "HEIMDALL_SCHEDULER_TICK"
-	envSchedulerEnabled    = "HEIMDALL_SCHEDULER_ENABLED"
-	envCheckRetentionDays  = "HEIMDALL_CHECK_RETENTION_DAYS"
+	envHTTPAddr                 = "HEIMDALL_HTTP_ADDR"
+	envLogLevel                 = "HEIMDALL_LOG_LEVEL"
+	envShutdownTimeout          = "HEIMDALL_SHUTDOWN_TIMEOUT"
+	envMonitorStore             = "HEIMDALL_MONITOR_STORE"
+	envDynamoDBLocal            = "HEIMDALL_DYNAMODB_LOCAL"
+	envDynamoDBEndpoint         = "HEIMDALL_DYNAMODB_ENDPOINT"
+	envDynamoDBRegion           = "HEIMDALL_DYNAMODB_REGION"
+	envDynamoDBTable            = "HEIMDALL_DYNAMODB_MONITORS_TABLE"
+	envDynamoDBChecksTable      = "HEIMDALL_DYNAMODB_CHECKS_TABLE"
+	envDynamoDBIncidentsTable   = "HEIMDALL_DYNAMODB_INCIDENTS_TABLE"
+	envDynamoDBAlertEventsTable = "HEIMDALL_DYNAMODB_ALERT_EVENTS_TABLE"
+	envWebhookURL               = "HEIMDALL_WEBHOOK_URL"
+	envIncidentOpenAfter        = "HEIMDALL_INCIDENT_OPEN_AFTER"
+	envIncidentResolveAfter     = "HEIMDALL_INCIDENT_RESOLVE_AFTER"
+	envWebhookMaxAttempts       = "HEIMDALL_WEBHOOK_MAX_ATTEMPTS"
+	envWebhookBackoffBase       = "HEIMDALL_WEBHOOK_BACKOFF_BASE"
+	envWebhookBackoffMax        = "HEIMDALL_WEBHOOK_BACKOFF_MAX"
+	envDynamoDBAccessKeyID      = "HEIMDALL_DYNAMODB_ACCESS_KEY_ID"
+	envDynamoDBSecretKey        = "HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY"
+	envDevOwnerAuth             = "HEIMDALL_DEV_OWNER_AUTH"
+	envHosted                   = "HEIMDALL_HOSTED"
+	envProbeTLSInsecure         = "HEIMDALL_PROBE_TLS_INSECURE"
+	envProbeMaxConcurrent       = "HEIMDALL_PROBE_MAX_CONCURRENT"
+	envSchedulerWorkers         = "HEIMDALL_SCHEDULER_WORKERS"
+	envSchedulerTick            = "HEIMDALL_SCHEDULER_TICK"
+	envSchedulerEnabled         = "HEIMDALL_SCHEDULER_ENABLED"
+	envCheckRetentionDays       = "HEIMDALL_CHECK_RETENTION_DAYS"
 
 	defaultSchedulerWorkers   = 32
 	defaultSchedulerTick      = time.Second
@@ -73,12 +90,24 @@ type Config struct {
 	// DynamoDBEndpoint overrides the AWS API endpoint (e.g. DynamoDB Local URL).
 	// Credential selection is independent: Local mode defaults to dummy static
 	// credentials; otherwise empty keys use the AWS default credential chain.
-	DynamoDBEndpoint        string
-	DynamoDBRegion          string
-	DynamoDBMonitorsTable   string
-	DynamoDBChecksTable     string
-	DynamoDBAccessKeyID     string
-	DynamoDBSecretAccessKey string
+	DynamoDBEndpoint         string
+	DynamoDBRegion           string
+	DynamoDBMonitorsTable    string
+	DynamoDBChecksTable      string
+	DynamoDBIncidentsTable   string
+	DynamoDBAlertEventsTable string
+	DynamoDBAccessKeyID      string
+	DynamoDBSecretAccessKey  string
+
+	// WebhookURL is the process-wide alert destination. Empty disables outbox enqueue.
+	WebhookURL string
+	// IncidentOpenAfter / IncidentResolveAfter are consecutive eligible thresholds.
+	IncidentOpenAfter    int
+	IncidentResolveAfter int
+	// WebhookMaxAttempts / Backoff* bound outbox delivery (env-configurable).
+	WebhookMaxAttempts int
+	WebhookBackoffBase time.Duration
+	WebhookBackoffMax  time.Duration
 
 	// Hosted marks a production/hosted deployment profile. When true,
 	// HEIMDALL_PROBE_TLS_INSECURE must not be enabled.
@@ -147,6 +176,59 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	checksTable := strings.TrimSpace(getenv(envDynamoDBChecksTable))
 	if checksTable == "" {
 		checksTable = defaultChecksTable
+	}
+	incidentsTable := strings.TrimSpace(getenv(envDynamoDBIncidentsTable))
+	if incidentsTable == "" {
+		incidentsTable = defaultIncidentsTable
+	}
+	alertEventsTable := strings.TrimSpace(getenv(envDynamoDBAlertEventsTable))
+	if alertEventsTable == "" {
+		alertEventsTable = defaultAlertEventsTable
+	}
+	webhookURL := strings.TrimSpace(getenv(envWebhookURL))
+
+	openAfter := defaultIncidentOpenAfter
+	if raw := strings.TrimSpace(getenv(envIncidentOpenAfter)); raw != "" {
+		n, parseErr := parsePositiveInt(envIncidentOpenAfter, raw, maxIncidentThreshold)
+		if parseErr != nil {
+			return Config{}, parseErr
+		}
+		openAfter = n
+	}
+	resolveAfter := defaultIncidentResolveAfter
+	if raw := strings.TrimSpace(getenv(envIncidentResolveAfter)); raw != "" {
+		n, parseErr := parsePositiveInt(envIncidentResolveAfter, raw, maxIncidentThreshold)
+		if parseErr != nil {
+			return Config{}, parseErr
+		}
+		resolveAfter = n
+	}
+	webhookMaxAttempts := defaultWebhookMaxAttempts
+	if raw := strings.TrimSpace(getenv(envWebhookMaxAttempts)); raw != "" {
+		n, parseErr := parsePositiveInt(envWebhookMaxAttempts, raw, maxWebhookMaxAttempts)
+		if parseErr != nil {
+			return Config{}, parseErr
+		}
+		webhookMaxAttempts = n
+	}
+	webhookBackoffBase := defaultWebhookBackoffBase
+	if raw := strings.TrimSpace(getenv(envWebhookBackoffBase)); raw != "" {
+		parsed, parseErr := time.ParseDuration(raw)
+		if parseErr != nil || parsed <= 0 {
+			return Config{}, fmt.Errorf("invalid %s: %q", envWebhookBackoffBase, raw)
+		}
+		webhookBackoffBase = parsed
+	}
+	webhookBackoffMax := defaultWebhookBackoffMax
+	if raw := strings.TrimSpace(getenv(envWebhookBackoffMax)); raw != "" {
+		parsed, parseErr := time.ParseDuration(raw)
+		if parseErr != nil || parsed <= 0 {
+			return Config{}, fmt.Errorf("invalid %s: %q", envWebhookBackoffMax, raw)
+		}
+		webhookBackoffMax = parsed
+	}
+	if webhookBackoffBase > webhookBackoffMax {
+		return Config{}, fmt.Errorf("%s must be <= %s", envWebhookBackoffBase, envWebhookBackoffMax)
 	}
 
 	store, err := parseMonitorStore(getenv(envMonitorStore))
@@ -228,25 +310,33 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	}
 
 	cfg := Config{
-		HTTPAddr:                addr,
-		LogLevel:                level,
-		ShutdownTimeout:         timeout,
-		DevOwnerAuth:            devOwnerAuth,
-		MonitorStore:            store,
-		DynamoDBLocal:           dynamoLocal,
-		DynamoDBEndpoint:        dynamoEndpoint,
-		DynamoDBRegion:          region,
-		DynamoDBMonitorsTable:   table,
-		DynamoDBChecksTable:     checksTable,
-		DynamoDBAccessKeyID:     accessKey,
-		DynamoDBSecretAccessKey: secretKey,
-		Hosted:                  hosted,
-		ProbeTLSInsecure:        probeTLSInsecure,
-		ProbeMaxConcurrent:      schedulerWorkers,
-		SchedulerEnabled:        schedulerEnabled,
-		SchedulerWorkers:        schedulerWorkers,
-		SchedulerTick:           schedulerTick,
-		CheckRetentionDays:      retentionDays,
+		HTTPAddr:                 addr,
+		LogLevel:                 level,
+		ShutdownTimeout:          timeout,
+		DevOwnerAuth:             devOwnerAuth,
+		MonitorStore:             store,
+		DynamoDBLocal:            dynamoLocal,
+		DynamoDBEndpoint:         dynamoEndpoint,
+		DynamoDBRegion:           region,
+		DynamoDBMonitorsTable:    table,
+		DynamoDBChecksTable:      checksTable,
+		DynamoDBIncidentsTable:   incidentsTable,
+		DynamoDBAlertEventsTable: alertEventsTable,
+		DynamoDBAccessKeyID:      accessKey,
+		DynamoDBSecretAccessKey:  secretKey,
+		WebhookURL:               webhookURL,
+		IncidentOpenAfter:        openAfter,
+		IncidentResolveAfter:     resolveAfter,
+		WebhookMaxAttempts:       webhookMaxAttempts,
+		WebhookBackoffBase:       webhookBackoffBase,
+		WebhookBackoffMax:        webhookBackoffMax,
+		Hosted:                   hosted,
+		ProbeTLSInsecure:         probeTLSInsecure,
+		ProbeMaxConcurrent:       schedulerWorkers,
+		SchedulerEnabled:         schedulerEnabled,
+		SchedulerWorkers:         schedulerWorkers,
+		SchedulerTick:            schedulerTick,
+		CheckRetentionDays:       retentionDays,
 	}
 	if err := cfg.validateStoreConsistency(); err != nil {
 		return Config{}, err

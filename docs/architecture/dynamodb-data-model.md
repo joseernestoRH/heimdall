@@ -1,6 +1,6 @@
 # DynamoDB access patterns
 
-**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local; T007 adds history/summary range queries on the checks table. Incident/alert tables remain design-only until later tasks.
+**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local; T007 adds history/summary range queries on the checks table. T008 implements incidents + alert outbox tables (atomic transition + delivery GSI).
 
 Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read/write patterns.
 
@@ -71,13 +71,37 @@ Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read
 - Check-result history (future table) should use TTL for retention; monitor definitions are not TTL-expired by default.
 - Do not infer production latency or throughput from DynamoDB Local.
 
+## Implemented tables (T008): incidents and alert outbox
+
+### `heimdall-incidents`
+
+| Key | Definition |
+| --- | --- |
+| PK | `monitorId` |
+| SK | `incidentSk` = `{openedAt}#{incidentId}` for history rows; literal `OPEN` for the current open pointer |
+
+Attributes: `incidentId` (stable `{monitorId}:{openedAt}`), `openedAt`, `resolvedAt`, `state` (`open`\|`resolved`), `version`.
+
+Open/resolve + optional outbox put use `TransactWriteItems`. Opening requires `attribute_not_exists` on both the history row and the `OPEN` pointer. Resolving conditions on `state=open` + expected version and deletes the `OPEN` pointer when it still points at that incident.
+
+### `heimdall-alert-events`
+
+| Key / index | Definition |
+| --- | --- |
+| PK | `eventId` = `{incidentId}#opened` or `#resolved` (one event per transition) |
+| GSI `deliveryDue-index` | PK `dueBucket="due"`, SK `dueSk={nextAttemptAt}#{eventId}` — **sparse**: only `pending` items carry these attributes |
+
+Attributes: `monitorId`, `incidentId`, `type`, `state` (`pending`\|`delivered`\|`dead_lettered`), `attempts`, `nextAttemptAt`, JSON `payload` (includes `eventId` for consumer dedupe), `lastError`, timestamps.
+
+**Delivery semantics (AC-05):** webhook delivery is **at-least-once**. A crash between HTTP 200 and `MarkDelivered` can redeliver; consumers must dedupe on `eventId` / `Idempotency-Key`. Process-wide `HEIMDALL_WEBHOOK_URL`; empty URL still opens/resolves incidents but does not enqueue events. Retries are env-bounded (`HEIMDALL_WEBHOOK_MAX_ATTEMPTS`, backoff base/max) then `dead_lettered`.
+
+**Streaks:** consecutive **eligible** checks only (T007: canceled ignored). Thresholds: `HEIMDALL_INCIDENT_OPEN_AFTER` / `HEIMDALL_INCIDENT_RESOLVE_AFTER` (default 2).
+
 ## Planned tables (later tasks)
 
-- `heimdall-checks`: PK `monitorId`, SK `checkedAt#checkId` using fixed-width UTC/ISO-8601 times and a stable ID. Attributes `outcome`, `statusCode`, `durationMs`, `failureReason`, optional `expiresAt` (TTL epoch seconds).
-- `heimdall-incidents`: PK `monitorId`, SK `openedAt#incidentId`. Attributes `state`, `resolvedAt`, counters and timestamps.
-- `heimdall-alert-events`: PK `eventId` derived from incident and transition; attributes `state`, `nextAttemptAt`, `attempts`, `payload`, `lastError`. Retry index for pending events.
+- (none for core MVP beyond T008; revisit single-table vs multiple tables after load benchmarks)
 
-These remain **logical** tables for readability; revisit single-table vs multiple tables after query/load benchmarks. DynamoDB has no SQL-style foreign keys, so use application invariants.
+DynamoDB has no SQL-style foreign keys, so use application invariants.
 
 ## Critical correctness rules
 

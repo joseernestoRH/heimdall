@@ -17,11 +17,13 @@ import (
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/httpprobe"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/webhook"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/clock"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/config"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/idgen"
+	"github.com/joseernestoRH/heimdall/backend/internal/platform/netpolicy"
 )
 
 func main() {
@@ -39,6 +41,11 @@ func run() error {
 	if err := cfg.ValidateDevOwnerAuthBinding(); err != nil {
 		return err
 	}
+	if cfg.WebhookURL != "" {
+		if err := netpolicy.ValidateMonitorURL(cfg.WebhookURL); err != nil {
+			return fmt.Errorf("%s: %w", "HEIMDALL_WEBHOOK_URL", err)
+		}
+	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(logger)
@@ -54,7 +61,7 @@ func run() error {
 		return fmt.Errorf("probe client: %w", err)
 	}
 
-	monitorsRepo, checksRepo, err := newRepositories(rootCtx, cfg, logger)
+	monitorsRepo, checksRepo, incidentsRepo, err := newRepositories(rootCtx, cfg, logger)
 	if err != nil {
 		return err
 	}
@@ -62,7 +69,29 @@ func run() error {
 	clk := clock.System{}
 	ids := idgen.UUID{}
 	retention := time.Duration(cfg.CheckRetentionDays) * 24 * time.Hour
-	runDue := usecases.NewRunDueCheck(checksRepo, probe, clk, retention, cfg.ShutdownTimeout)
+
+	evaluate := usecases.NewEvaluateIncident(checksRepo, incidentsRepo, clk, usecases.EvaluateIncidentOptions{
+		OpenAfter:    cfg.IncidentOpenAfter,
+		ResolveAfter: cfg.IncidentResolveAfter,
+		WebhookURL:   cfg.WebhookURL,
+		Lookback:     retention,
+	})
+	runDue := usecases.NewRunDueCheckWithIncidents(checksRepo, probe, clk, retention, cfg.ShutdownTimeout, evaluate)
+
+	var notify ports.NotificationPort
+	if cfg.WebhookURL != "" {
+		wh, err := webhook.New(webhook.Options{})
+		if err != nil {
+			return fmt.Errorf("webhook client: %w", err)
+		}
+		notify = wh
+	}
+	deliver := usecases.NewDeliverAlerts(incidentsRepo, notify, clk, usecases.DeliverAlertsOptions{
+		WebhookURL:  cfg.WebhookURL,
+		MaxAttempts: cfg.WebhookMaxAttempts,
+		BackoffBase: cfg.WebhookBackoffBase,
+		BackoffMax:  cfg.WebhookBackoffMax,
+	})
 
 	var monitorsAPI *httpserver.MonitorAPI
 	if cfg.DevOwnerAuth {
@@ -87,12 +116,11 @@ func run() error {
 		return fmt.Errorf("listen %s: %w", cfg.HTTPAddr, err)
 	}
 
-	// One overall shutdown deadline shared by HTTP drain + scheduler wait.
 	type result struct {
 		name string
 		err  error
 	}
-	errCh := make(chan result, 2)
+	errCh := make(chan result, 3)
 
 	go func() {
 		logger.Info("http server starting", "addr", ln.Addr().String(), "devOwnerAuth", cfg.DevOwnerAuth)
@@ -100,17 +128,26 @@ func run() error {
 		errCh <- result{name: "http", err: err}
 	}()
 
-	schedulerStarted := false
+	background := 1 // http
 	if cfg.SchedulerEnabled {
 		sched := scheduler.New(monitorsRepo, runDue, clk, scheduler.Options{
 			Tick:    cfg.SchedulerTick,
 			Workers: cfg.SchedulerWorkers,
 			Logger:  logger,
 		})
-		schedulerStarted = true
+		background++
 		go func() {
 			err := sched.Run(rootCtx)
 			errCh <- result{name: "scheduler", err: err}
+		}()
+		outbox := scheduler.NewOutboxPoller(deliver, scheduler.OutboxOptions{
+			Tick:   cfg.SchedulerTick,
+			Logger: logger,
+		})
+		background++
+		go func() {
+			err := outbox.Run(rootCtx)
+			errCh <- result{name: "outbox", err: err}
 		}()
 	} else {
 		logger.Info("scheduler disabled", "hint", "set HEIMDALL_SCHEDULER_ENABLED=true to start")
@@ -121,20 +158,20 @@ func run() error {
 		"workers", cfg.SchedulerWorkers,
 		"tick", cfg.SchedulerTick.String(),
 		"checkRetentionDays", cfg.CheckRetentionDays,
+		"incidentOpenAfter", cfg.IncidentOpenAfter,
+		"incidentResolveAfter", cfg.IncidentResolveAfter,
+		"webhookConfigured", cfg.WebhookURL != "",
+		"webhookMaxAttempts", cfg.WebhookMaxAttempts,
 		"tlsInsecure", cfg.ProbeTLSInsecure,
 		"hosted", cfg.Hosted,
-		"note", "single-instance scheduler; claim-before-persist is at-most-once under crash",
+		"note", "single-instance scheduler/outbox; webhook delivery is at-least-once",
 	)
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 
-	expect := 1
-	if schedulerStarted {
-		expect = 2
-	}
-
+	expect := background
 	select {
 	case res := <-errCh:
 		expect--
@@ -175,15 +212,15 @@ func run() error {
 	return nil
 }
 
-func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, ports.CheckRepository, error) {
+func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, ports.CheckRepository, ports.IncidentRepository, error) {
 	if !cfg.UsesDynamoDBMonitorStore() {
 		logger.Info("using in-memory repositories", "store", cfg.MonitorStore)
-		return memory.NewMonitorRepository(), memory.NewCheckRepository(), nil
+		return memory.NewMonitorRepository(), memory.NewCheckRepository(), memory.NewIncidentRepository(), nil
 	}
 
 	clientSettings, err := cfg.DynamoDBClientSettings()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	client, err := ddbadapter.NewClient(ctx, ddbadapter.ClientConfig{
@@ -193,28 +230,38 @@ func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger
 		SecretAccessKey: clientSettings.SecretAccessKey,
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("dynamodb client: %w", err)
+		return nil, nil, nil, fmt.Errorf("dynamodb client: %w", err)
 	}
 
 	if cfg.DynamoDBLocal {
 		if err := ddbadapter.EnsureMonitorsTable(ctx, client, cfg.DynamoDBMonitorsTable); err != nil {
-			return nil, nil, fmt.Errorf("ensure monitors table: %w", err)
+			return nil, nil, nil, fmt.Errorf("ensure monitors table: %w", err)
 		}
 		if err := ddbadapter.EnsureDueIndex(ctx, client, cfg.DynamoDBMonitorsTable); err != nil {
-			return nil, nil, fmt.Errorf("ensure due index: %w", err)
+			return nil, nil, nil, fmt.Errorf("ensure due index: %w", err)
 		}
 		if err := ddbadapter.EnsureChecksTable(ctx, client, cfg.DynamoDBChecksTable); err != nil {
-			return nil, nil, fmt.Errorf("ensure checks table: %w", err)
+			return nil, nil, nil, fmt.Errorf("ensure checks table: %w", err)
+		}
+		if err := ddbadapter.EnsureIncidentsTable(ctx, client, cfg.DynamoDBIncidentsTable); err != nil {
+			return nil, nil, nil, fmt.Errorf("ensure incidents table: %w", err)
+		}
+		if err := ddbadapter.EnsureAlertEventsTable(ctx, client, cfg.DynamoDBAlertEventsTable); err != nil {
+			return nil, nil, nil, fmt.Errorf("ensure alert events table: %w", err)
 		}
 	}
 
 	monitors, err := ddbadapter.NewMonitorRepository(client, cfg.DynamoDBMonitorsTable)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	checks, err := ddbadapter.NewCheckRepository(client, cfg.DynamoDBChecksTable)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	incidents, err := ddbadapter.NewIncidentRepository(client, cfg.DynamoDBIncidentsTable, cfg.DynamoDBAlertEventsTable)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 
 	logger.Info("using dynamodb repositories",
@@ -223,7 +270,9 @@ func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger
 		"endpoint", clientSettings.Endpoint,
 		"monitorsTable", cfg.DynamoDBMonitorsTable,
 		"checksTable", cfg.DynamoDBChecksTable,
+		"incidentsTable", cfg.DynamoDBIncidentsTable,
+		"alertEventsTable", cfg.DynamoDBAlertEventsTable,
 		"region", clientSettings.Region,
 	)
-	return monitors, checks, nil
+	return monitors, checks, incidents, nil
 }

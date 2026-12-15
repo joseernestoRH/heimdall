@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
 )
 
@@ -133,4 +134,46 @@ type ProbeRequest struct {
 // error is reserved for unexpected programmer/config failures.
 type ProbeClient interface {
 	Check(ctx context.Context, req ProbeRequest) (check.Result, error)
+}
+
+// IncidentTransition is one atomic open/resolve plus optional outbox event.
+// When Enqueue is false the incident write stands alone (no webhook URL configured).
+type IncidentTransition struct {
+	Action   incident.Action
+	Incident incident.Incident
+	Event    incident.Event
+	Enqueue  bool
+}
+
+// IncidentRepository persists incidents and alert outbox events.
+// ApplyTransition uses a transaction/conditional write so the incident change
+// and optional outbox put succeed or fail together. A conflicting concurrent
+// transition returns ErrConflict. Duplicate event IDs return ErrConflict
+// (no second enqueue).
+//
+// GetOpenByMonitor returns the current open incident or ErrNotFound.
+// ListDueEvents returns pending events with NextAttempt <= asOf (bounded).
+// MarkDelivered / MarkAttempt update delivery state; MarkAttempt schedules
+// the next attempt or moves the event to dead_lettered when attempts are exhausted.
+type IncidentRepository interface {
+	ApplyTransition(ctx context.Context, t IncidentTransition) error
+	GetOpenByMonitor(ctx context.Context, monitorID string) (incident.Incident, error)
+	ListDueEvents(ctx context.Context, asOf time.Time, limit int) ([]incident.Event, error)
+	MarkDelivered(ctx context.Context, eventID string, at time.Time) error
+	MarkAttempt(ctx context.Context, eventID string, attempts int, nextAttempt time.Time, lastError string, deadLetter bool, at time.Time) error
+	GetEvent(ctx context.Context, eventID string) (incident.Event, error)
+}
+
+// NotificationRequest is one outbound webhook delivery.
+type NotificationRequest struct {
+	URL     string
+	EventID string
+	Body    []byte
+	Timeout time.Duration
+}
+
+// NotificationPort delivers alert events (at-least-once).
+// A non-nil error means the attempt failed and should be retried/dead-lettered.
+type NotificationPort interface {
+	Deliver(ctx context.Context, req NotificationRequest) error
 }
