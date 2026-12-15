@@ -5,7 +5,7 @@
 | Gate | What is true in this change | Staging |
 | --- | --- | --- |
 | Terraform authored, no secrets in state | Modules, fmt, and validate only. Secret resources have no versions | Live plan after authorization |
-| OIDC | Dex fixture in Compose. API env placeholders are not read by the current config loader | Login smoke after auth code and apply |
+| OIDC | Keycloak Demo Lab + PKCE console; ECS sets `HEIMDALL_AUTH_MODE=oidc` and `HEIMDALL_OIDC_JWKS_URL` (plan-only) | Login smoke after apply |
 | Scheduler singleton | API `desired_count` is 1, min healthy 0, max 100, deployment circuit breaker | Restart drill after apply |
 | DynamoDB shape | Table and GSI names match the adapter, with PITR | Not created |
 | Incident owner migration | Procedure stays in the architecture doc | Do not run against production |

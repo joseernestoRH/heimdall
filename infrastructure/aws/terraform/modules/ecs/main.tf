@@ -67,11 +67,13 @@ resource "aws_ecs_task_definition" "api" {
       { name = "HEIMDALL_DYNAMODB_ALERT_EVENTS_TABLE", value = var.alert_events_table_name },
       { name = "HEIMDALL_DEV_OWNER_AUTH", value = "false" },
       { name = "HEIMDALL_HOSTED", value = "true" },
+      { name = "HEIMDALL_AUTH_MODE", value = "oidc" },
+      { name = "HEIMDALL_DEMO_LAB", value = "false" },
       # Hosted default leaves the scheduler off. ADR-0008 requires the one scheduler.
       { name = "HEIMDALL_SCHEDULER_ENABLED", value = "true" },
       { name = "HEIMDALL_PROBE_TLS_INSECURE", value = "false" },
       { name = "HEIMDALL_OIDC_ISSUER", value = var.oidc_issuer },
-      { name = "HEIMDALL_OIDC_JWKS_URI", value = var.oidc_jwks_uri },
+      { name = "HEIMDALL_OIDC_JWKS_URL", value = var.oidc_jwks_uri },
       { name = "HEIMDALL_OIDC_AUDIENCE", value = var.oidc_audience },
       { name = "HEIMDALL_OIDC_CLIENT_ID", value = var.oidc_client_id },
     ]
@@ -124,6 +126,7 @@ resource "aws_ecs_task_definition" "web" {
       { name = "NODE_ENV", value = "production" },
       { name = "PORT", value = "3000" },
       { name = "HOSTNAME", value = "0.0.0.0" },
+      { name = "HEIMDALL_AUTH_MODE", value = "oidc" },
       { name = "HEIMDALL_API_PROXY", value = "http://api.${var.project}.local:8080" },
       { name = "HEIMDALL_OIDC_ISSUER", value = var.oidc_issuer },
       { name = "HEIMDALL_OIDC_CLIENT_ID", value = var.oidc_client_id },

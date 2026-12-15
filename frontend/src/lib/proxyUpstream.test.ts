@@ -7,17 +7,20 @@ describe("validateDevUpstream", () => {
     expect(validateDevUpstream("http://localhost:8080").hostname).toBe("localhost");
   });
 
-  it("rejects non-loopback and bad schemes", () => {
+  it("rejects non-loopback and bad schemes when auth mode is not oidc", () => {
+    const prev = process.env.HEIMDALL_AUTH_MODE;
+    delete process.env.HEIMDALL_AUTH_MODE;
     expect(() => validateDevUpstream("http://example.com")).toThrow(/loopback/);
     expect(() => validateDevUpstream("ftp://127.0.0.1")).toThrow(/scheme/);
     expect(() => validateDevUpstream("not a url")).toThrow();
+    process.env.HEIMDALL_AUTH_MODE = prev;
   });
 
-  it("allows compose API host only when OIDC mode is set", () => {
+  it("allows operator-configured non-loopback upstream when OIDC mode is set", () => {
     const prev = process.env.HEIMDALL_AUTH_MODE;
     process.env.HEIMDALL_AUTH_MODE = "oidc";
     expect(validateDevUpstream("http://heimdall-api:8080").hostname).toBe("heimdall-api");
+    expect(validateDevUpstream("http://api.heimdall.local:8080").hostname).toBe("api.heimdall.local");
     process.env.HEIMDALL_AUTH_MODE = prev;
-    expect(() => validateDevUpstream("http://heimdall-api:8080")).toThrow(/loopback/);
   });
 });
