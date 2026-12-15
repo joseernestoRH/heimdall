@@ -66,7 +66,7 @@ export function EmptyState({
 
 export function PanelSkeleton({ rows = 4, className, label = "Loading" }: { rows?: number; className?: string; label?: string }) {
   return (
-    <div role="status" aria-live="polite" className={cn("space-y-3", className)}>
+    <div role="status" aria-live="polite" aria-busy="true" className={cn("space-y-3", className)}>
       <span className="sr-only">{label}…</span>
       {Array.from({ length: rows }, (_, i) => (
         <Skeleton key={i} className="h-5 w-full" style={{ width: `${100 - ((i * 13) % 35)}%` }} />
@@ -77,7 +77,7 @@ export function PanelSkeleton({ rows = 4, className, label = "Loading" }: { rows
 
 export function ChartSkeleton({ height = 240, label = "Loading chart" }: { height?: number; label?: string }) {
   return (
-    <div role="status" aria-live="polite" className="relative" style={{ height }}>
+    <div role="status" aria-live="polite" aria-busy="true" className="relative" style={{ height }}>
       <span className="sr-only">{label}…</span>
       <Skeleton className="absolute inset-0" />
     </div>
