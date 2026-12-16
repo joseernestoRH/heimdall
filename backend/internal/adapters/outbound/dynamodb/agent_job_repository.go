@@ -16,11 +16,11 @@ import (
 )
 
 const (
-	jobPKPrefix           = "JOB#"
-	jobSK                 = "JOB"
-	deadlineBucketLeased  = "leased"
-	statusPendingPrefix   = "pending#"
-	statusLeasedPrefix    = "leased#"
+	jobPKPrefix          = "JOB#"
+	jobSK                = "JOB"
+	deadlineBucketLeased = "leased"
+	statusPendingPrefix  = "pending#"
+	statusLeasedPrefix   = "leased#"
 )
 
 // AgentJobRepository stores remote jobs and commits results with check history.
@@ -132,12 +132,12 @@ func (r *AgentJobRepository) DispatchPrivate(ctx context.Context, in ports.Dispa
 		PK: jobPK(job.ID), SK: jobSK,
 		JobID: job.ID, OwnerID: m.OwnerID, AgentID: m.AgentID,
 		MonitorID: m.ID, Alias: m.Alias, Status: string(ports.RemoteJobPending),
-		Version: in.ExpectedVersion,
-		ScheduledAt: in.ScheduledAt.UTC().Format(timeLayout),
-		Deadline:    in.Deadline.UTC().Format(timeLayout),
+		Version:        in.ExpectedVersion,
+		ScheduledAt:    in.ScheduledAt.UTC().Format(timeLayout),
+		Deadline:       in.Deadline.UTC().Format(timeLayout),
 		TimeoutSeconds: int64(m.Timeout / time.Second),
-		AgentKey: agentKey(m.OwnerID, m.AgentID),
-		StatusSK: statusSK(ports.RemoteJobPending, in.ScheduledAt, job.ID),
+		AgentKey:       agentKey(m.OwnerID, m.AgentID),
+		StatusSK:       statusSK(ports.RemoteJobPending, in.ScheduledAt, job.ID),
 	}
 	jobMap, err := attributevalue.MarshalMap(item)
 	if err != nil {
@@ -162,15 +162,15 @@ func (r *AgentJobRepository) DispatchPrivate(ctx context.Context, in ports.Dispa
 					"#dueBucket": attrDueBucket, "#dueSk": attrDueSK, "#updatedAt": attrUpdatedAt, "#version": attrVersion,
 				},
 				ExpressionAttributeValues: map[string]types.AttributeValue{
-					":true": &types.AttributeValueMemberBOOL{Value: true},
-					":expected": &types.AttributeValueMemberS{Value: expected},
+					":true":            &types.AttributeValueMemberBOOL{Value: true},
+					":expected":        &types.AttributeValueMemberS{Value: expected},
 					":expectedVersion": versionAttr(in.ExpectedVersion),
-					":owner": &types.AttributeValueMemberS{Value: m.OwnerID},
-					":agentId": &types.AttributeValueMemberS{Value: m.AgentID},
-					":next": &types.AttributeValueMemberS{Value: next},
-					":bucket": &types.AttributeValueMemberS{Value: dueBucketValue},
-					":dueSk": &types.AttributeValueMemberS{Value: dueSK},
-					":updatedAt": &types.AttributeValueMemberS{Value: time.Now().UTC().Format(timeLayout)},
+					":owner":           &types.AttributeValueMemberS{Value: m.OwnerID},
+					":agentId":         &types.AttributeValueMemberS{Value: m.AgentID},
+					":next":            &types.AttributeValueMemberS{Value: next},
+					":bucket":          &types.AttributeValueMemberS{Value: dueBucketValue},
+					":dueSk":           &types.AttributeValueMemberS{Value: dueSK},
+					":updatedAt":       &types.AttributeValueMemberS{Value: time.Now().UTC().Format(timeLayout)},
 				},
 			}},
 			{Put: &types.Put{

@@ -70,7 +70,7 @@ test.describe("monitor lifecycle", () => {
     await page.getByRole("button", { name: "New monitor" }).click();
     const dialog = page.getByRole("dialog", { name: "New monitor" });
     await dialog.getByLabel("Name").fill("E2E Synthetic API");
-    await dialog.getByLabel("URL").fill("https://e2e.fixture.invalid/health");
+    await dialog.getByRole("textbox", { name: "URL" }).fill("https://e2e.fixture.invalid/health");
     await dialog.getByRole("button", { name: "Create monitor" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByText(/Created E2E Synthetic API/)).toBeVisible();
@@ -106,7 +106,7 @@ test.describe("monitor lifecycle", () => {
     await page.goto("/monitors?create=1");
     const dialog = page.getByRole("dialog", { name: "New monitor" });
     await dialog.getByLabel("Name").fill("Bad input");
-    await dialog.getByLabel("URL").fill("ftp://bad.fixture.invalid");
+    await dialog.getByRole("textbox", { name: "URL" }).fill("ftp://bad.fixture.invalid");
     await dialog.getByLabel("Interval (seconds)").fill("10");
     await dialog.getByRole("button", { name: "Create monitor" }).click();
     await expect(dialog.getByText(/http/i).first()).toBeVisible();
@@ -125,7 +125,7 @@ test.describe("monitor lifecycle", () => {
     await page.goto("/monitors?create=1");
     const dialog = page.getByRole("dialog", { name: "New monitor" });
     await dialog.getByLabel("Name").fill("Private target");
-    await dialog.getByLabel("URL").fill("https://internal.fixture.invalid/health");
+    await dialog.getByRole("textbox", { name: "URL" }).fill("https://internal.fixture.invalid/health");
     await dialog.getByRole("button", { name: "Create monitor" }).click();
     await expect(dialog.getByText("must not target a private address")).toBeVisible();
   });

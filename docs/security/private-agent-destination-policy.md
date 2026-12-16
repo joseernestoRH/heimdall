@@ -1,6 +1,6 @@
 # Private agent destination policy
 
-**Status:** T011 AC-02 local agent controls. Does not change public SSRF policy.  
+**Status:** T011 AC-02 local agent controls. Does not change public SSRF policy.
 **Related:** [ADR-0011](../adr/0011-private-monitoring-agents.md) · [threat model](private-agent-threat-model.md) · [T002 public SSRF](ssrf-threat-model.md)
 
 ## Separation of duties

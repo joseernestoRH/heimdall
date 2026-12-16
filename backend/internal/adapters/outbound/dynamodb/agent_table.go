@@ -12,12 +12,12 @@ import (
 )
 
 const (
-	agentJobIndex      = "agent-job-index"
-	jobDeadlineIndex   = "job-deadline-index"
-	attrJobAgentKey    = "agentKey"
-	attrJobStatusSK    = "statusSk"
+	agentJobIndex         = "agent-job-index"
+	jobDeadlineIndex      = "job-deadline-index"
+	attrJobAgentKey       = "agentKey"
+	attrJobStatusSK       = "statusSk"
 	attrJobDeadlineBucket = "deadlineBucket"
-	attrJobDeadlineSK  = "deadlineSk"
+	attrJobDeadlineSK     = "deadlineSk"
 )
 
 // EnsureAgentsTable creates the single-table agents store for DynamoDB Local/tests.

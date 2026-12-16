@@ -32,10 +32,10 @@ const (
 	attrAgentPreviousUntil = "previousUntil"
 	attrAgentLastBeat      = "lastBeat"
 	attrAgentCapacity      = "capacity"
-	attrAgentOwnerID = "ownerId"
-	attrAgentGSI1PK  = "gsi1pk"
-	attrAgentGSI1SK  = "gsi1sk"
-	attrExpiresAt    = "expiresAt"
+	attrAgentOwnerID       = "ownerId"
+	attrAgentGSI1PK        = "gsi1pk"
+	attrAgentGSI1SK        = "gsi1sk"
+	attrExpiresAt          = "expiresAt"
 
 	agentMetaPrefix  = "META#"
 	agentOwnerPrefix = "AGENT#"
@@ -50,8 +50,8 @@ type AgentRepository struct {
 }
 
 var (
-	_ ports.AgentRepository       = (*AgentRepository)(nil)
-	_ ports.EnrollmentRepository  = (*AgentRepository)(nil)
+	_ ports.AgentRepository      = (*AgentRepository)(nil)
+	_ ports.EnrollmentRepository = (*AgentRepository)(nil)
 )
 
 // NewAgentRepository binds the adapter to an existing agents table.
@@ -233,16 +233,16 @@ func (r *AgentRepository) Update(ctx context.Context, a agent.State, expectedRev
 		"#gh": attrAgentGrantHash, "#owner": attrAgentOwnerID, "#aid": attrAgentID, // attrAgentID from item.go
 	}
 	values := map[string]types.AttributeValue{
-		":name":    &types.AttributeValueMemberS{Value: item.Name},
-		":rev":     &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", item.Revision)},
-		":revoked": &types.AttributeValueMemberBOOL{Value: item.Revoked},
-		":cap":     &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", item.Capacity)},
-		":cur":     &types.AttributeValueMemberS{Value: item.CurrentFp},
-		":prev":    &types.AttributeValueMemberS{Value: item.PreviousFp},
-		":gh":      &types.AttributeValueMemberS{Value: item.GrantHash},
+		":name":     &types.AttributeValueMemberS{Value: item.Name},
+		":rev":      &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", item.Revision)},
+		":revoked":  &types.AttributeValueMemberBOOL{Value: item.Revoked},
+		":cap":      &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", item.Capacity)},
+		":cur":      &types.AttributeValueMemberS{Value: item.CurrentFp},
+		":prev":     &types.AttributeValueMemberS{Value: item.PreviousFp},
+		":gh":       &types.AttributeValueMemberS{Value: item.GrantHash},
 		":expected": &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", expectedRevision)},
-		":owner":   &types.AttributeValueMemberS{Value: a.Owner},
-		":aid":     &types.AttributeValueMemberS{Value: a.ID},
+		":owner":    &types.AttributeValueMemberS{Value: a.Owner},
+		":aid":      &types.AttributeValueMemberS{Value: a.ID},
 	}
 	setParts := []string{
 		"#name = :name", "#rev = :rev", "#revoked = :revoked", "#cap = :cap",
