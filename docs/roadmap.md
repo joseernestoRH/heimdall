@@ -1,6 +1,8 @@
 # Heimdall Roadmap
 
-**Status (2026-12-15):** T001–T009 are implemented and merged to `main` (T009 via PR [#22](https://github.com/joseernestoRH/heimdall/pull/22)). T010 (production readiness / AWS IaC) is in progress on `feat/t010-production-readiness` under a **plan-only** AWS boundary — no live apply, paid resources or staging smoke until José authorizes. Post-MVP work is tracked under epic [#18](https://github.com/joseernestoRH/heimdall/issues/18) (T011–T021). For authoritative acceptance criteria and tests, open each linked issue. Follow the T-code rather than GitHub issue number.
+**MVP accepted locally (2026-12-16):** José confirmed local acceptance of T001–T010. All ten tasks are merged to `main`, with T010 integrated via [PR #23](https://github.com/joseernestoRH/heimdall/pull/23).
+
+**Release remains blocked:** AWS is plan-only. The [release checklist](operations/release-gate-checklist.md) still requires staging evidence. Terraform apply, paid resources, live AWS or OpenShift deployments, production exposure and customer probes require separate authorization.
 
 ## Ordered MVP execution
 
@@ -13,19 +15,22 @@
 7. **T007** — [#8 Monitoring history, metrics and uptime](https://github.com/joseernestoRH/heimdall/issues/8)
 8. **T008** — [#9 Incident state machine and durable alert outbox](https://github.com/joseernestoRH/heimdall/issues/9)
 9. **T009** — [#10 React/TypeScript dashboard](https://github.com/joseernestoRH/heimdall/issues/10)
-10. **T010** — [#11 AWS deployment, operational hardening and release gates](https://github.com/joseernestoRH/heimdall/issues/11)
+10. **T010** — [#11 Production readiness, security and AWS deployment planning](https://github.com/joseernestoRH/heimdall/issues/11)
 
-See [ordered backlog and issue standard](governance/ordered-backlog.md).
+## Post-MVP roadmap — planned
+
+[Epic #18](https://github.com/joseernestoRH/heimdall/issues/18) extends Heimdall from HTTP monitoring to an open, self-hostable observability platform. Before T011 implementation, review this roadmap and the [ordered backlog](governance/ordered-backlog.md) together. The backlog records priorities and dependencies; each linked issue defines its acceptance criteria and tests.
+
+- **T011–T012 · Private and synthetic monitoring.** Start with [T011 private monitoring agents](https://github.com/joseernestoRH/heimdall/issues/24) that connect outbound and check only locally approved destinations. Extend coverage with [T012 advanced synthetic monitoring](https://github.com/joseernestoRH/heimdall/issues/25).
+- **T013–T015 · Telemetry and applications.** [T013 OpenTelemetry ingestion](https://github.com/joseernestoRH/heimdall/issues/26) includes basic trace retrieval for [T014 application performance monitoring](https://github.com/joseernestoRH/heimdall/issues/27). [T015 infrastructure and Kubernetes monitoring](https://github.com/joseernestoRH/heimdall/issues/28) adds infrastructure context without making Kubernetes a runtime requirement.
+- **T016–T018 · Diagnosis and reliability.** Add [T016 distributed tracing and service maps](https://github.com/joseernestoRH/heimdall/issues/29), [T017 centralized logs](https://github.com/joseernestoRH/heimdall/issues/30) and [T018 service objectives, agreements and error budgets](https://github.com/joseernestoRH/heimdall/issues/31).
+- **T019–T021 · User experience and operations.** Follow [T019 browser and real user monitoring](https://github.com/joseernestoRH/heimdall/issues/32) with [T020 AI-powered incident intelligence](https://github.com/joseernestoRH/heimdall/issues/33) and [T021 multi-tenancy, billing and enterprise management](https://github.com/joseernestoRH/heimdall/issues/34).
 
 ## Confirmed architecture
 
 - Hexagonal Ports & Adapters in Go, modular-monolith runtime initially.
-- DynamoDB is the first production NoSQL adapter; DynamoDB Local for tests.
+- DynamoDB remains the control-plane store; DynamoDB Local is for development and tests. The roadmap does not select a telemetry storage engine.
 - AWS is the first hosted deployment target; OpenShift is a monitored environment **not** a required platform.
 - Customer integration requires explicit authorization and private-network controls.
-- Backend (T001–T008) and the T009 console run locally only. No AWS resources exist; production exposure is blocked until T010 (authentication, authorization, deployment and release gates).
+- Preserve [tenant isolation](adr/0006-rbac-tenant-isolation.md) from the first private agent and before any multi-tenant ingestion. T021 adds enterprise management; it does not defer access controls.
 - Console read models: [ADR-0004](adr/0004-console-read-models.md).
-
-## Subsequent phases
-
-Private OpenShift-compatible probe agents (without coupling to OpenShift), other NoSQL storage adapters when needed for non-AWS self-hosting, multi-scheduler coordination, SQS/DLQ, advanced metrics, status pages and SaaS productization. New work must receive sequential numbered tasks and clear specs before Cursor implementation.
