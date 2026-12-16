@@ -18,7 +18,7 @@ Head under test: see latest commit on `feat/t011-agent`. No cloud apply. Demo La
 | --- | --- | --- |
 | Agents unit | `go test ./internal/application/usecases/agents/ ./internal/domain/agent/ ...` | PASS |
 | Race | `go test -race ./internal/application/usecases/agents/ ./internal/agent/{policy,probe,runtime} ./internal/adapters/inbound/grpcagent ./internal/adapters/outbound/memory/` | PASS |
-| DynamoDB adapter | `go test ./internal/adapters/outbound/dynamodb/ -timeout 180s` | PASS (0.59s; Testcontainers when Docker available) |
+| DynamoDB adapter | `HEIMDALL_REQUIRE_DYNAMODB_INTEGRATION=1 go test ./internal/adapters/outbound/dynamodb/ -timeout 300s` | PASS (27.2s with Testcontainers / DynamoDB Local) |
 | Demolab build | `go build -tags demolab ./cmd/heimdall ./cmd/heimdall-lab-ca` | BUILD_OK |
 | Frontend | `npm run typecheck && npm run lint && npm test` | typecheck/lint clean; 115 tests PASS |
 
