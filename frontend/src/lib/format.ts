@@ -81,6 +81,11 @@ const FAILURE_LABELS: Record<FailureReason, string> = {
   http_5xx: "HTTP 5xx response",
   invalid_url: "Invalid URL",
   canceled: "Canceled (not counted)",
+  agent_offline: "Agent offline",
+  lease_expired: "Lease expired",
+  agent_unavailable: "Agent unavailable",
+  destination_denied: "Destination denied by agent policy",
+  agent_revoked: "Agent revoked",
 };
 
 export function failureLabel(reason: FailureReason | null): string {

@@ -1,10 +1,14 @@
 import type { z } from "zod";
 import { ApiRequestError, fromResponse } from "./errors";
 import {
+  agentListSchema,
+  agentSchema,
   apiErrorBodySchema,
   checkListSchema,
+  enrollmentSchema,
   incidentDetailSchema,
   incidentListSchema,
+  membershipSchema,
   monitorIncidentListSchema,
   monitorListSchema,
   monitorSchema,
@@ -117,15 +121,37 @@ export function createApiClient(ownerId: string, fetchImpl: typeof fetch = (...a
   }
 
   const enc = encodeURIComponent;
+  const owned = (value: { ownerId: string }) => value.ownerId === ownerId;
+  const agent = agentSchema.refine(owned);
+  const monitor = monitorSchema.refine(owned);
 
   return {
     ownerId,
+    memberships: (signal?: AbortSignal) => request(membershipSchema, "/me", { signal }),
+    listAgents: (p: PageParams = {}, signal?: AbortSignal) =>
+      request(
+        agentListSchema.refine((page) => page.items.every(owned)),
+        `/agents${query({ limit: p.limit, cursor: p.cursor })}`,
+        { signal },
+      ),
+    getAgent: (id: string, signal?: AbortSignal) =>
+      request(agent.refine((a) => a.id === id), `/agents/${enc(id)}`, { signal }),
+    createAgent: (name: string) => request(agent, "/agents", { method: "POST", body: { name } }),
+    // Enrollment material is one-shot: callers must keep it out of React Query caches and logs.
+    createEnrollment: (id: string) =>
+      request(enrollmentSchema, `/agents/${enc(id)}/enrollments`, { method: "POST", body: {} }),
+    revokeAgent: (id: string) =>
+      request(agent.refine((a) => a.id === id), `/agents/${enc(id)}/revoke`, { method: "POST", body: {} }),
     listMonitors: (p: PageParams, signal?: AbortSignal) =>
-      request(monitorListSchema, `/monitors${query({ limit: p.limit, cursor: p.cursor })}`, { signal }),
-    getMonitor: (id: string, signal?: AbortSignal) => request(monitorSchema, `/monitors/${enc(id)}`, { signal }),
-    createMonitor: (input: MonitorInput) => request(monitorSchema, "/monitors", { method: "POST", body: input }),
+      request(
+        monitorListSchema.refine((page) => page.items.every(owned)),
+        `/monitors${query({ limit: p.limit, cursor: p.cursor })}`,
+        { signal },
+      ),
+    getMonitor: (id: string, signal?: AbortSignal) => request(monitor, `/monitors/${enc(id)}`, { signal }),
+    createMonitor: (input: MonitorInput) => request(monitor, "/monitors", { method: "POST", body: input }),
     patchMonitor: (id: string, version: number, patch: MonitorPatch) =>
-      request(monitorSchema, `/monitors/${enc(id)}`, { method: "PATCH", body: patch, ifMatch: version }),
+      request(monitor, `/monitors/${enc(id)}`, { method: "PATCH", body: patch, ifMatch: version }),
     deleteMonitor: async (id: string, version: number) => {
       await send(`/monitors/${enc(id)}`, { method: "DELETE", ifMatch: version });
     },
@@ -138,7 +164,11 @@ export function createApiClient(ownerId: string, fetchImpl: typeof fetch = (...a
     getSummary: (id: string, window: TimeWindow, signal?: AbortSignal) =>
       request(monitorSummarySchema, `/monitors/${enc(id)}/summary${query({ window })}`, { signal }),
     getOverview: (p: PageParams & { window: TimeWindow }, signal?: AbortSignal) =>
-      request(overviewSchema, `/overview${query({ window: p.window, limit: p.limit, cursor: p.cursor })}`, { signal }),
+      request(
+        overviewSchema.refine((page) => page.monitors.every((row) => owned(row.monitor))),
+        `/overview${query({ window: p.window, limit: p.limit, cursor: p.cursor })}`,
+        { signal },
+      ),
     listMonitorIncidents: (id: string, window: TimeWindow, signal?: AbortSignal) =>
       request(monitorIncidentListSchema, `/monitors/${enc(id)}/incidents${query({ window, limit: 100 })}`, { signal }),
     listIncidents: (p: PageParams & { status: IncidentStatusFilter }, signal?: AbortSignal) =>

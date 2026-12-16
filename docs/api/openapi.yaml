@@ -1,11 +1,11 @@
 openapi: 3.0.3
 info:
   title: Heimdall API
-  version: 0.5.0
+  version: 0.6.0
   description: |
-    Monitor CRUD REST API (T004), check history and summary (T007), and
-    owner-scoped incident and overview read models (T009).
-    Production identity is out of scope.
+    Monitor CRUD REST API (T004), check history and summary (T007),
+    owner-scoped incident and overview read models (T009), and private
+    monitoring agents (T011). Production identity is out of scope.
     Local/dev owner stub requires header X-Heimdall-Owner-Id, process flag
     HEIMDALL_DEV_OWNER_AUTH=true, and a loopback HEIMDALL_HTTP_ADDR.
     Without the stub, only health endpoints are served.
@@ -351,8 +351,117 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /agents:
+    get:
+      summary: List private agents for the authenticated owner
+      operationId: listAgents
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Owner-scoped agent page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Register a private agent (admin)
+      operationId: createAgent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 120}
+      responses:
+        '201':
+          description: Agent registered (pending enrollment)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Agent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Owner agent quota exceeded or conflict
+  /agents/{agentId}:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      summary: Get one agent
+      operationId: getAgent
+      responses:
+        '200':
+          description: Agent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Agent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /agents/{agentId}/enrollments:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+    post:
+      summary: Issue a one-use enrollment grant (admin)
+      description: |
+        Returns a short-lived token once. Never log, cache or screenshot the token.
+        The agent presents it with a CSR over server-authenticated TLS.
+      operationId: createEnrollment
+      responses:
+        '201':
+          description: Enrollment grant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Enrollment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /agents/{agentId}/revoke:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+    post:
+      summary: Revoke agent identity (admin)
+      operationId: revokeAgent
+      responses:
+        '200':
+          description: Revoked agent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Agent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   parameters:
+    AgentId:
+      name: agentId
+      in: path
+      required: true
+      schema:
+        type: string
     MonitorId:
       name: monitorId
       in: path
@@ -374,33 +483,98 @@ components:
       name: X-Heimdall-Owner-Id
       description: Local/dev owner stub only. Never use as production auth.
   schemas:
+    Agent:
+      type: object
+      required: [id, ownerId, name, status, capacity, pending, assignedMonitors]
+      properties:
+        id: {type: string}
+        ownerId: {type: string}
+        name: {type: string}
+        status:
+          type: string
+          enum: [pending_enrollment, online, degraded, offline, revoked]
+        lastHeartbeatAt: {type: string, format: date-time}
+        certificateExpiresAt: {type: string, format: date-time}
+        capacity: {type: integer, minimum: 0}
+        pending: {type: integer, minimum: 0}
+        assignedMonitors: {type: integer, minimum: 0}
+    AgentList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Agent'
+        nextCursor: {type: string}
+    Enrollment:
+      type: object
+      required: [token, expiresAt]
+      properties:
+        token:
+          type: string
+          description: One-use enrollment secret; never log or cache
+        expiresAt: {type: string, format: date-time}
     CreateMonitor:
       type: object
-      required: [name, url, intervalSeconds, timeoutSeconds]
+      required: [name, intervalSeconds, timeoutSeconds]
       properties:
         name: {type: string, minLength: 1, maxLength: 120}
+        execution:
+          type: string
+          enum: [public_http, private_agent]
+          description: Absent means public_http. private_agent requires admin and omits url.
+        agentId:
+          type: string
+          description: Required for private_agent; same-owner non-revoked agent
+        alias:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: Required for private_agent; opaque local destination alias
         url:
           type: string
           format: uri
-          description: Absolute HTTP(S) URL; registration-time SSRF policy applied
+          description: Absolute HTTP(S) URL for public_http; omit or empty for private_agent
         intervalSeconds: {type: integer, minimum: 30}
         timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
     PatchMonitor:
       type: object
       properties:
         name: {type: string, minLength: 1, maxLength: 120}
+        agentId:
+          type: string
+          description: Admin-only private rebind; execution mode cannot change
+        alias:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
         url: {type: string, format: uri}
         intervalSeconds: {type: integer, minimum: 30}
         timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
         enabled: {type: boolean}
+      description: |
+        Operators may change timing and pause/resume on private monitors.
+        Only admins may change name or rebind agentId/alias. execution is immutable.
     Monitor:
       type: object
-      required: [id, ownerId, name, url, intervalSeconds, timeoutSeconds, enabled, version, createdAt, updatedAt]
+      required: [id, ownerId, name, execution, intervalSeconds, timeoutSeconds, enabled, version, createdAt, updatedAt]
       properties:
         id: {type: string}
         ownerId: {type: string}
         name: {type: string}
-        url: {type: string, format: uri}
+        execution:
+          type: string
+          enum: [public_http, private_agent]
+        agentId:
+          type: string
+          description: Present for private_agent monitors
+        alias:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: Present for private_agent monitors
+        url:
+          type: string
+          format: uri
+          description: Present for public_http monitors; omitted for private_agent
         intervalSeconds: {type: integer}
         timeoutSeconds: {type: integer}
         enabled: {type: boolean}
@@ -761,7 +935,7 @@ components:
           properties:
             code:
               type: string
-              enum: [validation_failed, not_found, conflict, unauthorized, internal]
+              enum: [validation_failed, not_found, conflict, unauthorized, forbidden, internal]
             message: {type: string}
             details:
               type: array
@@ -785,7 +959,13 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     NotFound:
-      description: Unknown or inaccessible monitor ID
+      description: Unknown or inaccessible monitor or agent ID
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Authenticated but lacking permission for the action
       content:
         application/json:
           schema:

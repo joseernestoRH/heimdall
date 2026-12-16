@@ -218,3 +218,53 @@ func TestCreateUnderQuotaDeleteFreesSlot(t *testing.T) {
 		t.Fatalf("after delete: %v", err)
 	}
 }
+
+func TestPrivateMonitorCreateUnderQuotaAndUpdate(t *testing.T) {
+	repo := NewMonitorRepository()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	m, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: "priv-1", OwnerID: "owner-1", Name: "Private",
+		Execution: monitor.ExecutionPrivateAgent, AgentID: "agent-1", Alias: "ready",
+		Interval: 30 * time.Second, Timeout: 5 * time.Second, Enabled: true,
+		NextCheckAt: now, CreatedAt: now, UpdatedAt: now, Version: 1,
+	})
+	if err != nil {
+		t.Fatalf("NewMonitor: %v", err)
+	}
+	if err := repo.CreateUnderQuota(ctx, m, 1); err != nil {
+		t.Fatalf("CreateUnderQuota: %v", err)
+	}
+	got, err := repo.GetByID(ctx, m.ID)
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if got.Execution != monitor.ExecutionPrivateAgent || got.URL != "" || got.Alias != "ready" {
+		t.Fatalf("got=%#v", got)
+	}
+	updated := got
+	updated.Alias = "ready_2"
+	updated.UpdatedAt = now.Add(time.Minute)
+	if err := repo.Update(ctx, updated); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	got, err = repo.GetByID(ctx, m.ID)
+	if err != nil {
+		t.Fatalf("GetByID after update: %v", err)
+	}
+	if got.Version != 2 || got.Alias != "ready_2" {
+		t.Fatalf("updated=%#v", got)
+	}
+	next, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: "priv-2", OwnerID: "owner-1", Name: "Private2",
+		Execution: monitor.ExecutionPrivateAgent, AgentID: "agent-1", Alias: "other",
+		Interval: 30 * time.Second, Timeout: 5 * time.Second, Enabled: true,
+		NextCheckAt: now, CreatedAt: now, UpdatedAt: now, Version: 1,
+	})
+	if err != nil {
+		t.Fatalf("NewMonitor next: %v", err)
+	}
+	if err := repo.CreateUnderQuota(ctx, next, 1); !errors.Is(err, ports.ErrQuotaExceeded) {
+		t.Fatalf("second create err=%v want quota", err)
+	}
+}

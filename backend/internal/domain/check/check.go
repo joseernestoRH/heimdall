@@ -2,15 +2,16 @@ package check
 
 import "time"
 
-// Outcome is the health classification of a completed probe attempt.
+// Outcome classifies a check, including a scheduled slot with no observation.
 type Outcome string
 
 const (
 	OutcomeHealthy   Outcome = "healthy"
 	OutcomeUnhealthy Outcome = "unhealthy"
+	OutcomeUnknown   Outcome = "unknown"
 )
 
-// FailureReason classifies why a probe was unhealthy or failed policy/transport.
+// FailureReason explains an unhealthy probe or missing observation.
 type FailureReason string
 
 const (
@@ -25,9 +26,16 @@ const (
 	ReasonHTTP5xx          FailureReason = "http_5xx"
 	ReasonInvalidURL       FailureReason = "invalid_url"
 	ReasonCanceled         FailureReason = "canceled"
+
+	// These reasons accompany OutcomeUnknown, not a service failure.
+	ReasonAgentOffline      FailureReason = "agent_offline"
+	ReasonLeaseExpired      FailureReason = "lease_expired"
+	ReasonAgentUnavailable  FailureReason = "agent_unavailable"
+	ReasonDestinationDenied FailureReason = "destination_denied"
+	ReasonAgentRevoked      FailureReason = "agent_revoked"
 )
 
-// Result is the outcome of a single ProbeClient.Check call.
+// Result records a probe or, for OutcomeUnknown, why no observation was made.
 type Result struct {
 	Outcome       Outcome
 	StatusCode    *int

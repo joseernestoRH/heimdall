@@ -10,6 +10,7 @@ const CELL_CLASS: Record<CheckCell["outcome"], string> = {
   healthy: "bg-healthy",
   unhealthy: "bg-unhealthy",
   canceled: "bg-[repeating-linear-gradient(135deg,var(--status-neutral)_0_2px,transparent_2px_4px)] ring-1 ring-inset ring-neutral/60",
+  unknown: "bg-unknown ring-1 ring-inset ring-unknown/50",
 };
 
 /** Compact, non-interactive strip for table rows (hover shows details). */
@@ -109,6 +110,9 @@ export function CheckTimeline({ checks, label }: { checks: Check[]; label: strin
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className={cn("size-2.5 rounded-sm", CELL_CLASS.canceled)} aria-hidden /> Canceled (not counted in uptime)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className={cn("size-2.5 rounded-sm", CELL_CLASS.unknown)} aria-hidden /> Unknown (not a service failure)
         </span>
       </div>
     </div>

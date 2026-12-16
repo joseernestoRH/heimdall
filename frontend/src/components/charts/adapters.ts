@@ -45,16 +45,20 @@ function gapPoint(t: number): LatencyPoint {
   return { t, latency: null, failure: null, failureCount: 0, canceledCount: 0, checks: 0 };
 }
 
+function isExcludedCheck(c: Check): boolean {
+  return c.outcome === "unknown" || c.failureReason === "canceled";
+}
+
 function pointFromCheck(c: Check): LatencyPoint {
   const t = Date.parse(c.scheduledAt);
-  const canceled = c.failureReason === "canceled";
+  const excluded = isExcludedCheck(c);
   const healthy = c.outcome === "healthy";
   return {
     t,
     latency: healthy ? c.durationMs : null,
-    failure: !healthy && !canceled ? c.durationMs : null,
-    failureCount: !healthy && !canceled ? 1 : 0,
-    canceledCount: canceled ? 1 : 0,
+    failure: !healthy && !excluded ? c.durationMs : null,
+    failureCount: !healthy && !excluded ? 1 : 0,
+    canceledCount: excluded ? 1 : 0,
     checks: 1,
     checkId: c.id,
     failureReason: c.failureReason,
@@ -76,7 +80,7 @@ export function buildLatencySeries(checks: readonly Check[], opts: LatencySeries
   let failed = 0;
   let canceled = 0;
   for (const c of sorted) {
-    if (c.failureReason === "canceled") canceled++;
+    if (isExcludedCheck(c)) canceled++;
     else if (c.outcome === "healthy") healthy++;
     else failed++;
   }
@@ -120,7 +124,7 @@ export function buildLatencySeries(checks: readonly Check[], opts: LatencySeries
     const b = buckets[idx];
     if (!b) continue;
     b.checks++;
-    if (c.failureReason === "canceled") {
+    if (isExcludedCheck(c)) {
       b.canceled++;
     } else if (c.outcome === "healthy") {
       if (!b.min || c.durationMs < b.min.durationMs) b.min = c;
@@ -194,7 +198,7 @@ export function healthDistribution(counts: StatusCounts): DistributionSlice[] {
   }));
 }
 
-export type CellOutcome = "healthy" | "unhealthy" | "canceled";
+export type CellOutcome = "healthy" | "unhealthy" | "canceled" | "unknown";
 
 export interface CheckCell {
   id: string;
@@ -205,6 +209,12 @@ export interface CheckCell {
   failureReason: Check["failureReason"];
 }
 
+function cellOutcome(c: Check): CellOutcome {
+  if (c.outcome === "unknown") return "unknown";
+  if (c.failureReason === "canceled") return "canceled";
+  return c.outcome;
+}
+
 /** Recent checks oldest to newest. Never padded: fewer checks, fewer cells. */
 export function checkCells(checks: readonly Check[]): CheckCell[] {
   return [...checks]
@@ -212,7 +222,7 @@ export function checkCells(checks: readonly Check[]): CheckCell[] {
     .map((c) => ({
       id: c.id,
       t: Date.parse(c.scheduledAt),
-      outcome: c.failureReason === "canceled" ? "canceled" : c.outcome,
+      outcome: cellOutcome(c),
       durationMs: c.durationMs,
       statusCode: c.statusCode,
       failureReason: c.failureReason,
@@ -220,7 +230,7 @@ export function checkCells(checks: readonly Check[]): CheckCell[] {
 }
 
 export function summarizeCells(cells: readonly CheckCell[]) {
-  const s = { healthy: 0, unhealthy: 0, canceled: 0 };
+  const s = { healthy: 0, unhealthy: 0, canceled: 0, unknown: 0 };
   for (const c of cells) s[c.outcome]++;
   return s;
 }

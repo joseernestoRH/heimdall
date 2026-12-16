@@ -98,9 +98,9 @@ const (
 type StatusResolution string
 
 const (
-	// StatusResolved: an eligible check was found (the newest one).
+	// StatusResolved: an eligible check or explicit missing observation was found.
 	StatusResolved StatusResolution = "resolved"
-	// StatusNoEligibleChecks: retained history was fully searched; none is eligible.
+	// StatusNoEligibleChecks: retained history was fully searched; neither was found.
 	StatusNoEligibleChecks StatusResolution = "no_eligible_checks"
 	// StatusIncomplete: the bounded search stopped before either outcome.
 	StatusIncomplete StatusResolution = "incomplete"
@@ -311,15 +311,15 @@ func (uc *GetMonitorSummary) summarize(ctx context.Context, m monitor.Monitor, w
 	}, records, nil
 }
 
-// resolveStatus searches retained history newest-first, across canceled
-// records and empty pages, for the latest eligible check.
+// resolveStatus skips canceled probes and empty pages. An explicit gap stops
+// the search so older health evidence cannot mask a missing observation.
 func (uc *GetMonitorSummary) resolveStatus(ctx context.Context, monitorID string, from, to time.Time) (*check.Record, StatusResolution, error) {
 	var latest *check.Record
 	res, err := scanChecks(ctx, uc.checks, monitorID,
 		ports.CheckQuery{From: from, To: to, ConsistentRead: true},
 		scanBudget{maxPages: uc.limits.StatusMaxPages, maxRecords: uc.limits.StatusMaxRecords, timeout: uc.limits.StatusTimeout},
 		func(r check.Record) bool {
-			if check.IsEligible(r) {
+			if check.IsEligible(r) || r.Outcome == check.OutcomeUnknown {
 				latest = &r
 				return true
 			}

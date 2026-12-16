@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useIdentity } from "@/identity/identity";
+import { useOwnerPermissions } from "@/features/shared/permissions";
 import { useDeleteMonitor, useSetEnabled } from "./mutations";
 
 type Pending = { kind: "toggle"; enable: boolean } | { kind: "delete" };
@@ -37,6 +38,7 @@ interface MonitorActionsProps {
 export function MonitorActions({ monitor, onEdit, onDeleted, layout = "menu" }: MonitorActionsProps) {
   const { api } = useIdentity();
   const { notify } = useNotice();
+  const permissions = useOwnerPermissions();
   const setEnabled = useSetEnabled();
   const remove = useDeleteMonitor();
   const [pending, setPending] = useState<Pending | null>(null);
@@ -44,6 +46,8 @@ export function MonitorActions({ monitor, onEdit, onDeleted, layout = "menu" }: 
   const [error, setError] = useState<unknown>(null);
   const [staleNote, setStaleNote] = useState<string | null>(null);
   const busy = setEnabled.isPending || remove.isPending;
+
+  if (!permissions.canOperate) return null;
 
   function open(p: Pending) {
     setTarget(monitor);
@@ -92,6 +96,7 @@ export function MonitorActions({ monitor, onEdit, onDeleted, layout = "menu" }: 
 
   const toggleLabel = monitor.enabled ? "Pause" : "Resume";
   const ToggleIcon = monitor.enabled ? Pause : Play;
+  const canDelete = permissions.canDeleteMonitor;
 
   const triggers =
     layout === "buttons" ? (
@@ -102,9 +107,11 @@ export function MonitorActions({ monitor, onEdit, onDeleted, layout = "menu" }: 
         <Button size="sm" variant="outline" onClick={() => open({ kind: "toggle", enable: !monitor.enabled })}>
           <ToggleIcon aria-hidden /> {toggleLabel}
         </Button>
-        <Button size="sm" variant="outline" className="text-unhealthy-fg" onClick={() => open({ kind: "delete" })}>
-          <Trash2 aria-hidden /> Delete
-        </Button>
+        {canDelete && (
+          <Button size="sm" variant="outline" className="text-unhealthy-fg" onClick={() => open({ kind: "delete" })}>
+            <Trash2 aria-hidden /> Delete
+          </Button>
+        )}
       </div>
     ) : (
       <DropdownMenu>
@@ -120,10 +127,14 @@ export function MonitorActions({ monitor, onEdit, onDeleted, layout = "menu" }: 
           <DropdownMenuItem onSelect={() => open({ kind: "toggle", enable: !monitor.enabled })}>
             <ToggleIcon aria-hidden /> {toggleLabel}
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => open({ kind: "delete" })}>
-            <Trash2 aria-hidden /> Delete
-          </DropdownMenuItem>
+          {canDelete && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => open({ kind: "delete" })}>
+                <Trash2 aria-hidden /> Delete
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     );

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,8 +17,10 @@ import (
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/devfixtures"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/grpcagent"
 	httpserver "github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/http"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/scheduler"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/agentpki"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/audit"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/authn"
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
@@ -25,6 +29,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/webhook"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
+	agentuc "github.com/joseernestoRH/heimdall/backend/internal/application/usecases/agents"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
 	"github.com/joseernestoRH/heimdall/backend/internal/migration/monitorquota"
 	"github.com/joseernestoRH/heimdall/backend/internal/migration/ownerattr"
@@ -144,6 +149,11 @@ func run() error {
 
 	enableAPI := cfg.AuthMode == config.AuthModeDev || cfg.AuthMode == config.AuthModeOIDC
 	var monitorsAPI *httpserver.MonitorAPI
+	var agentsAPI *httpserver.AgentsAPI
+	agents, err := newAgentStack(rootCtx, cfg, monitorsRepo, checksRepo, logger)
+	if err != nil {
+		return err
+	}
 	if enableAPI {
 		monitorsAPI = &httpserver.MonitorAPI{
 			Create:  usecases.NewCreateMonitor(monitorsRepo, clk, ids, cfg.OwnerMonitorQuota),
@@ -158,6 +168,21 @@ func run() error {
 			Incident:         usecases.NewGetIncident(incidentsRepo, incidentsRepo, monitorsRepo),
 			MonitorIncidents: usecases.NewListMonitorIncidents(incidentsRepo, monitorsRepo, clk),
 			Overview:         usecases.NewGetOverview(monitorsRepo, checksRepo, incidentsRepo, clk, retention, usecases.DefaultOverviewLimits()),
+		}
+		if agents != nil {
+			monitorsAPI.AuthorizeAgent = func(ctx context.Context, ownerID, agentID string) error {
+				return agentuc.AuthorizeBinding(ctx, agents.agents, ownerID, agentID)
+			}
+			agentsAPI = &httpserver.AgentsAPI{
+				Create:      agentuc.NewCreate(agents.agents, ids, clk),
+				Get:         agentuc.NewGet(agents.agents),
+				List:        agentuc.NewList(agents.agents),
+				CreateGrant: agentuc.NewCreateGrant(agents.agents, agents.enroll, clk),
+				Revoke:      agentuc.NewRevoke(agents.agents, agents.sess),
+				Jobs:        agents.jobs,
+				Monitors:    monitorsRepo,
+				Clock:       clk,
+			}
 		}
 		logger.Info("monitor API enabled", "authMode", cfg.AuthMode, "addr", cfg.HTTPAddr)
 	} else {
@@ -182,6 +207,7 @@ func run() error {
 	srv := httpserver.NewServer(cfg.HTTPAddr, logger, monitorsAPI, authDeps, httpserver.ServerOptions{
 		RateLimitRPS:   cfg.RateLimitRPS,
 		RateLimitBurst: cfg.RateLimitBurst,
+		Agents:         agentsAPI,
 	})
 	// Close the gate before Serve when migration is required and unfinished.
 	// NewServer defaults to ready so local and test processes stay unchanged.
@@ -231,7 +257,11 @@ func run() error {
 				return
 			}
 			logger.Info("starting scheduler after migration gate")
-			sched := scheduler.New(monitorsRepo, runDue, clk, scheduler.Options{
+			var privateDispatch scheduler.PrivateDispatcher
+			if agents != nil {
+				privateDispatch = agentuc.NewDispatchPrivate(agents.jobs, ids, clk)
+			}
+			sched := scheduler.NewWithPrivate(monitorsRepo, runDue, privateDispatch, clk, scheduler.Options{
 				Tick: cfg.SchedulerTick, Workers: cfg.SchedulerWorkers, Logger: logger,
 			})
 			track("scheduler", func() error { return sched.Run(rootCtx) })
@@ -244,6 +274,41 @@ func run() error {
 				scheduler.ReconcilerOptions{Interval: cfg.IncidentReconcileInterval, Logger: logger},
 			)
 			track("incident-reconciler", func() error { return reconciler.Run(rootCtx) })
+			if agents != nil {
+				expire := agentuc.NewExpireLeases(agents.jobs, checksRepo, clk, retention)
+				leaseExpiry := scheduler.NewLeaseExpiryPoller(expire, scheduler.LeaseExpiryOptions{
+					Tick: cfg.SchedulerTick, Logger: logger,
+				})
+				track("lease-expiry", func() error { return leaseExpiry.Run(rootCtx) })
+			}
+		})
+	}
+
+	if cfg.AgentGRPCAddr != "" {
+		if agents == nil {
+			return fmt.Errorf("agent gRPC requires an agent persistence stack")
+		}
+		var issuer ports.CertificateIssuer
+		if cfg.AgentCAFile != "" && cfg.AgentCAKeyFile != "" {
+			iss, err := agentpki.NewIssuer(cfg.AgentCAFile, cfg.AgentCAKeyFile)
+			if err != nil {
+				return fmt.Errorf("agent CA: %w", err)
+			}
+			issuer = iss
+		}
+		agentSvc := grpcagent.New(grpcagent.Deps{
+			Enroll: agentuc.NewEnroll(agents.agents, agents.enroll, issuer, clk),
+			Renew:  agentuc.NewRenew(agents.agents, issuer, clk),
+			Accept: agentuc.NewAcceptResult(agents.agents, agents.jobs, agents.commit, clk),
+			Agents: agents.agents, Jobs: agents.jobs, Sess: agents.sess, Clock: clk, Logger: logger,
+		})
+		tlsCfg, err := agentServerTLS(cfg)
+		if err != nil {
+			return err
+		}
+		track("agent-grpc", func() error {
+			logger.Info("starting agent gRPC", "addr", cfg.AgentGRPCAddr)
+			return grpcagent.ListenAndServe(rootCtx, cfg.AgentGRPCAddr, tlsCfg, agentSvc)
 		})
 	}
 
@@ -485,6 +550,55 @@ func newMembershipStore(ctx context.Context, cfg config.Config, logger *slog.Log
 	return ms, nil
 }
 
+// agentStack groups private-agent ports for HTTP, gRPC and scheduler wiring.
+type agentStack struct {
+	agents ports.AgentRepository
+	enroll ports.EnrollmentRepository
+	jobs   ports.RemoteJobRepository
+	commit ports.RemoteResultCommitter
+	sess   ports.AgentSessionRegistry
+}
+
+func newAgentStack(ctx context.Context, cfg config.Config, monitors ports.MonitorRepository, checks ports.CheckRepository, logger *slog.Logger) (*agentStack, error) {
+	if !cfg.UsesDynamoDBMonitorStore() {
+		memMon, ok := monitors.(*memory.MonitorRepository)
+		if !ok {
+			return nil, nil
+		}
+		store := memory.NewAgentStore(memMon, checks)
+		return &agentStack{agents: store, enroll: store, jobs: store, commit: store, sess: store}, nil
+	}
+
+	ddbChecks, ok := checks.(*ddbadapter.CheckRepository)
+	if !ok {
+		return nil, fmt.Errorf("dynamodb agent stack requires dynamodb check repository")
+	}
+	clientSettings, err := cfg.DynamoDBClientSettings()
+	if err != nil {
+		return nil, err
+	}
+	client, err := ddbadapter.NewClient(ctx, ddbadapter.ClientConfig{
+		Region:          clientSettings.Region,
+		Endpoint:        clientSettings.Endpoint,
+		AccessKeyID:     clientSettings.AccessKeyID,
+		SecretAccessKey: clientSettings.SecretAccessKey,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("dynamodb agent client: %w", err)
+	}
+	if cfg.DynamoDBLocal {
+		if err := ddbadapter.EnsureAgentsTable(ctx, client, cfg.DynamoDBAgentsTable); err != nil {
+			return nil, fmt.Errorf("ensure agents table: %w", err)
+		}
+	}
+	agents := ddbadapter.NewAgentRepository(client, cfg.DynamoDBAgentsTable)
+	jobs := ddbadapter.NewAgentJobRepository(client, cfg.DynamoDBAgentsTable, cfg.DynamoDBMonitorsTable, cfg.DynamoDBChecksTable, ddbChecks)
+	logger.Info("using dynamodb agent stack", "table", cfg.DynamoDBAgentsTable)
+	return &agentStack{
+		agents: agents, enroll: agents, jobs: jobs, commit: jobs, sess: memory.NewAgentSessions(),
+	}, nil
+}
+
 func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, ports.CheckRepository, incidentStore, error) {
 	if !cfg.UsesDynamoDBMonitorStore() {
 		logger.Info("using in-memory repositories", "store", cfg.MonitorStore)
@@ -614,4 +728,40 @@ func reconcileIncidentOwners(ctx context.Context, r ports.IncidentOwnerReconcile
 			conflicts, updated, skipped)
 	}
 	return nil
+}
+
+// agentServerTLS builds the agent gRPC server TLS config.
+// Prefer dedicated server.crt/server.key from heimdall-lab-ca; fall back to the
+// signing CA pair only when server material is unset (local convenience).
+// Client certificates are requested and verified when presented (Connect/Renew).
+func agentServerTLS(cfg config.Config) (*tls.Config, error) {
+	if cfg.AgentCAFile == "" {
+		return nil, errors.New("HEIMDALL_AGENT_GRPC_ADDR requires HEIMDALL_AGENT_CA_FILE")
+	}
+	certPath, keyPath := cfg.AgentServerCertFile, cfg.AgentServerKeyFile
+	if certPath == "" || keyPath == "" {
+		if cfg.AgentCAKeyFile == "" {
+			return nil, errors.New("agent gRPC requires server cert/key or CA key pair")
+		}
+		certPath, keyPath = cfg.AgentCAFile, cfg.AgentCAKeyFile
+	}
+	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("load agent server key pair: %w", err)
+	}
+	pemBytes, err := os.ReadFile(cfg.AgentCAFile)
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pemBytes) {
+		return nil, errors.New("agent CA PEM is invalid")
+	}
+	return &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{cert},
+		ClientCAs:    pool,
+		ClientAuth:   tls.VerifyClientCertIfGiven,
+		NextProtos:   []string{"h2"},
+	}, nil
 }

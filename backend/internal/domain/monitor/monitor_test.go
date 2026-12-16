@@ -106,3 +106,85 @@ func TestNewMonitorTimeoutEqualToInterval(t *testing.T) {
 		t.Fatalf("timeout equal to interval should be valid: %v", err)
 	}
 }
+
+func TestNewMonitorPrivateAgent(t *testing.T) {
+	in := validInput()
+	in.Execution = ExecutionPrivateAgent
+	in.URL = ""
+	in.AgentID = "agent-1"
+	in.Alias = "svc_ready-1"
+
+	got, err := NewMonitor(in)
+	if err != nil {
+		t.Fatalf("NewMonitor: %v", err)
+	}
+	if got.Execution != ExecutionPrivateAgent || got.AgentID != "agent-1" || got.Alias != "svc_ready-1" || got.URL != "" {
+		t.Fatalf("private monitor = %#v", got)
+	}
+	if got.ExecutionMode() != ExecutionPrivateAgent {
+		t.Fatalf("ExecutionMode = %q", got.ExecutionMode())
+	}
+}
+
+func TestNewMonitorPrivateValidation(t *testing.T) {
+	tests := []struct {
+		name      string
+		mutate    func(*NewMonitorInput)
+		wantField string
+	}{
+		{name: "private with url", mutate: func(in *NewMonitorInput) {
+			in.Execution = ExecutionPrivateAgent
+			in.URL = "https://example.com"
+			in.AgentID = "agent-1"
+			in.Alias = "alias1"
+		}, wantField: "url"},
+		{name: "private missing agent", mutate: func(in *NewMonitorInput) {
+			in.Execution = ExecutionPrivateAgent
+			in.URL = ""
+			in.AgentID = ""
+			in.Alias = "alias1"
+		}, wantField: "agentId"},
+		{name: "private padded agent", mutate: func(in *NewMonitorInput) {
+			in.Execution = ExecutionPrivateAgent
+			in.URL = ""
+			in.AgentID = " agent-1 "
+			in.Alias = "alias1"
+		}, wantField: "agentId"},
+		{name: "private bad alias", mutate: func(in *NewMonitorInput) {
+			in.Execution = ExecutionPrivateAgent
+			in.URL = ""
+			in.AgentID = "agent-1"
+			in.Alias = "bad alias"
+		}, wantField: "alias"},
+		{name: "public with agent", mutate: func(in *NewMonitorInput) {
+			in.AgentID = "agent-1"
+		}, wantField: "agentId"},
+		{name: "public with alias", mutate: func(in *NewMonitorInput) {
+			in.Alias = "alias1"
+		}, wantField: "alias"},
+		{name: "unknown execution", mutate: func(in *NewMonitorInput) {
+			in.Execution = "other"
+		}, wantField: "execution"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := validInput()
+			tt.mutate(&in)
+			_, err := NewMonitor(in)
+			if err == nil {
+				t.Fatal("expected validation error")
+			}
+			var verr *ValidationError
+			if !errors.As(err, &verr) || verr.Field != tt.wantField {
+				t.Fatalf("err=%v want field %q", err, tt.wantField)
+			}
+		})
+	}
+}
+
+func TestExecutionModeLegacyEmpty(t *testing.T) {
+	m := Monitor{}
+	if m.ExecutionMode() != ExecutionPublicHTTP {
+		t.Fatalf("ExecutionMode = %q", m.ExecutionMode())
+	}
+}

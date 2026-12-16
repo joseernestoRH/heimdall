@@ -27,6 +27,7 @@ type Server struct {
 	ready      atomic.Bool
 	logger     *slog.Logger
 	monitors   *MonitorAPI
+	agents     *AgentsAPI
 	auth       AuthDeps
 	limiter    *TokenBucket
 }
@@ -35,6 +36,7 @@ type Server struct {
 type ServerOptions struct {
 	RateLimitRPS   float64
 	RateLimitBurst int
+	Agents         *AgentsAPI
 }
 
 type statusResponse struct {
@@ -58,6 +60,7 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 		if o.RateLimitRPS > 0 || o.RateLimitBurst > 0 {
 			s.limiter = NewTokenBucket(o.RateLimitRPS, o.RateLimitBurst)
 		}
+		s.agents = o.Agents
 	}
 	// Local and test servers start ready. When HEIMDALL_MIGRATION_REQUIRED=true
 	// the composition root calls SetReady(false) before Serve and opens the
@@ -85,6 +88,12 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 		if monitors.Overview != nil {
 			mux.Handle("/api/v1/overview", s.protect(s.handleOverview, identity.ActionRead, identity.ActionRead))
 		}
+	}
+	if s.agents != nil {
+		mux.Handle("/api/v1/agents", s.protect(s.handleAgentsCollection, identity.ActionRead, identity.ActionManageMembers))
+		mux.Handle("/api/v1/agents/{agentId}", s.protect(s.handleAgentItem, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/agents/{agentId}/enrollments", s.protect(s.handleAgentEnrollments, identity.ActionManageMembers, identity.ActionManageMembers))
+		mux.Handle("/api/v1/agents/{agentId}/revoke", s.protect(s.handleAgentRevoke, identity.ActionManageMembers, identity.ActionManageMembers))
 	}
 
 	s.httpServer = &stdhttp.Server{

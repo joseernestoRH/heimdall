@@ -44,6 +44,18 @@ describe("buildLatencySeries", () => {
     expect(s.canceled).toBe(1);
   });
 
+  it("excludes unknown agent outcomes from latency and failures", () => {
+    const checks = series(2, 60, (i) =>
+      i === 1
+        ? { outcome: "unknown", failureReason: "agent_offline", statusCode: null, durationMs: 0 }
+        : {},
+    );
+    const s = buildLatencySeries(checks, { intervalSeconds: 60 });
+    expect(s.points[1]).toMatchObject({ latency: null, failure: null, canceledCount: 1, failureReason: "agent_offline" });
+    expect(s.failed).toBe(0);
+    expect(checkCells(checks)[1]?.outcome).toBe("unknown");
+  });
+
   it("downsamples with min/max buckets and preserves spikes", () => {
     const checks = series(2000, 30, (i) => (i === 1234 ? { durationMs: 9876 } : {}));
     const s = buildLatencySeries(checks, { intervalSeconds: 30, maxPoints: 200 });

@@ -1,10 +1,11 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { GitCompareArrows, Loader2 } from "lucide-react";
-import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useMemo, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { ApiRequestError, asApiError } from "@/api/errors";
-import type { Monitor } from "@/api/schemas";
+import type { Agent, Monitor } from "@/api/schemas";
+import { isPrivateMonitor } from "@/api/schemas";
 import { ErrorState } from "@/components/states/States";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +21,8 @@ import { Label } from "@/components/ui/label";
 import { useIdentity } from "@/identity/identity";
 import { formatUtc } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useAgentsQuery } from "@/features/agents/queries";
+import { useOwnerPermissions } from "@/features/shared/permissions";
 import { useCreateMonitor, useUpdateMonitor } from "./mutations";
 import {
   changedFields,
@@ -29,7 +32,8 @@ import {
   mapServerFields,
   mergeEdits,
   monitorFormSchema,
-  toInput,
+  toCreateInput,
+  toPatchInput,
   type MonitorFormValues,
 } from "./monitorForm";
 
@@ -79,6 +83,7 @@ function ConflictReview({
   conflict,
   base,
   mine,
+  visibleFields,
   onReapply,
   onDiscard,
   busy,
@@ -86,6 +91,7 @@ function ConflictReview({
   conflict: Extract<Conflict, { kind: "changed" }>;
   base: MonitorFormValues;
   mine: MonitorFormValues;
+  visibleFields: (keyof MonitorFormValues)[];
   onReapply: (merged: MonitorFormValues) => void;
   onDiscard: () => void;
   busy: boolean;
@@ -117,7 +123,7 @@ function ConflictReview({
             </tr>
           </thead>
           <tbody className="font-mono">
-            {(Object.keys(FIELD_LABELS) as (keyof MonitorFormValues)[]).map((k) => (
+            {visibleFields.map((k) => (
               <tr key={k} className={cn("border-t border-unknown/20", diff.has(k) && "bg-unknown/10")}>
                 <th scope="row" className="py-1 pr-3 text-left font-sans font-medium">
                   {FIELD_LABELS[k]}
@@ -150,11 +156,22 @@ function ConflictReview({
   );
 }
 
+function selectableAgents(items: Agent[]): Agent[] {
+  return items.filter((a) => a.status !== "revoked");
+}
+
 export function MonitorFormDialog({ open, onOpenChange, mode, onSaved }: MonitorFormDialogProps) {
   const { api } = useIdentity();
+  const permissions = useOwnerPermissions();
   const create = useCreateMonitor();
   const update = useUpdateMonitor();
   const editing = mode.kind === "edit" ? mode.monitor : null;
+  const privateEdit = editing ? isPrivateMonitor(editing) : false;
+  const operatorTimingOnly = Boolean(editing && privateEdit && !permissions.canEditMonitorBinding);
+  const canChoosePrivate = permissions.canCreatePrivateMonitor && !editing;
+  const agentsQuery = useAgentsQuery("");
+  const agents = useMemo(() => selectableAgents(agentsQuery.data?.items ?? []), [agentsQuery.data]);
+
   const [baseVersion, setBaseVersion] = useState(editing?.version ?? 1);
   const [base, setBase] = useState<MonitorFormValues>(() => (editing ? formFromMonitor(editing) : DEFAULT_FORM));
   const [conflict, setConflict] = useState<Conflict | null>(null);
@@ -165,16 +182,33 @@ export function MonitorFormDialog({ open, onOpenChange, mode, onSaved }: Monitor
     defaultValues: editing ? formFromMonitor(editing) : DEFAULT_FORM,
     mode: "onTouched",
   });
-  const { register, handleSubmit, formState, reset, setError, getValues } = form;
+  const { register, handleSubmit, formState, reset, setError, getValues, control, setValue } = form;
   const errors = formState.errors;
+  const execution = useWatch({ control, name: "execution" });
+
+  const visibleFields = useMemo(() => {
+    if (operatorTimingOnly) return ["intervalSeconds", "timeoutSeconds"] as (keyof MonitorFormValues)[];
+    if (execution === "private_agent") {
+      return ["name", "agentId", "alias", "intervalSeconds", "timeoutSeconds"] as (keyof MonitorFormValues)[];
+    }
+    return ["name", "url", "intervalSeconds", "timeoutSeconds"] as (keyof MonitorFormValues)[];
+  }, [execution, operatorTimingOnly]);
+
   async function save(values: MonitorFormValues, version: number) {
     setSubmitError(null);
     try {
       if (editing) {
-        const saved = await update.mutateAsync({ id: editing.id, version, input: toInput(values) });
+        const saved = await update.mutateAsync({
+          id: editing.id,
+          version,
+          input: toPatchInput(values, {
+            includeBinding: permissions.canEditMonitorBinding || !privateEdit,
+            includeName: !operatorTimingOnly,
+          }),
+        });
         onSaved(saved, false);
       } else {
-        const saved = await create.mutateAsync(toInput(values));
+        const saved = await create.mutateAsync(toCreateInput(values));
         onSaved(saved, true);
       }
     } catch (err) {
@@ -214,8 +248,10 @@ export function MonitorFormDialog({ open, onOpenChange, mode, onSaved }: Monitor
           <DialogTitle>{editing ? `Edit ${editing.name}` : "New monitor"}</DialogTitle>
           <DialogDescription>
             {editing
-              ? `Editing version ${baseVersion}. Changes apply from the next scheduled check.`
-              : "Heimdall checks the URL on the interval you choose and records status and latency."}
+              ? operatorTimingOnly
+                ? `Operator timing for version ${baseVersion}. Binding stays admin-managed.`
+                : `Editing version ${baseVersion}. Execution mode cannot change after create.`
+              : "Choose public HTTP or a private agent binding. Mode cannot be converted later."}
           </DialogDescription>
         </DialogHeader>
 
@@ -225,36 +261,136 @@ export function MonitorFormDialog({ open, onOpenChange, mode, onSaved }: Monitor
           className="space-y-4"
           onSubmit={handleSubmit((values) => save(values, baseVersion))}
         >
-          <Field id="mf-name" label="Name" error={errors.name?.message}>
-            <Input
-              id="mf-name"
-              autoComplete="off"
-              aria-invalid={errors.name ? true : undefined}
-              aria-describedby={describedBy("name")}
-              disabled={conflict !== null}
-              {...register("name")}
-            />
-          </Field>
-          <Field
-            id="mf-url"
-            label="URL"
-            error={errors.url?.message}
-            help="Absolute http(s) URL. The server rejects private, loopback and metadata destinations."
-          >
-            <Input
+          {!operatorTimingOnly && (
+            <Field id="mf-name" label="Name" error={errors.name?.message}>
+              <Input
+                id="mf-name"
+                autoComplete="off"
+                aria-invalid={errors.name ? true : undefined}
+                aria-describedby={describedBy("name")}
+                disabled={conflict !== null}
+                {...register("name")}
+              />
+            </Field>
+          )}
+
+          {!editing && (
+            <fieldset className="space-y-2" disabled={conflict !== null}>
+              <legend className="text-sm font-medium">Execution</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5">
+                  <input
+                    type="radio"
+                    className="mt-1"
+                    checked={execution === "public_http"}
+                    onChange={() => setValue("execution", "public_http", { shouldValidate: true })}
+                  />
+                  <span>
+                    <span className="font-medium">Public HTTP</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">Server probes an absolute URL.</span>
+                  </span>
+                </label>
+                <label
+                  className={cn(
+                    "flex items-start gap-2 rounded-md border px-3 py-2 text-sm",
+                    canChoosePrivate
+                      ? "cursor-pointer has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+                      : "cursor-not-allowed opacity-60",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    className="mt-1"
+                    checked={execution === "private_agent"}
+                    disabled={!canChoosePrivate}
+                    onChange={() => setValue("execution", "private_agent", { shouldValidate: true })}
+                  />
+                  <span>
+                    <span className="font-medium">Private agent</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {canChoosePrivate
+                        ? "Agent resolves a local alias. No URL is stored."
+                        : "Admin only."}
+                    </span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+          )}
+
+          {editing && (
+            <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              Execution: {privateEdit ? "private agent" : "public HTTP"} (immutable)
+            </p>
+          )}
+
+          {!operatorTimingOnly && execution === "public_http" && (
+            <Field
               id="mf-url"
-              type="url"
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="https://"
-              className="font-mono"
-              aria-invalid={errors.url ? true : undefined}
-              aria-describedby={describedBy("url", true)}
-              disabled={conflict !== null}
-              {...register("url")}
-            />
-          </Field>
+              label="URL"
+              error={errors.url?.message}
+              help="Absolute http(s) URL. The server rejects private, loopback and metadata destinations."
+            >
+              <Input
+                id="mf-url"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://"
+                className="font-mono"
+                aria-invalid={errors.url ? true : undefined}
+                aria-describedby={describedBy("url", true)}
+                disabled={conflict !== null}
+                {...register("url")}
+              />
+            </Field>
+          )}
+
+          {!operatorTimingOnly && execution === "private_agent" && (
+            <>
+              <Field
+                id="mf-agentId"
+                label="Agent"
+                error={errors.agentId?.message}
+                help="Same-owner agent. Revoked agents cannot be selected."
+              >
+                <select
+                  id="mf-agentId"
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-invalid={errors.agentId ? true : undefined}
+                  aria-describedby={describedBy("agentId", true)}
+                  disabled={conflict !== null || agentsQuery.isPending}
+                  {...register("agentId")}
+                >
+                  <option value="">Select an agent</option>
+                  {agents.map((agent) => (
+                    <option key={agent.id} value={agent.id}>
+                      {agent.name} ({agent.status})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field
+                id="mf-alias"
+                label="Local alias"
+                error={errors.alias?.message}
+                help="1–64 characters: letters, digits, underscore or hyphen. Typed manually; not a URL."
+              >
+                <Input
+                  id="mf-alias"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono"
+                  aria-invalid={errors.alias ? true : undefined}
+                  aria-describedby={describedBy("alias", true)}
+                  disabled={conflict !== null}
+                  {...register("alias")}
+                />
+              </Field>
+            </>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <Field id="mf-intervalSeconds" label="Interval (seconds)" error={errors.intervalSeconds?.message} help="Minimum 30.">
               <Input
@@ -292,6 +428,7 @@ export function MonitorFormDialog({ open, onOpenChange, mode, onSaved }: Monitor
               conflict={conflict}
               base={base}
               mine={getValues()}
+              visibleFields={visibleFields}
               busy={busy}
               onReapply={(merged) => {
                 const version = conflict.server.version;

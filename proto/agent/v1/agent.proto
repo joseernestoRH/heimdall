@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package agent.v1;
+option go_package = "github.com/joseernestoRH/heimdall/backend/internal/gen/agent/v1;agentv1";
+
+// Only Enroll accepts server-authenticated TLS without a client certificate.
+// Ownership is derived from a one-time grant or the verified certificate.
+service Agents {
+  rpc Enroll(Enrollment) returns (Certificate);
+  rpc RenewCertificate(Renewal) returns (Certificate);
+  rpc Connect(stream AgentFrame) returns (stream ServerFrame);
+}
+
+message Enrollment {
+  string grant = 1;
+  bytes csr_der = 2;
+}
+message Renewal { bytes csr_der = 1; }
+message Certificate { bytes leaf_der = 1; }
+message Heartbeat { uint32 capacity = 1; }
+message Job {
+  string id = 1;
+  string fence = 2;
+  string alias = 3;
+  uint32 timeout_seconds = 4;
+  int64 deadline_unix_ms = 5;
+}
+message Result {
+  string id = 1;
+  string fence = 2;
+  uint32 status_code = 3;
+  uint32 duration_ms = 4;
+  // Closed set validated by the receiver. Never include raw errors or bodies.
+  string reason = 5;
+}
+message Receipt {
+  string id = 1;
+  bool accepted = 2;
+}
+message AgentFrame {
+  oneof value {
+    Heartbeat heartbeat = 1;
+    Result result = 2;
+  }
+}
+message ServerFrame {
+  oneof value {
+    Job job = 1;
+    Receipt receipt = 2;
+  }
+}

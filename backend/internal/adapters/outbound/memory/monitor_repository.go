@@ -139,7 +139,7 @@ func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error
 	if !ok {
 		return ports.ErrNotFound
 	}
-	if current.Version != m.Version {
+	if current.Version != m.Version || current.ExecutionMode() != m.ExecutionMode() {
 		return ports.ErrConflict
 	}
 	if current.OwnerID != m.OwnerID || !current.CreatedAt.Equal(m.CreatedAt.UTC()) {

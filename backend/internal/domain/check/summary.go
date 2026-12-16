@@ -14,8 +14,8 @@ const (
 	StatusPaused    Status = "paused"
 	StatusHealthy   Status = "healthy"
 	StatusUnhealthy Status = "unhealthy"
-	// StatusUnknown means the bounded status search ended before finding an
-	// eligible check or confirming that none exists.
+	// StatusUnknown means the latest observation is missing or the bounded
+	// search could not establish a status.
 	StatusUnknown Status = "unknown"
 )
 
@@ -43,9 +43,8 @@ type LatencyStats struct {
 
 // Summary is the windowed uptime/latency calculation over persisted checks.
 //
-// Eligible samples are completed checks in the window excluding canceled ones
-// (process shutdown, not target health). Paused or missing intervals produce no
-// samples and are therefore never part of the denominator. UptimeRatio and
+// Eligible samples are completed checks in the window. Canceled checks and
+// missing observations count as excluded, never in the denominator. UptimeRatio and
 // Latency are nil when there is nothing to compute from — never a default 100%.
 type Summary struct {
 	Window      Window
@@ -57,7 +56,7 @@ type Summary struct {
 	Latency     *LatencyStats // healthy samples only
 }
 
-// IsEligible reports whether a record counts toward uptime and status.
+// IsEligible reports whether a record counts toward uptime and incident streaks.
 func IsEligible(r Record) bool {
 	if r.FailureReason == ReasonCanceled {
 		return false
@@ -98,21 +97,17 @@ func Summarize(records []Record, w Window) Summary {
 
 // ResolveStatus derives the current status.
 //
-// latestEligible is the newest eligible record found by a newest-first search
-// (nil if none was found); searchComplete reports whether that search covered
-// the whole retained history. Disabled monitors are paused regardless of
-// history. A found record decides healthy/unhealthy. Pending requires a
-// complete search with no eligible record; an incomplete search with nothing
-// found is unknown — never pending merely because a budget ran out.
-func ResolveStatus(enabled bool, latestEligible *Record, searchComplete bool) Status {
+// latest is the newest eligible check or explicit missing observation, skipping
+// canceled probes. Only a complete search with neither can establish pending.
+func ResolveStatus(enabled bool, latest *Record, searchComplete bool) Status {
 	switch {
 	case !enabled:
 		return StatusPaused
-	case latestEligible != nil && latestEligible.Outcome == OutcomeHealthy:
+	case latest != nil && latest.Outcome == OutcomeHealthy:
 		return StatusHealthy
-	case latestEligible != nil:
+	case latest != nil && latest.Outcome == OutcomeUnhealthy:
 		return StatusUnhealthy
-	case searchComplete:
+	case latest == nil && searchComplete:
 		return StatusPending
 	default:
 		return StatusUnknown

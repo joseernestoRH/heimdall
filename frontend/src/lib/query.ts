@@ -20,7 +20,13 @@ export function createQueryClient() {
         retry: (failureCount, error) => {
           if (error instanceof ApiRequestError) {
             const kind = error.error.kind;
-            if (kind === "validation" || kind === "not_found" || kind === "unauthorized" || kind === "contract") {
+            if (
+              kind === "validation" ||
+              kind === "not_found" ||
+              kind === "unauthorized" ||
+              kind === "forbidden" ||
+              kind === "contract"
+            ) {
               return false;
             }
           }

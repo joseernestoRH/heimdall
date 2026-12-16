@@ -27,6 +27,11 @@ export const failureReasonSchema = z.enum([
   "http_5xx",
   "invalid_url",
   "canceled",
+  "agent_offline",
+  "lease_expired",
+  "agent_unavailable",
+  "destination_denied",
+  "agent_revoked",
 ]);
 export type FailureReason = z.infer<typeof failureReasonSchema>;
 
@@ -39,20 +44,99 @@ export const truncatedReasonSchema = z.enum([
 ]);
 export type TruncatedReason = z.infer<typeof truncatedReasonSchema>;
 
-export const monitorSchema = z.object({
-  id: z.string(),
-  ownerId: z.string(),
-  name: z.string(),
-  url: z.string(),
-  intervalSeconds: z.number().int(),
-  timeoutSeconds: z.number().int(),
-  enabled: z.boolean(),
-  nextCheckAt: timestamp.optional(),
-  version: z.number().int().min(1),
-  createdAt: timestamp,
-  updatedAt: timestamp,
+export const ownerRoleSchema = z.enum(["viewer", "operator", "admin"]);
+export type OwnerRole = z.infer<typeof ownerRoleSchema>;
+
+export const membershipSchema = z.object({
+  subject: z.string(),
+  email: z.string().optional(),
+  owners: z.array(z.object({ ownerId: z.string(), role: ownerRoleSchema })),
 });
+export type Membership = z.infer<typeof membershipSchema>;
+
+export const aliasSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, "Use 1–64 letters, digits, underscores or hyphens.");
+
+export const agentStatusSchema = z.enum(["pending_enrollment", "online", "degraded", "offline", "revoked"]);
+export type AgentStatus = z.infer<typeof agentStatusSchema>;
+
+export const agentSchema = z.object({
+  id: z.string().min(1),
+  ownerId: z.string().min(1),
+  name: z.string(),
+  status: agentStatusSchema,
+  lastHeartbeatAt: timestamp.optional(),
+  certificateExpiresAt: timestamp.optional(),
+  capacity: z.number().int().nonnegative(),
+  pending: z.number().int().nonnegative(),
+  assignedMonitors: z.number().int().nonnegative(),
+});
+export type Agent = z.infer<typeof agentSchema>;
+export const agentListSchema = z.object({ items: z.array(agentSchema), nextCursor: z.string() });
+export type AgentList = z.infer<typeof agentListSchema>;
+export const enrollmentSchema = z.object({ token: z.string().min(1), expiresAt: timestamp });
+export type Enrollment = z.infer<typeof enrollmentSchema>;
+
+export const monitorExecutionSchema = z.enum(["public_http", "private_agent"]);
+export type MonitorExecution = z.infer<typeof monitorExecutionSchema>;
+
+export const monitorSchema = z
+  .object({
+    id: z.string(),
+    ownerId: z.string(),
+    name: z.string(),
+    url: z.string().optional(),
+    intervalSeconds: z.number().int(),
+    timeoutSeconds: z.number().int(),
+    enabled: z.boolean(),
+    nextCheckAt: timestamp.optional(),
+    version: z.number().int().min(1),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    execution: monitorExecutionSchema.optional(),
+    agentId: z.string().optional(),
+    alias: z.string().optional(),
+  })
+  .superRefine((m, ctx) => {
+    const execution = m.execution ?? "public_http";
+    if (execution === "private_agent") {
+      if (!m.agentId) {
+        ctx.addIssue({ code: "custom", path: ["agentId"], message: "Private monitors require an agent." });
+      }
+      if (!m.alias || !/^[A-Za-z0-9_-]{1,64}$/.test(m.alias)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["alias"],
+          message: "Private monitors require a 1–64 character alias.",
+        });
+      }
+      if (m.url !== undefined && m.url !== "") {
+        ctx.addIssue({ code: "custom", path: ["url"], message: "Private monitors must not include a URL." });
+      }
+      return;
+    }
+    if (!m.url) {
+      ctx.addIssue({ code: "custom", path: ["url"], message: "Public monitors require a URL." });
+    }
+  });
 export type Monitor = z.infer<typeof monitorSchema>;
+
+/** Absent execution means the legacy public HTTP path. */
+export function monitorExecution(m: Pick<Monitor, "execution">): MonitorExecution {
+  return m.execution === "private_agent" ? "private_agent" : "public_http";
+}
+
+export function isPrivateMonitor(m: Pick<Monitor, "execution" | "agentId" | "alias">): boolean {
+  return monitorExecution(m) === "private_agent";
+}
+
+export function monitorDestination(m: Pick<Monitor, "execution" | "url" | "alias" | "agentId">): string {
+  if (isPrivateMonitor(m)) {
+    return m.alias && m.agentId ? `${m.alias} · agent ${m.agentId}` : (m.alias ?? m.agentId ?? "private agent");
+  }
+  return m.url ?? "";
+}
 
 export const monitorListSchema = z.object({
   items: z.array(monitorSchema),
@@ -65,7 +149,7 @@ export const checkSchema = z.object({
   monitorId: z.string(),
   scheduledAt: timestamp,
   checkedAt: timestamp,
-  outcome: z.enum(["healthy", "unhealthy"]),
+  outcome: z.enum(["healthy", "unhealthy", "unknown"]),
   statusCode: z.number().int().nullable(),
   durationMs: z.number().int(),
   failureReason: failureReasonSchema.nullable(),
@@ -245,11 +329,16 @@ export type ApiErrorBody = z.infer<typeof apiErrorBodySchema>;
 export const incidentStatusFilterSchema = z.enum(["all", "open", "resolved"]);
 export type IncidentStatusFilter = z.infer<typeof incidentStatusFilterSchema>;
 
-export interface MonitorInput {
+interface MonitorSettings {
   name: string;
-  url: string;
   intervalSeconds: number;
   timeoutSeconds: number;
 }
 
-export type MonitorPatch = Partial<MonitorInput> & { enabled?: boolean };
+export type MonitorInput = MonitorSettings & (
+  | { execution?: "public_http"; url: string }
+  | { execution: "private_agent"; agentId: string; alias: string }
+);
+export type MonitorPatch =
+  | (Partial<MonitorSettings> & { enabled?: boolean; url?: string })
+  | (Partial<MonitorSettings> & { enabled?: boolean; agentId: string; alias: string });

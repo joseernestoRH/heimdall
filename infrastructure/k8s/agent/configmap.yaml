@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: heimdall-agent
+  namespace: heimdall-agent
+data:
+  # TLS host:port. Replace alongside the control-plane NetworkPolicy peer.
+  server: "control.example.invalid:443"
+  # Local operator policy only. No private destinations approved by default.
+  policy.json: "[]"

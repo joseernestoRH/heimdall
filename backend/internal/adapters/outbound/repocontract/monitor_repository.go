@@ -550,6 +550,9 @@ func assertMonitorsEqual(t *testing.T, got, want monitor.Monitor) {
 	if got.ID != want.ID ||
 		got.OwnerID != want.OwnerID ||
 		got.Name != want.Name ||
+		got.ExecutionMode() != want.ExecutionMode() ||
+		got.AgentID != want.AgentID ||
+		got.Alias != want.Alias ||
 		got.URL != want.URL ||
 		got.Interval != want.Interval ||
 		got.Timeout != want.Timeout ||

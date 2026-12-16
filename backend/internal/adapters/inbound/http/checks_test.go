@@ -217,6 +217,70 @@ func TestMonitorSummary_WithChecks(t *testing.T) {
 	}
 }
 
+func TestMonitorSummary_MissingObservationKeepsPublicSemantics(t *testing.T) {
+	srv, repo, checks := newTestHistoryServer(t, stubClock{now: historyClockNow})
+	seedHistoryMonitor(t, repo, "m1", "owner-a", true)
+	seedHistoryCheck(t, checks, "m1", 30*time.Minute, check.Healthy(200, 80*time.Millisecond, historyClockNow))
+	seedHistoryCheck(t, checks, "m1", 5*time.Minute, check.Result{
+		Outcome: check.OutcomeUnknown, FailureReason: check.ReasonDestinationDenied, CheckedAt: historyClockNow,
+	})
+
+	summaryRec := getAs(t, srv, "owner-a", "/api/v1/monitors/m1/summary?window=1h")
+	if summaryRec.Code != stdhttp.StatusOK {
+		t.Fatalf("summary status=%d body=%s", summaryRec.Code, summaryRec.Body.String())
+	}
+	var summary summaryResponse
+	if err := json.Unmarshal(summaryRec.Body.Bytes(), &summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary.Status != "unknown" || summary.StatusResolution != "resolved" {
+		t.Fatalf("status=%q resolution=%q", summary.Status, summary.StatusResolution)
+	}
+	if summary.LatestCheck == nil || summary.LatestCheck.Outcome != "unknown" || summary.LatestCheck.FailureReason == nil || *summary.LatestCheck.FailureReason != "destination_denied" {
+		t.Fatalf("latest=%+v", summary.LatestCheck)
+	}
+	if summary.Samples != (sampleCountsResponse{Eligible: 1, Healthy: 1, Unhealthy: 0, Excluded: 1}) {
+		t.Fatalf("samples=%+v", summary.Samples)
+	}
+	if summary.UptimeRatio == nil || *summary.UptimeRatio != 1 {
+		t.Fatalf("uptime=%v", summary.UptimeRatio)
+	}
+	if summary.LatencyMs == nil || summary.LatencyMs.P95 != 80 {
+		t.Fatalf("latency=%+v", summary.LatencyMs)
+	}
+
+	checksRec := getAs(t, srv, "owner-a", "/api/v1/monitors/m1/checks?limit=2")
+	if checksRec.Code != stdhttp.StatusOK {
+		t.Fatalf("checks status=%d body=%s", checksRec.Code, checksRec.Body.String())
+	}
+	var history checkListResponse
+	if err := json.Unmarshal(checksRec.Body.Bytes(), &history); err != nil {
+		t.Fatal(err)
+	}
+	if len(history.Items) != 2 || history.Items[0].Outcome != "unknown" || history.Items[0].FailureReason == nil || *history.Items[0].FailureReason != "destination_denied" {
+		t.Fatalf("history=%+v", history.Items)
+	}
+}
+
+func TestMonitorSummary_PausedWinsOverMissingObservation(t *testing.T) {
+	srv, repo, checks := newTestHistoryServer(t, stubClock{now: historyClockNow})
+	seedHistoryMonitor(t, repo, "m1", "owner-a", false)
+	seedHistoryCheck(t, checks, "m1", time.Minute, check.Result{
+		Outcome: check.OutcomeUnknown, FailureReason: check.ReasonAgentOffline, CheckedAt: historyClockNow,
+	})
+	rec := getAs(t, srv, "owner-a", "/api/v1/monitors/m1/summary")
+	if rec.Code != stdhttp.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var body summaryResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Status != "paused" {
+		t.Fatalf("status=%q want paused", body.Status)
+	}
+}
+
 func TestMonitorChecks_PaginatesWithCursor(t *testing.T) {
 	srv, repo, checks := newTestHistoryServer(t, stubClock{now: historyClockNow})
 	seedHistoryMonitor(t, repo, "m1", "owner-a", true)

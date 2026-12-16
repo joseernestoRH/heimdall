@@ -2,12 +2,16 @@ package monitor
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
 const (
+	ExecutionPublicHTTP   = "public_http"
+	ExecutionPrivateAgent = "private_agent"
+
 	minNameLength  = 1
 	maxNameLength  = 120
 	minInterval    = 30 * time.Second
@@ -16,11 +20,16 @@ const (
 	defaultVersion = 1
 )
 
+var aliasPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 // Monitor is a validated HTTP(S) check definition.
 type Monitor struct {
 	ID          string
 	OwnerID     string
 	Name        string
+	Execution   string
+	AgentID     string
+	Alias       string
 	URL         string
 	Interval    time.Duration
 	Timeout     time.Duration
@@ -31,11 +40,22 @@ type Monitor struct {
 	Version     int
 }
 
+// ExecutionMode treats absent execution on pre-T011 monitors as public HTTP.
+func (m Monitor) ExecutionMode() string {
+	if m.Execution == "" {
+		return ExecutionPublicHTTP
+	}
+	return m.Execution
+}
+
 // NewMonitorInput carries the values required to construct a Monitor.
 type NewMonitorInput struct {
 	ID          string
 	OwnerID     string
 	Name        string
+	Execution   string
+	AgentID     string
+	Alias       string
 	URL         string
 	Interval    time.Duration
 	Timeout     time.Duration
@@ -67,9 +87,32 @@ func NewMonitor(in NewMonitorInput) (Monitor, error) {
 		return Monitor{}, invalid("name", "must be at most 120 characters")
 	}
 
-	normalizedURL, err := normalizeURL(in.URL)
-	if err != nil {
-		return Monitor{}, err
+	switch in.Execution {
+	case "", ExecutionPublicHTTP:
+		in.Execution = ExecutionPublicHTTP
+		if in.AgentID != "" {
+			return Monitor{}, invalid("agentId", "only allowed for private monitors")
+		}
+		if in.Alias != "" {
+			return Monitor{}, invalid("alias", "only allowed for private monitors")
+		}
+		normalized, err := normalizeURL(in.URL)
+		if err != nil {
+			return Monitor{}, err
+		}
+		in.URL = normalized
+	case ExecutionPrivateAgent:
+		if in.URL != "" {
+			return Monitor{}, invalid("url", "must be empty for private monitors")
+		}
+		if in.AgentID == "" || strings.TrimSpace(in.AgentID) != in.AgentID {
+			return Monitor{}, invalid("agentId", "a non-empty agent ID without surrounding whitespace is required")
+		}
+		if !aliasPattern.MatchString(in.Alias) {
+			return Monitor{}, invalid("alias", "must be 1-64 ASCII letters, digits, underscores or hyphens")
+		}
+	default:
+		return Monitor{}, invalid("execution", "must be public_http or private_agent")
 	}
 
 	if in.Interval < minInterval {
@@ -109,7 +152,10 @@ func NewMonitor(in NewMonitorInput) (Monitor, error) {
 		ID:          id,
 		OwnerID:     ownerID,
 		Name:        name,
-		URL:         normalizedURL,
+		Execution:   in.Execution,
+		AgentID:     in.AgentID,
+		Alias:       in.Alias,
+		URL:         in.URL,
 		Interval:    in.Interval,
 		Timeout:     in.Timeout,
 		Enabled:     in.Enabled,

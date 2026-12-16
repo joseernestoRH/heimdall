@@ -8,6 +8,7 @@ import (
 
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
 )
 
 func TestUpdateErrorClassification(t *testing.T) {
@@ -125,4 +126,64 @@ func TestInfrastructureErrorsCreateAndUpdate(t *testing.T) {
 
 	updateErr := repo.Update(ctx, sampleMonitor(t, "down-update", "owner-a", time.Date(2026, 12, 13, 14, 5, 0, 0, time.UTC)))
 	assertInfraError(t, updateErr, "Update")
+}
+
+func TestPrivateMonitorCreateGetUpdate(t *testing.T) {
+	ctx := context.Background()
+	endpoint, terminate := startDynamoDBLocal(t, ctx)
+	defer terminate()
+
+	client, err := ddbadapter.NewClient(ctx, ddbadapter.ClientConfig{
+		Region: "us-east-1", Endpoint: endpoint, AccessKeyID: "local", SecretAccessKey: "local",
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	const tableName = "heimdall-monitors-private-crud"
+	if err := ddbadapter.EnsureMonitorsTable(ctx, client, tableName); err != nil {
+		t.Fatalf("EnsureMonitorsTable: %v", err)
+	}
+	repo, err := ddbadapter.NewMonitorRepository(client, tableName)
+	if err != nil {
+		t.Fatalf("NewMonitorRepository: %v", err)
+	}
+
+	createdAt := time.Date(2026, 12, 16, 16, 0, 0, 0, time.UTC)
+	base, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: "priv-1", OwnerID: "owner-a", Name: "Private",
+		Execution: monitor.ExecutionPrivateAgent, AgentID: "agent-1", Alias: "ready",
+		Interval: 30 * time.Second, Timeout: 5 * time.Second, Enabled: true,
+		NextCheckAt: createdAt, CreatedAt: createdAt, UpdatedAt: createdAt, Version: 1,
+	})
+	if err != nil {
+		t.Fatalf("NewMonitor: %v", err)
+	}
+	if err := repo.Create(ctx, base); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	got, err := repo.GetByID(ctx, base.ID)
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if got.Execution != monitor.ExecutionPrivateAgent || got.URL != "" || got.AgentID != "agent-1" || got.Alias != "ready" {
+		t.Fatalf("got=%#v", got)
+	}
+
+	updated := got
+	updated.Alias = "ready_2"
+	updated.Name = "Private 2"
+	updated.UpdatedAt = createdAt.Add(time.Minute)
+	if err := repo.Update(ctx, updated); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	got, err = repo.GetByID(ctx, base.ID)
+	if err != nil {
+		t.Fatalf("GetByID after update: %v", err)
+	}
+	if got.Version != 2 || got.Alias != "ready_2" || got.Name != "Private 2" || got.Execution != monitor.ExecutionPrivateAgent {
+		t.Fatalf("updated=%#v", got)
+	}
+	if err := repo.Delete(ctx, base.ID, 2); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
 }

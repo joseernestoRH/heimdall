@@ -74,6 +74,8 @@ export function SelectedService({ rows, selected, onSelect, window, rangeUtc }: 
                 "—"
               ) : latest.outcome === "healthy" ? (
                 formatMs(latest.durationMs)
+              ) : latest.outcome === "unknown" ? (
+                <span className="text-unknown-fg">{failureLabel(latest.failureReason)}</span>
               ) : (
                 <span className="text-unhealthy-fg">{latest.statusCode ? `HTTP ${latest.statusCode}` : failureLabel(latest.failureReason)}</span>
               )

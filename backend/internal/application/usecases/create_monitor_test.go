@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
 )
 
@@ -376,3 +377,75 @@ func (s idSeq) NewID() (string, error) {
 	return fmt.Sprintf("id-%d", s.next.Add(1)), nil
 }
 
+func TestCreateMonitorPrivateRequiresAuthorizedAdmin(t *testing.T) {
+	repo := newFakeRepo()
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "priv-1"}, 0)
+
+	_, err := uc.Execute(context.Background(), CreateMonitorInput{
+		OwnerID:   "owner-1",
+		Name:      "Private",
+		Execution: monitor.ExecutionPrivateAgent,
+		AgentID:   "agent-1",
+		Alias:     "ready",
+		Interval:  30 * time.Second,
+		Timeout:   5 * time.Second,
+	})
+	if !errors.Is(err, ports.ErrForbidden) {
+		t.Fatalf("nil access: err=%v want forbidden", err)
+	}
+	if repo.creates != 0 {
+		t.Fatal("forbidden create must not persist")
+	}
+
+	authorized := false
+	got, err := uc.Execute(context.Background(), CreateMonitorInput{
+		OwnerID:   "owner-1",
+		Name:      "Private",
+		Execution: monitor.ExecutionPrivateAgent,
+		AgentID:   "agent-1",
+		Alias:     "ready",
+		Interval:  30 * time.Second,
+		Timeout:   5 * time.Second,
+		PrivateAccess: PrivateMonitorAccess{
+			Role: identity.RoleAdmin,
+			AuthorizeAgent: func(ctx context.Context, ownerID, agentID string) error {
+				authorized = true
+				if ownerID != "owner-1" || agentID != "agent-1" {
+					t.Fatalf("authorize args owner=%q agent=%q", ownerID, agentID)
+				}
+				return nil
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !authorized || got.Execution != monitor.ExecutionPrivateAgent || got.URL != "" || got.Alias != "ready" {
+		t.Fatalf("created=%#v authorized=%v", got, authorized)
+	}
+}
+
+func TestCreateMonitorPrivateRejectsURL(t *testing.T) {
+	repo := newFakeRepo()
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "priv-2"}, 0)
+	_, err := uc.Execute(context.Background(), CreateMonitorInput{
+		OwnerID:   "owner-1",
+		Name:      "Private",
+		Execution: monitor.ExecutionPrivateAgent,
+		AgentID:   "agent-1",
+		Alias:     "ready",
+		URL:       "https://example.com",
+		Interval:  30 * time.Second,
+		Timeout:   5 * time.Second,
+		PrivateAccess: PrivateMonitorAccess{
+			Role:           identity.RoleAdmin,
+			AuthorizeAgent: func(context.Context, string, string) error { return nil },
+		},
+	})
+	if !errors.Is(err, monitor.ErrValidation) {
+		t.Fatalf("err=%v want validation", err)
+	}
+	if repo.creates != 0 {
+		t.Fatal("invalid private create must not persist")
+	}
+}

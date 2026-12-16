@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/api/queryKeys";
-import type { Monitor, MonitorInput } from "@/api/schemas";
+import type { Monitor, MonitorInput, MonitorPatch } from "@/api/schemas";
 import { useIdentity } from "@/identity/identity";
 
 function useInvalidateOwner() {
@@ -10,6 +10,7 @@ function useInvalidateOwner() {
     if (switching) return;
     if (monitor) client.setQueryData(queryKeys.monitor(ownerId, monitor.id), monitor);
     void client.invalidateQueries({ queryKey: queryKeys.owner(ownerId) });
+    void client.invalidateQueries({ queryKey: queryKeys.agents(ownerId) });
   };
 }
 
@@ -34,7 +35,7 @@ export function useUpdateMonitor() {
   const invalidate = useInvalidateOwner();
   const started = ownerId;
   return useMutation({
-    mutationFn: async (v: { id: string; version: number; input: MonitorInput }) => {
+    mutationFn: async (v: { id: string; version: number; input: MonitorPatch }) => {
       if (switching) throw new Error("Identity switch in progress.");
       return api.patchMonitor(v.id, v.version, v.input);
     },

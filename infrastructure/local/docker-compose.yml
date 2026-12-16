@@ -163,6 +163,10 @@ services:
       - ./env/demo-api.env
     ports:
       - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9443:9443"
+    volumes:
+      # Lab CA + server identity (generate with heimdall-lab-ca; see agent/pki/README.md).
+      - ./agent/pki:/etc/heimdall/agent-pki:ro
     depends_on:
       dynamodb-local:
         condition: service_healthy
@@ -185,6 +189,8 @@ services:
         ipv4_address: 172.28.0.40
         aliases:
           - heimdall-api
+          - api
+          - agent-api
 
   heimdall-web:
     build:
@@ -266,6 +272,50 @@ services:
     networks:
       - demo
 
+  # T011 private agent lab (isolated). Not started by default demo profile yet —
+  # enable with --profile agents after CA material is generated into ./agent/pki.
+  private-fixture:
+    image: hashicorp/http-echo:1.0
+    container_name: heimdall-private-fixture
+    profiles: ["agents"]
+    command: ["-listen=:8080", "-text=private-ok"]
+    networks:
+      demo:
+        ipv4_address: 172.28.0.90
+
+  heimdall-agent-a:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile.agent
+      target: agent
+    image: heimdall-agent:local
+    container_name: heimdall-agent-a
+    profiles: ["agents"]
+    user: "65532:65532"
+    read_only: true
+    environment:
+      # Server cert SANs include api / agent-api / localhost (see heimdall-lab-ca).
+      HEIMDALL_AGENT_SERVER: "api:9443"
+      HEIMDALL_AGENT_STATE_DIR: "/var/lib/heimdall-agent"
+      HEIMDALL_AGENT_POLICY_FILE: "/etc/heimdall/config/policy.json"
+      HEIMDALL_AGENT_CA_FILE: "/etc/heimdall/tls/ca.crt"
+      # One-shot enrollment: set HEIMDALL_AGENT_ENROLLMENT_TOKEN or mount TOKEN_FILE.
+      # HEIMDALL_AGENT_ENROLLMENT_TOKEN: "replace-me"
+    volumes:
+      - ./agent/destinations.example.json:/etc/heimdall/config/policy.json:ro
+      - ./agent/pki/ca.crt:/etc/heimdall/tls/ca.crt:ro
+      - agent-a-identity:/var/lib/heimdall-agent
+    tmpfs:
+      - /tmp
+    depends_on:
+      heimdall-api-demo:
+        condition: service_healthy
+      private-fixture:
+        condition: service_started
+    networks:
+      - demo
+
 volumes:
   # File-backed DynamoDB Local. `docker compose --profile demo down -v` deletes it.
   demo-dynamodb-data:
+  agent-a-identity:

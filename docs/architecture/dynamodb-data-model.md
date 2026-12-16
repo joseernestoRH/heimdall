@@ -211,3 +211,25 @@ A custom `HEIMDALL_DYNAMODB_ENDPOINT` without local mode can target other endpoi
 ### Integration tests
 
 Tests under `backend/internal/adapters/outbound/dynamodb` start DynamoDB Local with Testcontainers v0.45.x (Docker required; Go 1.26+ toolchain). Shared contracts live in `internal/adapters/outbound/repocontract`. Set `HEIMDALL_REQUIRE_DYNAMODB_INTEGRATION=1` (CI default) so container startup failures fail the suite instead of skipping. No real AWS account is used.
+
+## T011 — Private agents and remote jobs (`heimdall-agents`)
+
+Single-table design for agent registration, hashed enrollment grants and remote jobs. Live sessions stay in-process (not durable).
+
+| Access | Operation |
+| --- | --- |
+| Get agent | `GetItem` PK=`AGENT#owner`, SK=`META#agentId` (consistent) |
+| List agents by owner | Query PK=`AGENT#owner`, SK begins_with `META#`, paginated |
+| Put/consume enrollment | Put/Delete PK=`GRANT#hash`, SK=`GRANT` with expiry attribute |
+| Get job | `GetItem` PK=`JOB#jobId`, SK=`JOB` |
+| Pending jobs for agent | Query GSI `agent-job-index` PK=`owner#agentId`, SK=`pending#scheduledAt#jobId` |
+| Expired leases | Query GSI `job-deadline-index` on leased items with `deadline <= now` |
+| Dispatch private | TransactWrite: conditional monitor ClaimDue + Put pending job |
+| Lease | Conditional update job `status=pending` → `leased` + fence (never re-lease) |
+| Commit result | TransactWrite: job → `completed` + check Put (idempotent on check ID) |
+
+**Monitor attributes (T011):** optional `execution` (`public_http` default when absent), `agentId`, `alias`. Private rows omit `url`. No rewrite of pre-T011 monitors is required.
+
+**TTL:** terminal jobs and consumed grant tombstones may set `expiresAt` for eventual cleanup; TTL is never authorization.
+
+**Rollback:** stop private dispatch, drain/revoke agents, delete private monitors through quota-aware paths, then retire the agents table. Do not start a pre-T011 scheduler against private monitor rows.

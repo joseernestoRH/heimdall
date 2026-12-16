@@ -11,7 +11,14 @@ import { useNow } from "@/lib/useNow";
 function lastCheckText(row: OverviewRow, now: number): string {
   const c = row.latestCheck;
   if (!c) return row.statusResolution === "incomplete" ? "Latest check not found within read budget" : "No checks yet";
-  const result = c.outcome === "healthy" ? "healthy" : c.statusCode ? `HTTP ${c.statusCode}` : failureLabel(c.failureReason);
+  const result =
+    c.outcome === "healthy"
+      ? "healthy"
+      : c.outcome === "unknown"
+        ? failureLabel(c.failureReason)
+        : c.statusCode
+          ? `HTTP ${c.statusCode}`
+          : failureLabel(c.failureReason);
   return `Last check ${formatRelative(c.checkedAt, now)}: ${result}`;
 }
 
