@@ -1,10 +1,14 @@
 # Heimdall — Ordered implementation backlog
 
-**Status:** Issues are specifications; the table below records delivery state. Source of truth for implementation is the issue body plus approved specification and ADRs.
+**Status:** The current issue body, approved specification and ADRs define each task. This backlog records delivery state and execution order.
 
-**Delivery state (2026-12-15):** T001–T009 merged to `main` (T009 via PR #22). T010 in progress on `feat/t010-production-readiness` (plan-only AWS; no apply without José approval).
+**MVP accepted locally (2026-12-16):** José confirmed local acceptance of T001–T010. All ten tasks are merged to `main`, including T009 via [PR #22](https://github.com/joseernestoRH/heimdall/pull/22) and T010 via [PR #23](https://github.com/joseernestoRH/heimdall/pull/23).
 
-**Execution rule:** work in ascending **T-number order**, not GitHub issue number. Pull requests must reference their T-code and issue. Do not begin dependent implementation before predecessor acceptance. Security specification T002 may be reviewed while T001 code is developed, but all network probes are blocked until T002 requirements are implemented.
+**Release remains blocked:** T010 integrated AWS infrastructure definitions on a plan-only basis. Local acceptance does not authorize Terraform apply, paid resources, live AWS or OpenShift deployments, production exposure or customer probes. See the [release checklist](../operations/release-gate-checklist.md).
+
+**Execution rule:** work in ascending **T-number order**, not GitHub issue number or priority. Pull requests must reference their T-code and issue. Accept each predecessor before starting the next task, even where the listed technical dependencies are narrower.
+
+## MVP — T001–T010
 
 | Task order | GitHub issue | Delivery scope | Blocking dependency |
 | --- | --- | --- | --- |
@@ -17,7 +21,25 @@
 | **T007** | [#8](https://github.com/joseernestoRH/heimdall/issues/8) | History, latency and uptime calculation APIs | T006 |
 | **T008** | [#9](https://github.com/joseernestoRH/heimdall/issues/9) | Incidents, DynamoDB atomic outbox, alert delivery | T006, T007 |
 | **T009** | [#10](https://github.com/joseernestoRH/heimdall/issues/10) | React dashboard and monitor management | T004, T007; T008 for incident UI |
-| **T010** | [#11](https://github.com/joseernestoRH/heimdall/issues/11) | AWS deployment, operations, production security release gates | T001–T009 and explicit review |
+| **T010** | [#11](https://github.com/joseernestoRH/heimdall/issues/11) | Production readiness, security and AWS deployment planning | T001–T009 and explicit review |
+
+## Post-MVP — T011–T021 (planned)
+
+[Epic #18](https://github.com/joseernestoRH/heimdall/issues/18) requires review of this backlog and the [roadmap](../roadmap.md) before T011 implementation. Local MVP acceptance is complete. Before coding, refine the selected issue's quantitative limits and learning material where needed, resolve open decisions and obtain approval for its implementation plan.
+
+| Task order | Priority | GitHub issue | Dependencies from the issue |
+| --- | --- | --- | --- |
+| **T011** | P0 | [#24 Private Monitoring Agents](https://github.com/joseernestoRH/heimdall/issues/24) | T010 |
+| **T012** | P0 | [#25 Advanced Synthetic Monitoring](https://github.com/joseernestoRH/heimdall/issues/25) | T011 |
+| **T013** | P0 | [#26 OpenTelemetry Ingestion Platform](https://github.com/joseernestoRH/heimdall/issues/26) | T010; T012 accepted in sequence |
+| **T014** | P0 | [#27 Application Performance Monitoring](https://github.com/joseernestoRH/heimdall/issues/27) | T013 |
+| **T015** | P1 | [#28 Infrastructure & Kubernetes Monitoring](https://github.com/joseernestoRH/heimdall/issues/28) | T013; T014 accepted in sequence |
+| **T016** | P1 | [#29 Distributed Tracing & Service Maps](https://github.com/joseernestoRH/heimdall/issues/29) | T013, T014 |
+| **T017** | P1 | [#30 Centralized Log Management](https://github.com/joseernestoRH/heimdall/issues/30) | T013, T016 |
+| **T018** | P1 | [#31 SLO, SLA & Error Budgets](https://github.com/joseernestoRH/heimdall/issues/31) | T012, T014, T017 |
+| **T019** | P2 | [#32 Browser & Real User Monitoring](https://github.com/joseernestoRH/heimdall/issues/32) | T013, T018 |
+| **T020** | P2 | [#33 AI-Powered Incident Intelligence](https://github.com/joseernestoRH/heimdall/issues/33) | T014–T019 |
+| **T021** | P1 | [#34 Multi-tenancy, Billing & Enterprise Management](https://github.com/joseernestoRH/heimdall/issues/34) | T013, T018, T020 |
 
 ## Required issue template
 
