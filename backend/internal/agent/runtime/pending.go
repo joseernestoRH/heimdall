@@ -2,7 +2,9 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -31,12 +33,17 @@ func (p *Pending) Len() int {
 	return len(p.items)
 }
 
-// Add stores a result until a receipt arrives. It waits while the buffer is full.
+// ErrPendingFull is returned when the unacked result buffer cannot accept more work.
+var ErrPendingFull = errors.New("pending result buffer full")
+
+// Add stores a result until a receipt arrives. When the buffer is full it waits
+// briefly for an ACK; it never blocks indefinitely so reconnect cannot deadlock.
 func (p *Pending) Add(ctx context.Context, res *agentv1.Result) error {
 	if p == nil || res == nil {
 		return nil
 	}
 	item := proto.Clone(res).(*agentv1.Result)
+	deadline := time.Now().Add(2 * time.Second)
 	for {
 		p.mu.Lock()
 		if len(p.items) < MaxPendingResults {
@@ -45,12 +52,39 @@ func (p *Pending) Add(ctx context.Context, res *agentv1.Result) error {
 			return nil
 		}
 		p.mu.Unlock()
+		if time.Now().After(deadline) {
+			return ErrPendingFull
+		}
+		wait := time.Until(deadline)
+		if wait <= 0 {
+			return ErrPendingFull
+		}
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return ctx.Err()
 		case <-p.notify:
+			timer.Stop()
+		case <-timer.C:
+			return ErrPendingFull
 		}
 	}
+}
+
+// TryAdd stores a result only if capacity remains (used on reconnect replay).
+func (p *Pending) TryAdd(res *agentv1.Result) error {
+	if p == nil || res == nil {
+		return nil
+	}
+	item := proto.Clone(res).(*agentv1.Result)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.items) >= MaxPendingResults {
+		return ErrPendingFull
+	}
+	p.items = append(p.items, item)
+	return nil
 }
 
 // Ack drops the result so it is not replayed. A rejected receipt is still removed.

@@ -15,11 +15,13 @@ chmod 644 ../infrastructure/local/agent/pki/*.crt
 Writes `ca.crt`, `ca.key`, `server.crt`, `server.key` with server SANs
 `api`, `agent-api`, `localhost`, `127.0.0.1`.
 
-Then:
+Then (agents overlay — base `--profile demo` does **not** need this PKI):
 
 ```bash
 cd infrastructure/local
-docker compose --profile demo --profile agents up -d --build
+./agent/setup-lab.sh
+docker compose -f docker-compose.yml -f docker-compose.agents.yml \
+  --profile demo --profile agents up -d --build
 ```
 
 Private keys under this directory are gitignored.

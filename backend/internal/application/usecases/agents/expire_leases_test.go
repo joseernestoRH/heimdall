@@ -60,7 +60,7 @@ func TestExpireLeases_WritesUnknownAndBlocksLateCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	uc := agents.NewExpireLeases(store, checks, fixedClock{t: deadline.Add(time.Second)}, 24*time.Hour)
+	uc := agents.NewExpireLeases(store, store, fixedClock{t: deadline.Add(time.Second)}, 24*time.Hour)
 	n, err := uc.Tick(ctx)
 	if err != nil {
 		t.Fatal(err)

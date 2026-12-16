@@ -209,7 +209,7 @@ func TestDispatchAcceptAndExpire(t *testing.T) {
 	if _, err := store.LeaseJob(ctx, created.Key, job2.ID, "fence-2", now); err != nil {
 		t.Fatal(err)
 	}
-	n, err := NewExpireLeases(store, checks, fakeClock{now.Add(time.Minute)}, time.Hour).Tick(ctx)
+	n, err := NewExpireLeases(store, store, fakeClock{now.Add(time.Minute)}, time.Hour).Tick(ctx)
 	if err != nil || n != 1 {
 		t.Fatalf("expire = %d %v", n, err)
 	}
@@ -217,7 +217,7 @@ func TestDispatchAcceptAndExpire(t *testing.T) {
 	if err != nil || len(expiredRows) != 1 || expiredRows[0].FailureReason != check.ReasonLeaseExpired {
 		t.Fatalf("expired history = %+v %v", expiredRows, err)
 	}
-	n, err = NewExpireLeases(store, checks, fakeClock{now.Add(time.Minute)}, time.Hour).Tick(ctx)
+	n, err = NewExpireLeases(store, store, fakeClock{now.Add(time.Minute)}, time.Hour).Tick(ctx)
 	if err != nil || n != 0 {
 		t.Fatalf("second expire = %d %v", n, err)
 	}

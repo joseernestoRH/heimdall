@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -18,9 +19,11 @@ import (
 const (
 	jobPKPrefix          = "JOB#"
 	jobSK                = "JOB"
-	deadlineBucketLeased = "leased"
+	deadlineBucketActive = "active"
 	statusPendingPrefix  = "pending#"
 	statusLeasedPrefix   = "leased#"
+	attrOpenCount        = "openCount"
+	attrLeasedCount      = "leasedCount"
 )
 
 // AgentJobRepository stores remote jobs and commits results with check history.
@@ -76,10 +79,14 @@ func statusSK(status ports.RemoteJobStatus, scheduledAt time.Time, jobID string)
 	return string(status) + "#" + scheduledAt.UTC().Format(timeLayout) + "#" + jobID
 }
 
+func deadlineSK(deadline time.Time, jobID string) string {
+	return deadline.UTC().Format(timeLayout) + "#" + jobID
+}
+
 func jobFromDispatch(in ports.DispatchPrivateInput, ownerID string) ports.RemoteJob {
 	return ports.RemoteJob{
 		Job: agent.Job{
-			ID: in.JobID, MonitorID: in.Monitor.ID, Alias: in.Monitor.Alias,
+			ID: in.JobID, AgentID: in.Monitor.AgentID, MonitorID: in.Monitor.ID, Alias: in.Monitor.Alias,
 			Version: in.ExpectedVersion, ScheduledAt: in.ScheduledAt, Deadline: in.Deadline,
 			Timeout: in.Monitor.Timeout,
 		},
@@ -99,7 +106,7 @@ func fromJobItem(item jobItem) (ports.RemoteJob, error) {
 	}
 	return ports.RemoteJob{
 		Job: agent.Job{
-			ID: item.JobID, MonitorID: item.MonitorID, Alias: item.Alias, Fence: item.Fence,
+			ID: item.JobID, AgentID: item.AgentID, MonitorID: item.MonitorID, Alias: item.Alias, Fence: item.Fence,
 			Version: item.Version, ScheduledAt: scheduled, Deadline: deadline,
 			Timeout: time.Duration(item.TimeoutSeconds) * time.Second,
 		},
@@ -115,6 +122,10 @@ func (r *AgentJobRepository) configured() error {
 	return nil
 }
 
+func terminalTTL(now time.Time) int64 {
+	return now.UTC().Add(agent.TerminalJobTTL).Unix()
+}
+
 // DispatchPrivate advances the monitor schedule and inserts a pending job.
 func (r *AgentJobRepository) DispatchPrivate(ctx context.Context, in ports.DispatchPrivateInput) (ports.RemoteJob, error) {
 	if err := r.configured(); err != nil {
@@ -128,16 +139,19 @@ func (r *AgentJobRepository) DispatchPrivate(ctx context.Context, in ports.Dispa
 		return ports.RemoteJob{}, ports.ErrConflict
 	}
 	job := jobFromDispatch(in, m.OwnerID)
+	deadline := in.Deadline.UTC()
 	item := jobItem{
 		PK: jobPK(job.ID), SK: jobSK,
 		JobID: job.ID, OwnerID: m.OwnerID, AgentID: m.AgentID,
 		MonitorID: m.ID, Alias: m.Alias, Status: string(ports.RemoteJobPending),
 		Version:        in.ExpectedVersion,
 		ScheduledAt:    in.ScheduledAt.UTC().Format(timeLayout),
-		Deadline:       in.Deadline.UTC().Format(timeLayout),
+		Deadline:       deadline.Format(timeLayout),
 		TimeoutSeconds: int64(m.Timeout / time.Second),
 		AgentKey:       agentKey(m.OwnerID, m.AgentID),
 		StatusSK:       statusSK(ports.RemoteJobPending, in.ScheduledAt, job.ID),
+		DeadlineBucket: deadlineBucketActive,
+		DeadlineSK:     deadlineSK(deadline, job.ID),
 	}
 	jobMap, err := attributevalue.MarshalMap(item)
 	if err != nil {
@@ -173,6 +187,25 @@ func (r *AgentJobRepository) DispatchPrivate(ctx context.Context, in ports.Dispa
 					":updatedAt":       &types.AttributeValueMemberS{Value: time.Now().UTC().Format(timeLayout)},
 				},
 			}},
+			{Update: &types.Update{
+				TableName: aws.String(r.agentsTable),
+				Key: map[string]types.AttributeValue{
+					attrAgentPK: &types.AttributeValueMemberS{Value: agentPK(m.OwnerID)},
+					attrAgentSK: &types.AttributeValueMemberS{Value: agentSK(m.AgentID)},
+				},
+				ConditionExpression: aws.String(
+					"attribute_exists(pk) AND (attribute_not_exists(revoked) OR revoked = :false) AND (attribute_not_exists(#open) OR #open < :max)",
+				),
+				UpdateExpression: aws.String("ADD #open :one"),
+				ExpressionAttributeNames: map[string]string{
+					"#open": attrOpenCount,
+				},
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":false": &types.AttributeValueMemberBOOL{Value: false},
+					":max":   &types.AttributeValueMemberN{Value: strconv.Itoa(agent.MaxJobs)},
+					":one":   &types.AttributeValueMemberN{Value: "1"},
+				},
+			}},
 			{Put: &types.Put{
 				TableName:           aws.String(r.agentsTable),
 				Item:                jobMap,
@@ -191,7 +224,7 @@ func (r *AgentJobRepository) DispatchPrivate(ctx context.Context, in ports.Dispa
 	return job, nil
 }
 
-// LeaseJob marks a pending job leased with a fencing token.
+// LeaseJob marks a pending job leased with a fencing token under agent authz.
 func (r *AgentJobRepository) LeaseJob(ctx context.Context, key agent.Key, jobID, fence string, now time.Time) (ports.RemoteJob, error) {
 	if err := r.configured(); err != nil {
 		return ports.RemoteJob{}, err
@@ -232,30 +265,55 @@ func (r *AgentJobRepository) LeaseJob(ctx context.Context, key agent.Key, jobID,
 		return ports.RemoteJob{}, err
 	}
 	statusSKVal := statusSK(ports.RemoteJobLeased, scheduled, jobID)
-	deadlineSK := deadline.UTC().Format(timeLayout) + "#" + jobID
-	_, err = r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
-		TableName: aws.String(r.agentsTable),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: jobPK(jobID)},
-			"sk": &types.AttributeValueMemberS{Value: jobSK},
-		},
-		ConditionExpression: aws.String("#status = :pending AND attribute_not_exists(fence)"),
-		UpdateExpression: aws.String(
-			"SET #status = :leased, fence = :fence, statusSk = :ssk, deadlineBucket = :db, deadlineSk = :dsk",
-		),
-		ExpressionAttributeNames: map[string]string{"#status": "status"},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":pending": &types.AttributeValueMemberS{Value: string(ports.RemoteJobPending)},
-			":leased":  &types.AttributeValueMemberS{Value: string(ports.RemoteJobLeased)},
-			":fence":   &types.AttributeValueMemberS{Value: fence},
-			":ssk":     &types.AttributeValueMemberS{Value: statusSKVal},
-			":db":      &types.AttributeValueMemberS{Value: deadlineBucketLeased},
-			":dsk":     &types.AttributeValueMemberS{Value: deadlineSK},
+	nowStr := now.UTC().Format(timeLayout)
+	_, err = r.client.TransactWriteItems(ctx, &awsdynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{
+			{Update: &types.Update{
+				TableName: aws.String(r.agentsTable),
+				Key: map[string]types.AttributeValue{
+					attrAgentPK: &types.AttributeValueMemberS{Value: agentPK(key.Owner)},
+					attrAgentSK: &types.AttributeValueMemberS{Value: agentSK(key.ID)},
+				},
+				ConditionExpression: aws.String(
+					"attribute_exists(pk) AND (attribute_not_exists(revoked) OR revoked = :false) AND certExpires > :now AND (attribute_not_exists(#leased) OR #leased < capacity)",
+				),
+				UpdateExpression:         aws.String("ADD #leased :one"),
+				ExpressionAttributeNames: map[string]string{"#leased": attrLeasedCount},
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":false": &types.AttributeValueMemberBOOL{Value: false},
+					":now":   &types.AttributeValueMemberS{Value: nowStr},
+					":one":   &types.AttributeValueMemberN{Value: "1"},
+				},
+			}},
+			{Update: &types.Update{
+				TableName: aws.String(r.agentsTable),
+				Key: map[string]types.AttributeValue{
+					"pk": &types.AttributeValueMemberS{Value: jobPK(jobID)},
+					"sk": &types.AttributeValueMemberS{Value: jobSK},
+				},
+				ConditionExpression: aws.String(
+					"#status = :pending AND attribute_not_exists(fence) AND ownerId = :owner AND agentId = :agentId",
+				),
+				UpdateExpression: aws.String(
+					"SET #status = :leased, fence = :fence, statusSk = :ssk, deadlineBucket = :db, deadlineSk = :dsk",
+				),
+				ExpressionAttributeNames: map[string]string{"#status": "status"},
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":pending": &types.AttributeValueMemberS{Value: string(ports.RemoteJobPending)},
+					":leased":  &types.AttributeValueMemberS{Value: string(ports.RemoteJobLeased)},
+					":fence":   &types.AttributeValueMemberS{Value: fence},
+					":ssk":     &types.AttributeValueMemberS{Value: statusSKVal},
+					":db":      &types.AttributeValueMemberS{Value: deadlineBucketActive},
+					":dsk":     &types.AttributeValueMemberS{Value: deadlineSK(deadline, jobID)},
+					":owner":   &types.AttributeValueMemberS{Value: key.Owner},
+					":agentId": &types.AttributeValueMemberS{Value: key.ID},
+				},
+			}},
 		},
 	})
 	if err != nil {
-		var cond *types.ConditionalCheckFailedException
-		if errors.As(err, &cond) {
+		var tx *types.TransactionCanceledException
+		if errors.As(err, &tx) {
 			return ports.RemoteJob{}, ports.ErrConflict
 		}
 		return ports.RemoteJob{}, fmt.Errorf("lease job: %w", err)
@@ -295,7 +353,7 @@ func (r *AgentJobRepository) GetJob(ctx context.Context, jobID string) (ports.Re
 	return fromJobItem(item)
 }
 
-// ListDeliverable returns pending jobs for an agent.
+// ListDeliverable returns pending jobs for an agent that are still before deadline.
 func (r *AgentJobRepository) ListDeliverable(ctx context.Context, key agent.Key, limit int) ([]ports.RemoteJob, error) {
 	if err := r.configured(); err != nil {
 		return nil, err
@@ -320,6 +378,7 @@ func (r *AgentJobRepository) ListDeliverable(ctx context.Context, key agent.Key,
 	if err != nil {
 		return nil, fmt.Errorf("list deliverable: %w", err)
 	}
+	now := time.Now().UTC()
 	jobs := make([]ports.RemoteJob, 0, len(out.Items))
 	for _, raw := range out.Items {
 		var item jobItem
@@ -330,12 +389,15 @@ func (r *AgentJobRepository) ListDeliverable(ctx context.Context, key agent.Key,
 		if err != nil {
 			return nil, err
 		}
+		if !now.Before(j.Deadline) {
+			continue // overdue pending are expired by the sweeper; do not re-deliver
+		}
 		jobs = append(jobs, j)
 	}
 	return jobs, nil
 }
 
-// ListExpired returns leased jobs whose deadline has passed.
+// ListExpired returns pending and leased jobs whose deadline has passed.
 func (r *AgentJobRepository) ListExpired(ctx context.Context, asOf time.Time, limit int) ([]ports.RemoteJob, error) {
 	if err := r.configured(); err != nil {
 		return nil, err
@@ -349,7 +411,7 @@ func (r *AgentJobRepository) ListExpired(ctx context.Context, asOf time.Time, li
 		IndexName:              aws.String(jobDeadlineIndex),
 		KeyConditionExpression: aws.String("deadlineBucket = :b AND deadlineSk <= :upper"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":b":     &types.AttributeValueMemberS{Value: deadlineBucketLeased},
+			":b":     &types.AttributeValueMemberS{Value: deadlineBucketActive},
 			":upper": &types.AttributeValueMemberS{Value: upper},
 		},
 		Limit: aws.Int32(int32(limit)),
@@ -363,6 +425,9 @@ func (r *AgentJobRepository) ListExpired(ctx context.Context, asOf time.Time, li
 		if err := attributevalue.UnmarshalMap(raw, &item); err != nil {
 			return nil, err
 		}
+		if item.Status != string(ports.RemoteJobPending) && item.Status != string(ports.RemoteJobLeased) {
+			continue
+		}
 		j, err := fromJobItem(item)
 		if err != nil {
 			return nil, err
@@ -370,37 +435,6 @@ func (r *AgentJobRepository) ListExpired(ctx context.Context, asOf time.Time, li
 		jobs = append(jobs, j)
 	}
 	return jobs, nil
-}
-
-// MarkExpired transitions a leased job to expired.
-func (r *AgentJobRepository) MarkExpired(ctx context.Context, jobID string, now time.Time) error {
-	ttl := now.UTC().Add(7 * 24 * time.Hour).Unix()
-	_, err := r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
-		TableName: aws.String(r.agentsTable),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: jobPK(jobID)},
-			"sk": &types.AttributeValueMemberS{Value: jobSK},
-		},
-		ConditionExpression: aws.String("#status = :leased"),
-		UpdateExpression: aws.String(
-			"SET #status = :expired, statusSk = :ssk, expiresAt = :ttl REMOVE deadlineBucket, deadlineSk",
-		),
-		ExpressionAttributeNames: map[string]string{"#status": "status"},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":leased":  &types.AttributeValueMemberS{Value: string(ports.RemoteJobLeased)},
-			":expired": &types.AttributeValueMemberS{Value: string(ports.RemoteJobExpired)},
-			":ssk":     &types.AttributeValueMemberS{Value: string(ports.RemoteJobExpired) + "#" + jobID},
-			":ttl":     &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", ttl)},
-		},
-	})
-	if err != nil {
-		var cond *types.ConditionalCheckFailedException
-		if errors.As(err, &cond) {
-			return ports.ErrConflict
-		}
-		return err
-	}
-	return nil
 }
 
 // CountPending counts pending jobs for an agent (bounded).
@@ -412,57 +446,232 @@ func (r *AgentJobRepository) CountPending(ctx context.Context, key agent.Key) (i
 	return len(jobs), nil
 }
 
-// Commit persists a terminal job and check record together.
+// CountOutstanding counts pending+leased jobs via the durable openCount when possible.
+func (r *AgentJobRepository) CountOutstanding(ctx context.Context, key agent.Key) (int, error) {
+	if err := r.configured(); err != nil {
+		return 0, err
+	}
+	out, err := r.client.GetItem(ctx, &awsdynamodb.GetItemInput{
+		TableName: aws.String(r.agentsTable),
+		Key: map[string]types.AttributeValue{
+			attrAgentPK: &types.AttributeValueMemberS{Value: agentPK(key.Owner)},
+			attrAgentSK: &types.AttributeValueMemberS{Value: agentSK(key.ID)},
+		},
+		ConsistentRead:       aws.Bool(true),
+		ProjectionExpression: aws.String("openCount"),
+	})
+	if err != nil {
+		return 0, err
+	}
+	if out.Item == nil {
+		return 0, ports.ErrNotFound
+	}
+	if raw, ok := out.Item[attrOpenCount]; ok {
+		if n, ok := raw.(*types.AttributeValueMemberN); ok {
+			v, err := strconv.Atoi(n.Value)
+			if err != nil {
+				return 0, err
+			}
+			return v, nil
+		}
+	}
+	return 0, nil
+}
+
+// Commit atomically persists the check and completes the leased job.
 func (r *AgentJobRepository) Commit(ctx context.Context, in ports.CommitRemoteResultInput) error {
 	if err := r.configured(); err != nil {
 		return err
 	}
-	if r.checks == nil {
-		return errors.New("check repository required for commit")
+	if r.checksTable == "" {
+		return errors.New("checks table required for commit")
 	}
 	existing, err := r.GetJob(ctx, in.Job.ID)
 	if err != nil {
 		return err
 	}
 	if existing.Status == ports.RemoteJobCompleted && existing.Fence == in.Report.Fence {
-		return nil // idempotent ACK recovery
+		return nil
 	}
 	if existing.Status != ports.RemoteJobLeased || existing.Fence != in.Report.Fence {
 		return agent.ErrDenied
 	}
-	ttl := in.Now.UTC().Add(7 * 24 * time.Hour).Unix()
-	statusSKVal := string(ports.RemoteJobCompleted) + "#" + in.Job.ScheduledAt.UTC().Format(timeLayout) + "#" + in.Job.ID
-
-	// Persist check first (idempotent by ID), then mark job completed.
-	if err := r.checks.Put(ctx, in.Record); err != nil {
-		return err
+	if existing.OwnerID != in.Job.OwnerID || existing.AgentID != in.Job.AgentID {
+		return agent.ErrDenied
 	}
-	_, err = r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
-		TableName: aws.String(r.agentsTable),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: jobPK(in.Job.ID)},
-			"sk": &types.AttributeValueMemberS{Value: jobSK},
-		},
-		ConditionExpression: aws.String("#status = :leased AND fence = :fence"),
-		UpdateExpression: aws.String(
-			"SET #status = :completed, statusSk = :ssk, expiresAt = :ttl REMOVE deadlineBucket, deadlineSk",
-		),
-		ExpressionAttributeNames: map[string]string{"#status": "status"},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":leased":    &types.AttributeValueMemberS{Value: string(ports.RemoteJobLeased)},
-			":completed": &types.AttributeValueMemberS{Value: string(ports.RemoteJobCompleted)},
-			":fence":     &types.AttributeValueMemberS{Value: in.Report.Fence},
-			":ssk":       &types.AttributeValueMemberS{Value: statusSKVal},
-			":ttl":       &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", ttl)},
-		},
-	})
-	if err != nil {
-		var cond *types.ConditionalCheckFailedException
-		if errors.As(err, &cond) {
-			// Another writer finished; if same fence completed, treat as success.
+	if err := r.transactComplete(ctx, in, true); err != nil {
+		var tx *types.TransactionCanceledException
+		if errors.As(err, &tx) {
 			again, getErr := r.GetJob(ctx, in.Job.ID)
 			if getErr == nil && again.Status == ports.RemoteJobCompleted && again.Fence == in.Report.Fence {
 				return nil
+			}
+			// Interrupted prior attempt: check may exist while job still leased.
+			if getErr == nil && again.Status == ports.RemoteJobLeased && again.Fence == in.Report.Fence {
+				if err := r.transactComplete(ctx, in, false); err == nil {
+					return nil
+				}
+			}
+			return ports.ErrConflict
+		}
+		return err
+	}
+	return nil
+}
+
+func (r *AgentJobRepository) transactComplete(ctx context.Context, in ports.CommitRemoteResultInput, withCheck bool) error {
+	ttl := terminalTTL(in.Now)
+	statusSKVal := string(ports.RemoteJobCompleted) + "#" + in.Job.ScheduledAt.UTC().Format(timeLayout) + "#" + in.Job.ID
+	items := make([]types.TransactWriteItem, 0, 3)
+	if withCheck {
+		checkAV, err := attributevalue.MarshalMap(toCheckItem(in.Record))
+		if err != nil {
+			return err
+		}
+		items = append(items, types.TransactWriteItem{Put: &types.Put{
+			TableName:           aws.String(r.checksTable),
+			Item:                checkAV,
+			ConditionExpression: aws.String("attribute_not_exists(#sk)"),
+			ExpressionAttributeNames: map[string]string{
+				"#sk": attrCheckSK,
+			},
+		}})
+	}
+	items = append(items,
+		types.TransactWriteItem{Update: &types.Update{
+			TableName: aws.String(r.agentsTable),
+			Key: map[string]types.AttributeValue{
+				"pk": &types.AttributeValueMemberS{Value: jobPK(in.Job.ID)},
+				"sk": &types.AttributeValueMemberS{Value: jobSK},
+			},
+			ConditionExpression: aws.String(
+				"#status = :leased AND fence = :fence AND ownerId = :owner AND agentId = :agentId",
+			),
+			UpdateExpression: aws.String(
+				"SET #status = :completed, statusSk = :ssk, expiresAt = :ttl REMOVE deadlineBucket, deadlineSk",
+			),
+			ExpressionAttributeNames: map[string]string{"#status": "status"},
+			ExpressionAttributeValues: map[string]types.AttributeValue{
+				":leased":    &types.AttributeValueMemberS{Value: string(ports.RemoteJobLeased)},
+				":completed": &types.AttributeValueMemberS{Value: string(ports.RemoteJobCompleted)},
+				":fence":     &types.AttributeValueMemberS{Value: in.Report.Fence},
+				":ssk":       &types.AttributeValueMemberS{Value: statusSKVal},
+				":ttl":       &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", ttl)},
+				":owner":     &types.AttributeValueMemberS{Value: in.Job.OwnerID},
+				":agentId":   &types.AttributeValueMemberS{Value: in.Job.AgentID},
+			},
+		}},
+		types.TransactWriteItem{Update: &types.Update{
+			TableName: aws.String(r.agentsTable),
+			Key: map[string]types.AttributeValue{
+				attrAgentPK: &types.AttributeValueMemberS{Value: agentPK(in.Job.OwnerID)},
+				attrAgentSK: &types.AttributeValueMemberS{Value: agentSK(in.Job.AgentID)},
+			},
+			ConditionExpression: aws.String("attribute_exists(pk)"),
+			UpdateExpression:    aws.String("ADD #open :neg, #leased :neg"),
+			ExpressionAttributeNames: map[string]string{
+				"#open": attrOpenCount, "#leased": attrLeasedCount,
+			},
+			ExpressionAttributeValues: map[string]types.AttributeValue{
+				":neg": &types.AttributeValueMemberN{Value: "-1"},
+			},
+		}},
+	)
+	_, err := r.client.TransactWriteItems(ctx, &awsdynamodb.TransactWriteItemsInput{TransactItems: items})
+	return err
+}
+
+// Expire atomically records OutcomeUnknown and marks pending/leased jobs expired.
+func (r *AgentJobRepository) Expire(ctx context.Context, in ports.ExpireRemoteJobInput) error {
+	if err := r.configured(); err != nil {
+		return err
+	}
+	if r.checksTable == "" {
+		return errors.New("checks table required for expire")
+	}
+	existing, err := r.GetJob(ctx, in.Job.ID)
+	if err != nil {
+		return err
+	}
+	if existing.Status == ports.RemoteJobExpired {
+		return nil
+	}
+	if existing.Status != ports.RemoteJobPending && existing.Status != ports.RemoteJobLeased {
+		return ports.ErrConflict
+	}
+	if in.Now.Before(existing.Deadline) {
+		return ports.ErrConflict
+	}
+	wasLeased := existing.Status == ports.RemoteJobLeased
+	ttl := terminalTTL(in.Now)
+	checkAV, err := attributevalue.MarshalMap(toCheckItem(in.Record))
+	if err != nil {
+		return err
+	}
+	ssk := string(ports.RemoteJobExpired) + "#" + existing.ID
+	agentNames := map[string]string{"#open": attrOpenCount}
+	agentUpdate := "ADD #open :neg"
+	if wasLeased {
+		agentNames["#leased"] = attrLeasedCount
+		agentUpdate = "ADD #open :neg, #leased :neg"
+	}
+	_, err = r.client.TransactWriteItems(ctx, &awsdynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{
+			{Put: &types.Put{
+				TableName:           aws.String(r.checksTable),
+				Item:                checkAV,
+				ConditionExpression: aws.String("attribute_not_exists(#sk)"),
+				ExpressionAttributeNames: map[string]string{
+					"#sk": attrCheckSK,
+				},
+			}},
+			{Update: &types.Update{
+				TableName: aws.String(r.agentsTable),
+				Key: map[string]types.AttributeValue{
+					"pk": &types.AttributeValueMemberS{Value: jobPK(existing.ID)},
+					"sk": &types.AttributeValueMemberS{Value: jobSK},
+				},
+				ConditionExpression: aws.String(
+					"(#status = :pending OR #status = :leased) AND ownerId = :owner AND agentId = :agentId",
+				),
+				UpdateExpression: aws.String(
+					"SET #status = :expired, statusSk = :ssk, expiresAt = :ttl REMOVE deadlineBucket, deadlineSk, fence",
+				),
+				ExpressionAttributeNames: map[string]string{"#status": "status"},
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":pending": &types.AttributeValueMemberS{Value: string(ports.RemoteJobPending)},
+					":leased":  &types.AttributeValueMemberS{Value: string(ports.RemoteJobLeased)},
+					":expired": &types.AttributeValueMemberS{Value: string(ports.RemoteJobExpired)},
+					":ssk":     &types.AttributeValueMemberS{Value: ssk},
+					":ttl":     &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", ttl)},
+					":owner":   &types.AttributeValueMemberS{Value: existing.OwnerID},
+					":agentId": &types.AttributeValueMemberS{Value: existing.AgentID},
+				},
+			}},
+			{Update: &types.Update{
+				TableName: aws.String(r.agentsTable),
+				Key: map[string]types.AttributeValue{
+					attrAgentPK: &types.AttributeValueMemberS{Value: agentPK(existing.OwnerID)},
+					attrAgentSK: &types.AttributeValueMemberS{Value: agentSK(existing.AgentID)},
+				},
+				ConditionExpression:      aws.String("attribute_exists(pk)"),
+				UpdateExpression:         aws.String(agentUpdate),
+				ExpressionAttributeNames: agentNames,
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":neg": &types.AttributeValueMemberN{Value: "-1"},
+				},
+			}},
+		},
+	})
+	if err != nil {
+		var tx *types.TransactionCanceledException
+		if errors.As(err, &tx) {
+			again, getErr := r.GetJob(ctx, in.Job.ID)
+			if getErr == nil && again.Status == ports.RemoteJobExpired {
+				return nil
+			}
+			if getErr == nil && again.Status == ports.RemoteJobCompleted {
+				return ports.ErrConflict
 			}
 			return ports.ErrConflict
 		}

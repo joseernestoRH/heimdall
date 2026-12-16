@@ -275,7 +275,7 @@ func run() error {
 			)
 			track("incident-reconciler", func() error { return reconciler.Run(rootCtx) })
 			if agents != nil {
-				expire := agentuc.NewExpireLeases(agents.jobs, checksRepo, clk, retention)
+				expire := agentuc.NewExpireLeases(agents.jobs, agents.commit, clk, retention)
 				leaseExpiry := scheduler.NewLeaseExpiryPoller(expire, scheduler.LeaseExpiryOptions{
 					Tick: cfg.SchedulerTick, Logger: logger,
 				})
@@ -288,28 +288,34 @@ func run() error {
 		if agents == nil {
 			return fmt.Errorf("agent gRPC requires an agent persistence stack")
 		}
-		var issuer ports.CertificateIssuer
-		if cfg.AgentCAFile != "" && cfg.AgentCAKeyFile != "" {
-			iss, err := agentpki.NewIssuer(cfg.AgentCAFile, cfg.AgentCAKeyFile)
-			if err != nil {
-				return fmt.Errorf("agent CA: %w", err)
+		if cfg.AgentCAFile == "" {
+			logger.Warn("agent gRPC disabled: HEIMDALL_AGENT_CA_FILE unset (demo profile without agents overlay)")
+		} else if _, err := os.Stat(cfg.AgentCAFile); err != nil {
+			logger.Warn("agent gRPC disabled: CA file unavailable", "path", cfg.AgentCAFile, "err", err)
+		} else {
+			var issuer ports.CertificateIssuer
+			if cfg.AgentCAKeyFile != "" {
+				iss, err := agentpki.NewIssuer(cfg.AgentCAFile, cfg.AgentCAKeyFile)
+				if err != nil {
+					return fmt.Errorf("agent CA: %w", err)
+				}
+				issuer = iss
 			}
-			issuer = iss
+			agentSvc := grpcagent.New(grpcagent.Deps{
+				Enroll: agentuc.NewEnroll(agents.agents, agents.enroll, issuer, clk),
+				Renew:  agentuc.NewRenew(agents.agents, issuer, clk),
+				Accept: agentuc.NewAcceptResult(agents.agents, agents.jobs, agents.commit, clk),
+				Agents: agents.agents, Jobs: agents.jobs, Sess: agents.sess, Clock: clk, Logger: logger,
+			})
+			tlsCfg, err := agentServerTLS(cfg)
+			if err != nil {
+				return err
+			}
+			track("agent-grpc", func() error {
+				logger.Info("starting agent gRPC", "addr", cfg.AgentGRPCAddr)
+				return grpcagent.ListenAndServe(rootCtx, cfg.AgentGRPCAddr, tlsCfg, agentSvc)
+			})
 		}
-		agentSvc := grpcagent.New(grpcagent.Deps{
-			Enroll: agentuc.NewEnroll(agents.agents, agents.enroll, issuer, clk),
-			Renew:  agentuc.NewRenew(agents.agents, issuer, clk),
-			Accept: agentuc.NewAcceptResult(agents.agents, agents.jobs, agents.commit, clk),
-			Agents: agents.agents, Jobs: agents.jobs, Sess: agents.sess, Clock: clk, Logger: logger,
-		})
-		tlsCfg, err := agentServerTLS(cfg)
-		if err != nil {
-			return err
-		}
-		track("agent-grpc", func() error {
-			logger.Info("starting agent gRPC", "addr", cfg.AgentGRPCAddr)
-			return grpcagent.ListenAndServe(rootCtx, cfg.AgentGRPCAddr, tlsCfg, agentSvc)
-		})
 	}
 
 	if srv.Ready() {

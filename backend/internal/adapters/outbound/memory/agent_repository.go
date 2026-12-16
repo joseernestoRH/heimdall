@@ -249,13 +249,14 @@ func (s *AgentStore) DispatchPrivate(ctx context.Context, in ports.DispatchPriva
 		current.ExecutionMode() != monitor.ExecutionPrivateAgent {
 		return ports.RemoteJob{}, ports.ErrConflict
 	}
-	pending := 0
+	outstanding := 0
 	for id, j := range s.jobs {
-		if j.OwnerID == current.OwnerID && s.agentOf[id] == current.AgentID && j.Status == ports.RemoteJobPending {
-			pending++
+		if j.OwnerID == current.OwnerID && s.agentOf[id] == current.AgentID &&
+			(j.Status == ports.RemoteJobPending || j.Status == ports.RemoteJobLeased) {
+			outstanding++
 		}
 	}
-	if pending >= agent.MaxJobs {
+	if outstanding >= agent.MaxJobs {
 		return ports.RemoteJob{}, agent.ErrBusy
 	}
 	if _, exists := s.jobs[in.JobID]; exists {
@@ -268,7 +269,7 @@ func (s *AgentStore) DispatchPrivate(ctx context.Context, in ports.DispatchPriva
 
 	job := ports.RemoteJob{
 		Job: agent.Job{
-			ID: in.JobID, MonitorID: current.ID, Alias: current.Alias,
+			ID: in.JobID, AgentID: current.AgentID, MonitorID: current.ID, Alias: current.Alias,
 			Version: current.Version, ScheduledAt: due, Deadline: in.Deadline.UTC(),
 			Timeout: current.Timeout,
 		},
@@ -346,9 +347,10 @@ func (s *AgentStore) ListDeliverable(ctx context.Context, key agent.Key, limit i
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := time.Now().UTC()
 	out := make([]ports.RemoteJob, 0)
 	for id, j := range s.jobs {
-		if j.Status == ports.RemoteJobPending && j.OwnerID == key.Owner && s.agentOf[id] == key.ID {
+		if j.Status == ports.RemoteJobPending && j.OwnerID == key.Owner && s.agentOf[id] == key.ID && now.Before(j.Deadline) {
 			out = append(out, j)
 		}
 	}
@@ -367,7 +369,7 @@ func (s *AgentStore) ListExpired(ctx context.Context, asOf time.Time, limit int)
 	defer s.mu.Unlock()
 	out := make([]ports.RemoteJob, 0)
 	for _, j := range s.jobs {
-		if j.Status == ports.RemoteJobLeased && !asOf.Before(j.Deadline) {
+		if (j.Status == ports.RemoteJobLeased || j.Status == ports.RemoteJobPending) && !asOf.Before(j.Deadline) {
 			out = append(out, j)
 		}
 	}
@@ -383,30 +385,28 @@ func (s *AgentStore) ListExpired(ctx context.Context, asOf time.Time, limit int)
 	return out, nil
 }
 
-func (s *AgentStore) MarkExpired(ctx context.Context, jobID string, now time.Time) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	job, ok := s.jobs[jobID]
-	if !ok {
-		return ports.ErrNotFound
-	}
-	if job.Status != ports.RemoteJobLeased || now.Before(job.Deadline) {
-		return ports.ErrConflict
-	}
-	job.Status = ports.RemoteJobExpired
-	s.jobs[jobID] = job
-	return nil
-}
-
 func (s *AgentStore) CountPending(ctx context.Context, key agent.Key) (int, error) {
 	jobs, err := s.ListDeliverable(ctx, key, agent.MaxJobs)
 	if err != nil {
 		return 0, err
 	}
 	return len(jobs), nil
+}
+
+func (s *AgentStore) CountOutstanding(ctx context.Context, key agent.Key) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for id, j := range s.jobs {
+		if j.OwnerID == key.Owner && s.agentOf[id] == key.ID &&
+			(j.Status == ports.RemoteJobPending || j.Status == ports.RemoteJobLeased) {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (s *AgentStore) Commit(ctx context.Context, in ports.CommitRemoteResultInput) error {
@@ -428,10 +428,44 @@ func (s *AgentStore) Commit(ctx context.Context, in ports.CommitRemoteResultInpu
 	if job.Status != ports.RemoteJobLeased || job.Fence != in.Report.Fence {
 		return agent.ErrDenied
 	}
+	if job.OwnerID != in.Job.OwnerID || job.AgentID != in.Job.AgentID || s.agentOf[job.ID] != in.Job.AgentID {
+		return agent.ErrDenied
+	}
 	if err := s.checks.Put(ctx, in.Record); err != nil {
 		return err
 	}
 	job.Status = ports.RemoteJobCompleted
+	s.jobs[in.Job.ID] = job
+	return nil
+}
+
+func (s *AgentStore) Expire(ctx context.Context, in ports.ExpireRemoteJobInput) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.checks == nil {
+		return errors.New("check repository required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	job, ok := s.jobs[in.Job.ID]
+	if !ok {
+		return ports.ErrNotFound
+	}
+	if job.Status == ports.RemoteJobExpired {
+		return nil
+	}
+	if job.Status != ports.RemoteJobPending && job.Status != ports.RemoteJobLeased {
+		return ports.ErrConflict
+	}
+	if in.Now.Before(job.Deadline) {
+		return ports.ErrConflict
+	}
+	if err := s.checks.Put(ctx, in.Record); err != nil {
+		return err
+	}
+	job.Status = ports.RemoteJobExpired
+	job.Fence = ""
 	s.jobs[in.Job.ID] = job
 	return nil
 }

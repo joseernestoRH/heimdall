@@ -166,7 +166,7 @@ func (s *Server) replayAccepted(ctx context.Context, p agent.Principal, res *age
 	if err != nil {
 		return false
 	}
-	return job.OwnerID == p.Owner && job.Status == ports.RemoteJobCompleted && job.Fence == res.GetFence()
+	return job.BoundTo(p) && job.Status == ports.RemoteJobCompleted && job.Fence == res.GetFence()
 }
 
 func (s *Server) deliverJobs(ctx context.Context, send func(*agentv1.ServerFrame) error, p agent.Principal, sessionID string) error {

@@ -226,10 +226,14 @@ Single-table design for agent registration, hashed enrollment grants and remote 
 | Expired leases | Query GSI `job-deadline-index` on leased items with `deadline <= now` |
 | Dispatch private | TransactWrite: conditional monitor ClaimDue + Put pending job |
 | Lease | Conditional update job `status=pending` → `leased` + fence (never re-lease) |
-| Commit result | TransactWrite: job → `completed` + check Put (idempotent on check ID) |
+| Commit result | TransactWrite: job → `completed` + check Put (idempotent on check ID); conditions bind `ownerId`/`agentId`/fence |
+| Expire lease/pending | TransactWrite: job → terminal (`expired`) + OutcomeUnknown check Put when no observation exists; same owner/agent binding |
+| Count outstanding | Query/count pending+leased per `owner#agentId` against durable `MaxJobs` quota |
+
+**Atomic remote result persistence (PR #36 review):** `Commit` and `Expire` always use `TransactWriteItems` so the check record and job terminal transition succeed or fail together. Concurrent commit-versus-expire, interrupted writes, and ACK replay must not produce duplicate or conflicting observations. Pending jobs participate in the same deadline GSI as leased jobs so disconnected agents cannot starve dispatch.
 
 **Monitor attributes (T011):** optional `execution` (`public_http` default when absent), `agentId`, `alias`. Private rows omit `url`. No rewrite of pre-T011 monitors is required.
 
-**TTL:** terminal jobs and consumed grant tombstones may set `expiresAt` for eventual cleanup; TTL is never authorization.
+**TTL:** terminal jobs (`completed`/`expired`/`canceled`) and consumed grant tombstones set `expiresAt` ≈ now + `TerminalJobTTL` (7d) for eventual cleanup; TTL is never authorization.
 
 **Rollback:** stop private dispatch, drain/revoke agents, delete private monitors through quota-aware paths, then retire the agents table. Do not start a pre-T011 scheduler against private monitor rows.

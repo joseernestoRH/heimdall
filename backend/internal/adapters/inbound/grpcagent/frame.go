@@ -113,13 +113,21 @@ func deliverable(j agent.Job, now time.Time) bool {
 
 // outboundJob builds the stream payload. Only the alias is copied from the
 // monitor binding; the message has no URL field and none is added.
+// TimeoutSeconds is min(configured timeout, remaining lease time).
 func outboundJob(j agent.Job, now time.Time) (*agentv1.Job, error) {
 	if j.Fence == "" || !deliverable(j, now) {
 		return nil, agent.ErrInvalid
 	}
-	secs := uint32(j.Timeout / time.Second)
-	if secs < 1 || secs > 60 {
+	timeout := j.Timeout
+	if remaining := j.Deadline.Sub(now); remaining < timeout {
+		timeout = remaining
+	}
+	secs := uint32(timeout / time.Second)
+	if secs < 1 {
 		return nil, agent.ErrInvalid
+	}
+	if secs > 60 {
+		secs = 60
 	}
 	return &agentv1.Job{
 		Id:             j.ID,

@@ -1,0 +1,17 @@
+# Optional overlay: private-agent gRPC on the Demo Lab API.
+# Usage (after generating PKI — see agent/pki/README.md):
+#   docker compose -f docker-compose.yml -f docker-compose.agents.yml \
+#     --profile demo --profile agents up -d --build
+#
+# The base demo profile does not require agent PKI or port 9443.
+
+services:
+  heimdall-api-demo:
+    env_file:
+      - ./env/demo-api.env
+      - ./env/demo-api-agents.env
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9443:9443"
+    volumes:
+      - ./agent/pki:/etc/heimdall/agent-pki:ro

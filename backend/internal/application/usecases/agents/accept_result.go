@@ -43,7 +43,7 @@ func (uc *AcceptResult) Execute(ctx context.Context, in AcceptResultInput) (bool
 	if err != nil {
 		return false, agent.ErrDenied
 	}
-	if job.OwnerID != in.Principal.Owner {
+	if !job.BoundTo(in.Principal) {
 		return false, agent.ErrDenied
 	}
 	if job.Status == ports.RemoteJobCompleted && job.Fence == in.Report.Fence {

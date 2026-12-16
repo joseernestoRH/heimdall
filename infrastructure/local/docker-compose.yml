@@ -163,10 +163,6 @@ services:
       - ./env/demo-api.env
     ports:
       - "127.0.0.1:8080:8080"
-      - "127.0.0.1:9443:9443"
-    volumes:
-      # Lab CA + server identity (generate with heimdall-lab-ca; see agent/pki/README.md).
-      - ./agent/pki:/etc/heimdall/agent-pki:ro
     depends_on:
       dynamodb-local:
         condition: service_healthy

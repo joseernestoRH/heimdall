@@ -15,15 +15,17 @@ import (
 )
 
 const (
-	MaxAgents  = 10
-	MaxJobs    = 32
-	Workers    = 4
-	Heartbeat  = 15 * time.Second
-	GrantTTL   = 10 * time.Minute
-	Overlap    = 5 * time.Minute
-	LeafTTL    = 24 * time.Hour
-	maxNameLen = 120
-	grantBytes = 32
+	MaxAgents = 10
+	MaxJobs   = 32
+	Workers   = 4
+	Heartbeat = 15 * time.Second
+	GrantTTL  = 10 * time.Minute
+	Overlap   = 5 * time.Minute
+	LeafTTL   = 24 * time.Hour
+	// TerminalJobTTL bounds retention of completed/expired/canceled job rows.
+	TerminalJobTTL = 7 * 24 * time.Hour
+	maxNameLen     = 120
+	grantBytes     = 32
 )
 
 var (
@@ -83,11 +85,17 @@ func (a State) Allows(p Principal, now time.Time) bool {
 }
 
 // A pending job has no fence. Once leased it cannot be issued again.
+// AgentID is the bound executor; lease, commit and replay must match it.
 type Job struct {
-	ID, MonitorID, Alias, Fence string
-	Version                     int
-	ScheduledAt, Deadline       time.Time
-	Timeout                     time.Duration
+	ID, AgentID, MonitorID, Alias, Fence string
+	Version                              int
+	ScheduledAt, Deadline                time.Time
+	Timeout                              time.Duration
+}
+
+// BoundTo reports whether this job is assigned to the principal's agent.
+func (j Job) BoundTo(p Principal) bool {
+	return j.AgentID != "" && p.Owner != "" && p.ID != "" && j.AgentID == p.ID
 }
 
 // Report is the typed agent observation; never includes URLs or raw errors.

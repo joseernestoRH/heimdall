@@ -36,6 +36,7 @@ Out: T012+, generic proxy/shell, customer networks, distributed scheduler, AWS/O
 3. Proto/gRPC/enrollment/PKI
 4. Agent runtime (identity, policy, probe, stream)
 5. Scheduler private path + missing observations + incidents
+6. Review hardening (PR #36): TransactWrite commit/expire, pending+leased expiry, AgentID binding, Demo Lab overlay without mandatory PKI, engineering handbook
 6. REST + console
 7. Docker/K8s manifests + Demo Lab
 8. Tests, CI, AC matrix, runbooks

@@ -76,6 +76,11 @@ type RemoteJob struct {
 	Status  RemoteJobStatus
 }
 
+// BoundTo reports owner+agent authorization for lease/commit/replay.
+func (j RemoteJob) BoundTo(p agent.Principal) bool {
+	return j.OwnerID == p.Owner && j.Job.BoundTo(p)
+}
+
 // DispatchPrivateInput atomically advances a private monitor schedule and
 // creates a pending remote job. Claim semantics match ClaimDue for the schedule.
 type DispatchPrivateInput struct {
@@ -90,18 +95,21 @@ type DispatchPrivateInput struct {
 // RemoteJobRepository manages pending/leased private jobs.
 //
 // DispatchPrivate advances NextCheckAt and inserts a pending job in one
-// transaction when the claim preconditions still hold.
-// LeaseJob sets Fence when the job is still pending, the agent matches, and
-// the agent has remaining capacity. A leased job is never issued again.
+// transaction when the claim preconditions still hold and outstanding work
+// is under MaxJobs.
+// LeaseJob sets Fence when the job is still pending, the agent matches, is
+// not revoked, and has remaining lease capacity. A leased job is never issued again.
 // ListDeliverable returns pending jobs for an online agent up to capacity.
+// ListExpired returns pending and leased jobs whose deadline has passed.
 type RemoteJobRepository interface {
 	DispatchPrivate(ctx context.Context, in DispatchPrivateInput) (RemoteJob, error)
 	LeaseJob(ctx context.Context, key agent.Key, jobID, fence string, now time.Time) (RemoteJob, error)
 	GetJob(ctx context.Context, jobID string) (RemoteJob, error)
 	ListDeliverable(ctx context.Context, key agent.Key, limit int) ([]RemoteJob, error)
 	ListExpired(ctx context.Context, asOf time.Time, limit int) ([]RemoteJob, error)
-	MarkExpired(ctx context.Context, jobID string, now time.Time) error
 	CountPending(ctx context.Context, key agent.Key) (int, error)
+	// CountOutstanding is pending+leased work that consumes the durable quota.
+	CountOutstanding(ctx context.Context, key agent.Key) (int, error)
 }
 
 // CommitRemoteResultInput confirms a leased job and persists its observation.
@@ -113,11 +121,21 @@ type CommitRemoteResultInput struct {
 	Now    time.Time
 }
 
+// ExpireRemoteJobInput marks an overdue pending/leased job expired and
+// persists a single OutcomeUnknown observation atomically with the transition.
+type ExpireRemoteJobInput struct {
+	Job    RemoteJob
+	Record check.Record
+	Now    time.Time
+}
+
 // RemoteResultCommitter writes the terminal job state and check history together.
 // A duplicate commit of an already-completed matching fence returns success
 // without inserting a second history row (idempotent ACK recovery).
+// Commit and Expire must be atomic across the check row and job transition.
 type RemoteResultCommitter interface {
 	Commit(ctx context.Context, in CommitRemoteResultInput) error
+	Expire(ctx context.Context, in ExpireRemoteJobInput) error
 }
 
 // AgentSession describes one live stream session.
