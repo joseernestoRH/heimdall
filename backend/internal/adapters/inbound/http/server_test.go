@@ -60,6 +60,32 @@ func TestHealthReadyAndShutdown(t *testing.T) {
 	}
 }
 
+func TestMigrationBlocksDirectAPIRequests(t *testing.T) {
+	api, _ := newTestMonitorAPI(t)
+	srv := NewServer(":0", nil, api, AuthDeps{})
+	srv.SetReady(false)
+	for _, path := range []string{"/api/v1/me", "/api/v1/monitors", "/api/v1/monitors/test", "/api/v1/overview", "/api/v1/incidents"} {
+		for _, method := range []string{"GET", "POST", "PATCH", "DELETE"} {
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+			if rec.Code != 503 {
+				t.Fatalf("%s %s status=%d", method, path, rec.Code)
+			}
+		}
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/health/live", nil))
+	if rec.Code != 200 {
+		t.Fatalf("live=%d", rec.Code)
+	}
+	srv.SetReady(true)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/monitors", nil))
+	if rec.Code != 401 {
+		t.Fatalf("expected normal authentication after gate; got %d", rec.Code)
+	}
+}
+
 func TestUnknownPathNotFound(t *testing.T) {
 	srv := newTestServer(t)
 	req := httptest.NewRequest(stdhttp.MethodGet, "/missing", nil)

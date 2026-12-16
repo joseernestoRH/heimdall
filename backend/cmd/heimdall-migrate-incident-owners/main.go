@@ -1,7 +1,7 @@
 // Command heimdall-migrate-incident-owners runs the production incident owner
 // attribute backfill (T010). It verifies owner GSIs are ACTIVE, persists a
-// checkpoint after every successful page, and writes a completion marker when
-// the scan finishes with zero conflicts.
+// checkpoint after each resolved write page and verifies the backfill before
+// publishing a hosted completion marker.
 package main
 
 import (
@@ -26,7 +26,7 @@ func main() {
 	dryRun := flag.Bool("dry-run", false, "scan and report without writing incident attributes")
 	pageSize := flag.Int("page-size", 100, "DynamoDB Scan Limit per page")
 	deadline := flag.Duration("deadline", 30*time.Minute, "overall wall-clock bound")
-	cursorFlag := flag.String("resume-cursor", "", "optional cursor override; empty uses the durable checkpoint")
+	cursorFlag := flag.String("resume-cursor", "", "optional expected resume cursor; hosted jobs require a matching checkpoint")
 	flag.Parse()
 
 	cfg, err := config.Load()
@@ -38,8 +38,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "migration requires HEIMDALL_MONITOR_STORE=dynamodb\n")
 		os.Exit(2)
 	}
-	if *pageSize <= 0 {
-		fmt.Fprintf(os.Stderr, "page-size must be greater than zero\n")
+	if *pageSize <= 0 || *deadline <= 0 || flag.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "positive page-size and deadline required; unexpected positional arguments are not allowed")
+		os.Exit(2)
+	}
+	kind, loc, err := migrationCheckpoint(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "checkpoint: %v\n", err)
 		os.Exit(2)
 	}
 
@@ -63,11 +68,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	kind, loc, err := ownerattr.ParseCheckpointURI(cfg.MigrateCheckpointURI)
-	if err != nil {
-		logger.Error("checkpoint uri", "err", err)
-		os.Exit(2)
-	}
 	store, err := openCheckpointStore(client, kind, loc)
 	if err != nil {
 		logger.Error("checkpoint store", "err", err)
@@ -107,52 +107,67 @@ func main() {
 	})
 	incidents.SetDryRun(*dryRun)
 
-	marker, err := completionMarker(client, cfg, kind, loc)
-	if err != nil {
-		logger.Error("completion marker", "err", err)
-		os.Exit(2)
-	}
-
-	summary, runErr := ownerattr.Run(ctx, ownerattr.Options{
+	opts := ownerattr.Options{
 		DryRun:       *dryRun,
 		PageSize:     *pageSize,
 		ResumeCursor: *cursorFlag,
 		Store:        store,
 		Reconciler:   incidents,
-		Marker:       marker,
 		Logger:       logger,
-	})
-
-	descCtx, descCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	after, descErr := ddbadapter.RequireIncidentOwnerIndexesActive(descCtx, client, cfg.DynamoDBIncidentsTable)
-	descCancel()
-	if descErr != nil {
-		logger.Error("post-migration describe", "err", descErr)
 	}
-	args := []any{
+	var counts ddbadapter.IncidentOwnerCounts
+	if cfg.DynamoDBLocal {
+		opts.Marker, err = localCompletionMarker(client, cfg, kind, loc)
+	} else {
+		opts.Dataset, err = ddbadapter.MigrationDataset(ctx, client, cfg.DynamoDBMonitorsTable, cfg.DynamoDBIncidentsTable)
+		opts.Version = ddbadapter.IncidentMigrationVersion
+		if err == nil && !opts.DryRun {
+			var attempt string
+			attempt, err = incidents.BeginIncidentMigration(ctx, opts.Dataset)
+			opts.Marker = ownerattr.MarkerFunc(func(ctx context.Context, _ ownerattr.Summary) error {
+				var verifyErr error
+				counts, verifyErr = incidents.VerifyAndMarkIncidentMigration(ctx, cfg.DynamoDBMonitorsTable, opts.Dataset, attempt, opts.PageSize)
+				return verifyErr
+			})
+		}
+	}
+	if err != nil {
+		logger.Error("initialize incident migration", "err", err)
+		os.Exit(1)
+	}
+	summary, runErr := ownerattr.Run(ctx, opts)
+	logger.Info("migration summary",
 		"examined", summary.Examined,
 		"updated", summary.Updated,
 		"unattributable", summary.Unattributable,
 		"conflicts", summary.Conflicts,
-		"cursor", summary.Cursor,
+		"hasCursor", summary.Cursor != "",
 		"completed", summary.Completed,
 		"dryRun", summary.DryRun,
-	}
-	if descErr == nil {
-		args = append(args,
-			"tableItemCount", after.ItemCount,
-			"ownerOpenedAtItemCount", after.Count(ddbadapter.IncidentOwnerIndexName),
-			"ownerOpenItemCount", after.Count(ddbadapter.IncidentOpenOwnerIndexName),
-			"itemCountNote", "DescribeTable ItemCount is approximate",
-		)
-	}
-	logger.Info("migration summary", args...)
+		"verified", !cfg.DynamoDBLocal && summary.Completed,
+		"verifiedOwners", counts.Owned,
+		"verifiedOpen", counts.Open,
+	)
 	platformotel.ObserveMigrationProgress(context.Background(),
 		int64(summary.Examined), int64(summary.Updated), int64(summary.Conflicts))
 	if runErr != nil {
 		logger.Error("migration failed", "err", runErr)
 		os.Exit(1)
 	}
+}
+
+func migrationCheckpoint(cfg config.Config) (ownerattr.Kind, string, error) {
+	if cfg.Hosted && (cfg.DynamoDBLocal || cfg.DynamoDBEndpoint != "") {
+		return "", "", fmt.Errorf("hosted migration requires production DynamoDB")
+	}
+	kind, loc, err := ownerattr.ParseCheckpointURI(cfg.MigrateCheckpointURI)
+	if err != nil {
+		return "", "", err
+	}
+	if !cfg.DynamoDBLocal && (kind != ownerattr.KindDynamoDB || loc != cfg.DynamoDBIncidentsTable) {
+		return "", "", fmt.Errorf("hosted migration requires the incidents table as its checkpoint store")
+	}
+	return kind, loc, nil
 }
 
 func openCheckpointStore(client *dynamodb.Client, kind ownerattr.Kind, loc string) (ownerattr.Store, error) {
@@ -170,7 +185,7 @@ func openCheckpointStore(client *dynamodb.Client, kind ownerattr.Kind, loc strin
 	}
 }
 
-func completionMarker(client *dynamodb.Client, cfg config.Config, kind ownerattr.Kind, loc string) (ownerattr.CompletionMarker, error) {
+func localCompletionMarker(client *dynamodb.Client, cfg config.Config, kind ownerattr.Kind, loc string) (ownerattr.CompletionMarker, error) {
 	tables := []string{cfg.DynamoDBIncidentsTable}
 	if kind == ownerattr.KindDynamoDB && loc != cfg.DynamoDBIncidentsTable {
 		tables = append(tables, loc)
@@ -208,6 +223,8 @@ func (s ddbCheckpointStore) Load(ctx context.Context) (ownerattr.Checkpoint, boo
 		return ownerattr.Checkpoint{}, false, err
 	}
 	return ownerattr.Checkpoint{
+		Dataset:        rec.Dataset,
+		Version:        rec.Version,
 		Cursor:         rec.Cursor,
 		Examined:       rec.Examined,
 		Updated:        rec.Updated,
@@ -221,6 +238,8 @@ func (s ddbCheckpointStore) Load(ctx context.Context) (ownerattr.Checkpoint, boo
 
 func (s ddbCheckpointStore) Save(ctx context.Context, cp ownerattr.Checkpoint) error {
 	return s.inner.SaveCheckpoint(ctx, ddbadapter.MigrationRecord{
+		Dataset:        cp.Dataset,
+		Version:        cp.Version,
 		Cursor:         cp.Cursor,
 		Examined:       cp.Examined,
 		Updated:        cp.Updated,

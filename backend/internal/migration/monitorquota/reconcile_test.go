@@ -1,85 +1,77 @@
-package monitorquota_test
+package monitorquota
 
 import (
 	"context"
-	"sync"
+	"errors"
 	"testing"
-
-	"github.com/joseernestoRH/heimdall/backend/internal/migration/monitorquota"
 )
 
-type memStore struct {
-	mu      sync.Mutex
-	counts  map[string]int
-	written map[string]int
-	marked  int
+type fakeStore struct{ begins, steps int }
+
+func (s *fakeStore) Begin(_ context.Context, o Options, policy string) (Checkpoint, error) {
+	s.begins++
+	return Checkpoint{Policy: policy, Version: Version, Dataset: o.Dataset, Run: "r", Fence: "f", Phase: Count}, nil
 }
 
-func (m *memStore) CountMonitorsByOwner(context.Context) (map[string]int, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make(map[string]int, len(m.counts))
-	for k, v := range m.counts {
-		out[k] = v
+func (s *fakeStore) Step(_ context.Context, c Checkpoint, _ int, dry bool) (Checkpoint, error) {
+	s.steps++
+	if dry && c.Fence != "" {
+		return c, errors.New("unexpected write fence")
 	}
-	return out, nil
+	c.Page++
+	c.Phase = []string{Count, Publish, Recount, Verify, Complete}[c.Page]
+	return c, nil
 }
 
-func (m *memStore) WriteOwnerQuota(_ context.Context, ownerID string, n int, dryRun bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.written == nil {
-		m.written = make(map[string]int)
+func TestMaintenanceRecheckedAndBounded(t *testing.T) {
+	opts := Options{Dataset: "tables", PageSize: 10, MaxPages: 4}
+	s := new(fakeStore)
+	ctx := context.Background()
+	if _, err := Run(ctx, s, opts); err == nil || s.begins != 0 {
+		t.Fatal("ran without exclusive maintenance")
 	}
-	if !dryRun {
-		m.written[ownerID] = n
+	opts.DryRun = true
+	c, err := Run(ctx, s, opts)
+	if err != nil || s.begins != 0 || c.Verified(opts.Dataset) {
+		t.Fatalf("dry: %+v %v", c, err)
 	}
-	return nil
-}
-
-func (m *memStore) MarkQuotaCounted(_ context.Context, ownerIDs []string, dryRun bool) (int, error) {
-	if dryRun {
-		return 0, nil
+	opts.DryRun = false
+	s = new(fakeStore)
+	opts.Fence = func(context.Context) (string, error) {
+		if s.steps == 3 {
+			return "changed", nil
+		}
+		return "policy", nil
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	n := 0
-	for _, owner := range ownerIDs {
-		n += m.counts[owner]
+	c, err = Run(ctx, s, opts)
+	if err == nil || c.Phase != Verify || s.steps != 3 {
+		t.Fatalf("policy change: %+v %v", c, err)
 	}
-	m.marked = n
-	return n, nil
-}
-
-func TestRun_WritesCounters(t *testing.T) {
-	t.Parallel()
-	store := &memStore{counts: map[string]int{"owner-a": 3, "owner-b": 1}}
-	res, err := monitorquota.Run(context.Background(), store, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Owners != 2 || res.Monitors != 4 || res.CountersWritten != 2 {
-		t.Fatalf("result=%+v", res)
-	}
-	if store.written["owner-a"] != 3 || store.written["owner-b"] != 1 {
-		t.Fatalf("written=%v", store.written)
-	}
-	if store.marked != 4 {
-		t.Fatalf("marked=%d", store.marked)
+	s = new(fakeStore)
+	opts.MaxPages = 1
+	if _, err := Run(ctx, s, opts); !errors.Is(err, ErrPaused) || s.steps != 1 {
+		t.Fatal("page budget not enforced")
 	}
 }
 
-func TestRun_DryRunSkipsWrites(t *testing.T) {
-	t.Parallel()
-	store := &memStore{counts: map[string]int{"owner-a": 2}}
-	res, err := monitorquota.Run(context.Background(), store, true, nil)
-	if err != nil {
-		t.Fatal(err)
+func TestVerifiedRequiresCompleteEvidence(t *testing.T) {
+	valid := Checkpoint{Version: Version, Dataset: "tables", Policy: "revision", Run: "run", Fence: "fence", Phase: Complete, Page: 4}
+	if !valid.Verified("tables") {
+		t.Fatal("empty installation")
 	}
-	if !res.DryRun || res.CountersWritten != 1 {
-		t.Fatalf("result=%+v", res)
-	}
-	if len(store.written) != 0 || store.marked != 0 {
-		t.Fatalf("wrote=%v marked=%d", store.written, store.marked)
+	for _, change := range []func(*Checkpoint){
+		func(c *Checkpoint) { c.Version = "old" },
+		func(c *Checkpoint) { c.Dataset = "other" },
+		func(c *Checkpoint) { c.Cursor = "partial" },
+		func(c *Checkpoint) { c.Monitors = 1 },
+		func(c *Checkpoint) { c.Counters = 1 },
+		func(c *Checkpoint) { c.Phase = Count },
+		func(c *Checkpoint) { c.Policy = "" },
+	} {
+		bad := valid
+		change(&bad)
+		if bad.Verified("tables") {
+			t.Fatalf("accepted %+v", bad)
+		}
 	}
 }

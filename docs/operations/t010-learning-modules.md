@@ -15,7 +15,7 @@
 **Exercise:** quota returns `ErrQuotaExceeded`; SSRF suite retained from T005.
 
 ## C — Migration / PITR / timeline completeness
-**Pattern:** CLI dry-run + durable checkpoint (`HEIMDALL_MIGRATE_CHECKPOINT_URI`) + deadline; `/health/ready` stays closed while `HEIMDALL_MIGRATION_REQUIRED=true` until the marker exists.  
+**Pattern:** CLI dry-run + durable checkpoints + deadline; hosted readiness requires verified incident-owner and monitor-quota proofs for the current physical tables.
 **Alternatives:** startup Scan only (rejected for production); log-only cursor (lost on restart).  
 **Spring/Java analogy:** Liquibase schema + separate data job.  
 **Code:** `cmd/heimdall-migrate-incident-owners`, `internal/migration/ownerattr`, `backend/Dockerfile`.  

@@ -21,7 +21,7 @@ Replace `image:` with an immutable digest before a cluster pull. The `:local` ta
 
 The API Deployment is `replicas: 1` with `strategy: Recreate`. Kubernetes deletes the existing pod before creating the replacement, so two schedulers do not run together. Do not raise the API replica count. The console Deployment stays at one replica in this minimal set and still uses a rolling update with `maxSurge: 0` and `maxUnavailable: 1`; extra console replicas would not start another scheduler.
 
-`HEIMDALL_MIGRATION_REQUIRED=true` (ConfigMap) keeps `/health/ready` 503 and **defers** the in-process scheduler, outbox, and incident reconciler until the incident-owner migration marker exists. `/health/live` stays up. Run the one-shot job from the same OCI image:
+Hosted mode requires verified proofs from both `/heimdall-migrate-incident-owners` and `/heimdall-reconcile-monitor-quota`, regardless of `HEIMDALL_MIGRATION_REQUIRED`. Until then, `/health/ready` and protected operations return 503 and workers stay stopped. `/health/live` stays up. Use the same immutable image, separate offline job identities and [exclusive maintenance](../../docs/operations/runbooks.md). An incident dry-run alone is not completion:
 
 ```bash
 # After images are loaded locally — plan-only; do not apply a live cluster Job without José's approval.

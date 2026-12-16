@@ -26,6 +26,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
+	"github.com/joseernestoRH/heimdall/backend/internal/migration/monitorquota"
 	"github.com/joseernestoRH/heimdall/backend/internal/migration/ownerattr"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/clock"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/config"
@@ -49,6 +50,10 @@ func run() error {
 	if err := cfg.ValidateDevOwnerAuthBinding(); err != nil {
 		return err
 	}
+	if cfg.Hosted && (cfg.DynamoDBLocal || !cfg.UsesDynamoDBMonitorStore() || cfg.DynamoDBEndpoint != "") {
+		return errors.New("hosted migrations require production DynamoDB")
+	}
+	cfg.MigrationRequired = requiresMigrations(cfg)
 	if cfg.WebhookURL != "" {
 		if err := netpolicy.ValidateMonitorURL(cfg.WebhookURL); err != nil {
 			return fmt.Errorf("%s: %w", "HEIMDALL_WEBHOOK_URL", err)
@@ -242,16 +247,19 @@ func run() error {
 		})
 	}
 
-	if cfg.MigrationRequired && !srv.Ready() {
-		logger.Warn("readiness closed until incident-owner migration is complete; scheduler deferred",
-			"migrationRequired", true,
-			"completedEnv", cfg.MigrationCompleted,
-			"markerPath", cfg.MigrationMarkerPath,
-			"checkpointURI", cfg.MigrateCheckpointURI,
-		)
-		go watchMigrationReady(rootCtx, ownerattr.ReadyPollInterval, srv, readyCheck, logger, &acceptReady, startSchedulerWorkers)
-	} else {
+	if srv.Ready() {
 		startSchedulerWorkers()
+	} else {
+		logger.Warn("readiness closed until migrations are verified; scheduler deferred")
+	}
+	if cfg.MigrationRequired {
+		// Keep the watcher in the wait group while it can still launch workers.
+		// Loss of previously verified evidence closes admission and drains the
+		// process. Its replacement starts behind the same closed gate.
+		track("migration gate", func() error {
+			watchMigrationReady(rootCtx, ownerattr.ReadyPollInterval, srv, readyCheck, logger, &acceptReady, startSchedulerWorkers)
+			return nil
+		})
 	}
 
 	logger.Info("runtime ready",
@@ -435,13 +443,41 @@ func newMembershipStore(ctx context.Context, cfg config.Config, logger *slog.Log
 	ms := ddbadapter.NewMembershipStore(client, cfg.DynamoDBMembershipsTable)
 	// Env grants seed memory. On DynamoDB they sync only during local demo startup.
 	// Hosted reads the table and does not write this list.
-	if cfg.DynamoDBLocal && cfg.DemoLab {
+	if cfg.DynamoDBLocal && cfg.DemoLab && !cfg.Hosted {
+		if !clientSettings.IsLocalFixture() {
+			return nil, errors.New("demo quota setup requires isolated DynamoDB Local")
+		}
 		for _, g := range cfg.Memberships {
 			if err := ms.Put(ctx, g.Subject, g.OwnerID, g.Role); err != nil {
 				return nil, fmt.Errorf("sync demo membership: %w", err)
 			}
 		}
 		logger.Info("demo memberships synced into dynamodb", "grants", len(cfg.Memberships))
+		// The isolated demo has no operator to provision its first owners.
+		// Run the same bounded conversion before serving the seed, never on POST.
+		repo, err := ddbadapter.NewMonitorRepository(client, cfg.DynamoDBMonitorsTable)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		dataset, err := ddbadapter.MigrationDataset(ctx, client, cfg.DynamoDBMonitorsTable, cfg.DynamoDBMembershipsTable)
+		if err != nil {
+			return nil, err
+		}
+		verified, err := repo.VerifiedQuotaMigration(ctx, dataset)
+		if err != nil {
+			return nil, err
+		}
+		if !verified {
+			_, err = monitorquota.Run(ctx, repo, monitorquota.Options{
+				Dataset: dataset, Memberships: cfg.DynamoDBMembershipsTable, PageSize: 25, MaxPages: 100,
+				Fence: func(context.Context) (string, error) { return "dynamodb-local", nil },
+			})
+			if err != nil {
+				return nil, fmt.Errorf("initialize demo quotas: %w", err)
+			}
+		}
 	} else if len(cfg.Memberships) > 0 {
 		logger.Warn("ignoring HEIMDALL_MEMBERSHIPS; DynamoDB membership rows are authoritative", "grants", len(cfg.Memberships))
 	}
@@ -498,6 +534,9 @@ func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger
 	monitors, err := ddbadapter.NewMonitorRepository(client, cfg.DynamoDBMonitorsTable)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	if requiresMigrations(cfg) {
+		monitors.RequireVerifiedMigrations(cfg.DynamoDBIncidentsTable)
 	}
 	checks, err := ddbadapter.NewCheckRepository(client, cfg.DynamoDBChecksTable)
 	if err != nil {

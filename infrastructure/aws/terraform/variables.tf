@@ -132,6 +132,6 @@ variable "memberships" {
 
 variable "migration_required" {
   type        = bool
-  description = "HEIMDALL_MIGRATION_REQUIRED on the API task. Keep true until the incident-owner migrate job writes its marker."
+  description = "Explicit migration gate on the API task. Hosted mode always requires verified incident-owner and quota migrations."
   default     = true
 }

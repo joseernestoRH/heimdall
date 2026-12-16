@@ -159,11 +159,39 @@ data "aws_iam_policy_document" "api_task" {
     resources = concat(local.table_arns, local.index_arns)
   }
 
+  # The API may read/condition-check migration evidence but cannot attest
+  # completion. Only the separately authorized offline jobs write these keys.
+  statement {
+    sid       = "ProtectMigrationEvidence"
+    effect    = "Deny"
+    actions   = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
+    resources = [var.monitors_table_arn, var.incidents_table_arn]
+    condition {
+      test     = "ForAnyValue:StringLike"
+      variable = "dynamodb:LeadingKeys"
+      values   = ["MIGRATION#*"]
+    }
+  }
+
+  # Normal reservations use conditional UpdateItem, never PutItem/DeleteItem.
+  statement {
+    sid       = "ProtectQuotaProvisioning"
+    effect    = "Deny"
+    actions   = ["dynamodb:PutItem", "dynamodb:DeleteItem"]
+    resources = [var.monitors_table_arn]
+    condition {
+      test     = "ForAnyValue:StringLike"
+      variable = "dynamodb:LeadingKeys"
+      values   = ["QUOTA#*", "QUOTA-OWNER#*"]
+    }
+  }
+
   # Owner grants are read on each authenticated request. Writes stay outside the API task.
   statement {
     sid    = "MembershipRead"
     effect = "Allow"
     actions = [
+      "dynamodb:DescribeTable",
       "dynamodb:GetItem",
       "dynamodb:Query",
     ]

@@ -77,23 +77,7 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 			}
 			return created, nil
 		}
-		// Fallback for adapters without atomic quota: count then create.
-		n := 0
-		cursor := ""
-		for {
-			page, err := uc.repo.ListByOwner(ctx, created.OwnerID, ports.MaxMonitorListLimit, cursor)
-			if err != nil {
-				return monitor.Monitor{}, err
-			}
-			n += len(page.Items)
-			if n >= uc.maxPerOwner {
-				return monitor.Monitor{}, ports.ErrQuotaExceeded
-			}
-			if page.NextCursor == "" {
-				break
-			}
-			cursor = page.NextCursor
-		}
+		return monitor.Monitor{}, errors.New("configured quota requires atomic repository support")
 	}
 
 	if err := uc.repo.Create(ctx, created); err != nil {

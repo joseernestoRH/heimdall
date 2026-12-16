@@ -88,8 +88,14 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 	}
 
 	s.httpServer = &stdhttp.Server{
-		Addr:              addr,
-		Handler:           otel.WrapHTTP(mux),
+		Addr: addr,
+		Handler: otel.WrapHTTP(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+			if !s.Ready() && r.URL.Path != "/health/live" && r.URL.Path != "/health/ready" {
+				writeHealthJSON(w, stdhttp.StatusServiceUnavailable, statusResponse{Status: "not_ready"})
+				return
+			}
+			mux.ServeHTTP(w, r)
+		})),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,

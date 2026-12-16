@@ -125,6 +125,92 @@ func TestRunDoesNotCheckpointFailedPage(t *testing.T) {
 	}
 }
 
+func TestHostedResumeRequiresMatchingWriteCheckpoint(t *testing.T) {
+	ctx := context.Background()
+	valid := Checkpoint{Dataset: "tables", Version: "v1", Cursor: "resume", Examined: 2, Updated: 1}
+	for _, tc := range []struct {
+		name string
+		edit func(*Checkpoint)
+		flag string
+	}{
+		{"physical tables", func(c *Checkpoint) { c.Dataset = "other" }, ""},
+		{"old version", func(c *Checkpoint) { c.Version = "old" }, ""},
+		{"unresolved", func(c *Checkpoint) { c.Conflicts = 1 }, ""},
+		{"dry run cursor", func(c *Checkpoint) { c.DryRun = true }, "resume"},
+		{"completed cursor", func(c *Checkpoint) { c.Completed = true }, "resume"},
+		{"override", func(*Checkpoint) {}, "foreign"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cp := valid
+			tc.edit(&cp)
+			store := &MemoryStore{cp: cp, found: true}
+			sum, err := Run(ctx, Options{
+				Dataset: "tables", Version: "v1", Store: store, ResumeCursor: tc.flag,
+				Reconciler: reconcilerFunc(func(context.Context, string, int) (ports.IncidentOwnerReconcilePage, error) {
+					t.Fatal("used invalid checkpoint")
+					return ports.IncidentOwnerReconcilePage{}, nil
+				}),
+				Marker: MarkerFunc(func(context.Context, Summary) error {
+					t.Fatal("marked invalid checkpoint")
+					return nil
+				}),
+			})
+			if err == nil || sum.Completed || store.cp != cp {
+				t.Fatalf("invalid resume: %+v err=%v", sum, err)
+			}
+		})
+	}
+
+	file := FileStore{Path: filepath.Join(t.TempDir(), "foreign.json")}
+	if err := file.Save(ctx, valid); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := resumeFrom(ctx, Options{Dataset: "tables", Version: "v1", Store: file, Marker: FileMarker{Path: file.Path}}); err == nil {
+		t.Fatal("local file accepted for hosted resume")
+	}
+	store := &MemoryStore{cp: valid, found: true}
+	script := &scripted{pages: []scriptPage{
+		{cursor: "", page: ports.IncidentOwnerReconcilePage{Examined: 5}},
+		{cursor: "resume", page: ports.IncidentOwnerReconcilePage{Examined: 1, Conflicts: 1, NextCursor: "bad"}},
+		{cursor: "resume", page: ports.IncidentOwnerReconcilePage{Examined: 1, Updated: 1}},
+	}}
+	verifyErr := errors.New("verification failed")
+	calls := 0
+	opts := Options{Dataset: "tables", Version: "v1", DryRun: true, Store: store, Reconciler: script,
+		Marker: MarkerFunc(func(context.Context, Summary) error {
+			calls++
+			return verifyErr
+		}),
+	}
+	if sum, err := Run(ctx, opts); err != nil || sum.Examined != 5 || sum.Completed || calls != 0 || store.cp != valid {
+		t.Fatalf("dry-run changed pending write pass: %+v err=%v", sum, err)
+	}
+	opts.DryRun = false
+	if sum, err := Run(ctx, opts); !errors.Is(err, ErrUnresolvedConflicts) || sum.Completed || calls != 0 || store.cp != valid {
+		t.Fatalf("conflicting page advanced: %+v err=%v", sum, err)
+	}
+	if sum, err := Run(ctx, opts); !errors.Is(err, verifyErr) || sum.Completed || calls != 1 || sum.Examined != 3 ||
+		store.cp.Dataset != opts.Dataset || store.cp.Version != opts.Version || store.cp.Cursor != "" {
+		t.Fatalf("failed verification: %+v err=%v checkpoint=%+v", sum, err, store.cp)
+	}
+}
+
+func TestCancellationAfterLastPageDoesNotPublish(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sum, err := Run(ctx, Options{
+		Dataset: "tables", Version: "v1", Store: &MemoryStore{},
+		Reconciler: &scripted{pages: []scriptPage{{}}, cancel: cancel, cancelAfter: 1},
+		Marker: MarkerFunc(func(context.Context, Summary) error {
+			t.Fatal("published after cancellation")
+			return nil
+		}),
+	})
+	if !errors.Is(err, context.Canceled) || sum.Completed {
+		t.Fatalf("canceled run: %+v err=%v", sum, err)
+	}
+}
+
 type scriptPage struct {
 	cursor string
 	page   ports.IncidentOwnerReconcilePage

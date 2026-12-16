@@ -60,6 +60,10 @@ func (f MarkerFunc) MarkCompleted(ctx context.Context, summary Summary) error {
 
 // Options configures one migration invocation.
 type Options struct {
+	// Dataset and Version bind hosted resumes to a physical table pair and
+	// migration algorithm. Both are empty only for local development.
+	Dataset      string
+	Version      string
 	DryRun       bool
 	PageSize     int
 	ResumeCursor string
@@ -72,8 +76,8 @@ type Options struct {
 
 // Run scans until the cursor is exhausted, saving a checkpoint after every
 // successfully resolved page. An incomplete checkpoint is the resume point.
-// A completed checkpoint starts a fresh idempotent run. --resume-cursor, when
-// set, replaces the stored cursor.
+// A completed checkpoint starts a fresh idempotent run. Dry runs never
+// consume or replace a checkpoint.
 func Run(ctx context.Context, opts Options) (Summary, error) {
 	if opts.Store == nil {
 		return Summary{}, fmt.Errorf("migration checkpoint store is required")
@@ -89,15 +93,14 @@ func Run(ctx context.Context, opts Options) (Summary, error) {
 		now = func() time.Time { return time.Now().UTC() }
 	}
 
-	stored, found, err := opts.Store.Load(ctx)
+	cursor, stats, resumed, err := resumeFrom(ctx, opts)
 	if err != nil {
-		return Summary{}, fmt.Errorf("load checkpoint: %w", err)
+		return Summary{}, err
 	}
-	cursor, stats, resumed := resumeFrom(found, stored, opts.DryRun, opts.ResumeCursor)
 	if opts.Logger != nil {
 		opts.Logger.Info("migration checkpoint",
 			"resumed", resumed,
-			"cursor", cursor,
+			"hasCursor", cursor != "",
 			"examined", stats.examined,
 			"updated", stats.updated,
 			"unattributable", stats.unattributable,
@@ -115,13 +118,19 @@ func Run(ctx context.Context, opts Options) (Summary, error) {
 			return stats.summary(cursor, false, opts.DryRun), err
 		}
 		stats.add(page)
+		// Do not advance a hosted checkpoint past an unresolved page.
+		if opts.Dataset != "" && stats.conflicts != 0 {
+			return stats.summary(cursor, false, opts.DryRun), ErrUnresolvedConflicts
+		}
 		next := page.NextCursor
 		if next != "" && next == cursor {
-			return stats.summary(cursor, false, opts.DryRun), fmt.Errorf("incident owner reconcile repeated cursor %q", cursor)
+			return stats.summary(cursor, false, opts.DryRun), fmt.Errorf("incident owner reconcile repeated cursor")
 		}
 		done := next == ""
 		completed := done && !opts.DryRun && stats.conflicts == 0
 		cp := Checkpoint{
+			Dataset:        opts.Dataset,
+			Version:        opts.Version,
 			Cursor:         next,
 			Examined:       stats.examined,
 			Updated:        stats.updated,
@@ -131,8 +140,10 @@ func Run(ctx context.Context, opts Options) (Summary, error) {
 			DryRun:         opts.DryRun,
 			UpdatedAt:      now().UTC(),
 		}
-		if err := saveCheckpoint(ctx, opts.Store, cp); err != nil {
-			return stats.summary(next, false, opts.DryRun), fmt.Errorf("save checkpoint: %w", err)
+		if !opts.DryRun {
+			if err := saveCheckpoint(ctx, opts.Store, cp); err != nil {
+				return stats.summary(next, false, opts.DryRun), fmt.Errorf("save checkpoint: %w", err)
+			}
 		}
 		if opts.Logger != nil {
 			opts.Logger.Info("migrate page",
@@ -140,7 +151,7 @@ func Run(ctx context.Context, opts Options) (Summary, error) {
 				"updated", page.Updated,
 				"unattributable", page.SkippedUnattributable,
 				"conflicts", page.Conflicts,
-				"next", next,
+				"hasNext", next != "",
 				"dryRun", opts.DryRun,
 			)
 		}
@@ -158,11 +169,13 @@ func Run(ctx context.Context, opts Options) (Summary, error) {
 		return sum, fmt.Errorf("%w: conflicts=%d unattributable=%d updated=%d examined=%d",
 			ErrUnresolvedConflicts, sum.Conflicts, sum.Unattributable, sum.Updated, sum.Examined)
 	}
+	if err := ctx.Err(); err != nil {
+		sum.Completed = false
+		return sum, err
+	}
 	if opts.Marker != nil {
-		markCtx, markCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		err := opts.Marker.MarkCompleted(markCtx, sum)
-		markCancel()
-		if err != nil {
+		if err := opts.Marker.MarkCompleted(ctx, sum); err != nil {
+			sum.Completed = false
 			return sum, fmt.Errorf("write migration marker: %w", err)
 		}
 	}
@@ -203,30 +216,51 @@ func (t tally) summary(cursor string, completed, dryRun bool) Summary {
 	}
 }
 
-// resumeFrom chooses the cursor and cumulative stats for this invocation.
-// An incomplete checkpoint with a cursor resumes that run. A finished
-// checkpoint starts over so an idempotent re-run does not double-count.
-// flag, when non-empty, replaces the cursor; stats are kept only when the
-// flag matches the stored cursor and the dry-run mode matches.
-func resumeFrom(found bool, stored Checkpoint, dryRun bool, flag string) (cursor string, stats tally, resumed bool) {
-	if found && stored.Cursor != "" && !stored.Completed {
+func resumeFrom(ctx context.Context, opts Options) (cursor string, stats tally, resumed bool, err error) {
+	if (opts.Dataset == "") != (opts.Version == "") {
+		return "", tally{}, false, errors.New("migration dataset and version must be supplied together")
+	}
+	if opts.DryRun {
+		if opts.ResumeCursor != "" {
+			return "", tally{}, false, errors.New("dry runs must scan from the beginning")
+		}
+		return "", tally{}, false, nil
+	}
+	if opts.Dataset != "" {
+		if opts.Marker == nil {
+			return "", tally{}, false, errors.New("hosted migration requires verification")
+		}
+		switch opts.Store.(type) {
+		case FileStore, *FileStore:
+			return "", tally{}, false, errors.New("a file cannot resume a hosted migration")
+		}
+	}
+	stored, found, err := opts.Store.Load(ctx)
+	if err != nil {
+		return "", tally{}, false, fmt.Errorf("load checkpoint: %w", err)
+	}
+	if found && stored.Cursor != "" && !stored.Completed && !stored.DryRun {
+		if stored.Dataset != opts.Dataset || stored.Version != opts.Version {
+			return "", tally{}, false, errors.New("checkpoint dataset or version mismatch; archive the old checkpoint before restarting")
+		}
+		if opts.Dataset != "" && (stored.Conflicts != 0 || stored.Examined < 0 || stored.Updated < 0 ||
+			stored.Unattributable < 0 || stored.Updated > stored.Examined-stored.Unattributable) {
+			return "", tally{}, false, errors.New("invalid incident migration checkpoint counts")
+		}
 		cursor = stored.Cursor
 		resumed = true
-		if stored.DryRun == dryRun {
-			stats = tally{
-				examined:       stored.Examined,
-				updated:        stored.Updated,
-				unattributable: stored.Unattributable,
-				conflicts:      stored.Conflicts,
-			}
+		stats = tally{
+			examined:       stored.Examined,
+			updated:        stored.Updated,
+			unattributable: stored.Unattributable,
+			conflicts:      stored.Conflicts,
 		}
 	}
-	if flag != "" {
-		if flag != cursor {
-			stats = tally{}
+	if opts.ResumeCursor != "" && opts.ResumeCursor != cursor {
+		if opts.Dataset != "" {
+			return "", tally{}, false, errors.New("resume cursor does not match a pending checkpoint")
 		}
-		cursor = flag
-		resumed = true
+		return opts.ResumeCursor, tally{}, true, nil
 	}
-	return cursor, stats, resumed
+	return cursor, stats, resumed, nil
 }

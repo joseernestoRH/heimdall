@@ -29,6 +29,8 @@ const (
 
 // Checkpoint is the durable cursor and cumulative page stats for one run.
 type Checkpoint struct {
+	Dataset        string    `json:"dataset,omitempty"`
+	Version        string    `json:"version,omitempty"`
 	Cursor         string    `json:"cursor"`
 	Examined       int       `json:"examined"`
 	Updated        int       `json:"updated"`

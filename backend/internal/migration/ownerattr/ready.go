@@ -18,7 +18,7 @@ type MarkerReader interface {
 	MigrationMarkerPresent(ctx context.Context) (bool, error)
 }
 
-// ReadyQuery is the startup readiness gate for incident-owner migration.
+// ReadyQuery contains compatibility signals for local development only.
 type ReadyQuery struct {
 	Required      bool
 	CompletedEnv  bool
@@ -37,7 +37,8 @@ func InitialReady(required, satisfied bool) bool {
 	return satisfied
 }
 
-// Satisfied reports whether the migration gate may open.
+// Satisfied reports whether the local migration gate may open. Hosted
+// readiness must instead check durable, physical-dataset-bound evidence.
 // When Required is false the process is ready. Otherwise any one of
 // HEIMDALL_MIGRATION_COMPLETED, a marker file, a completed checkpoint file,
 // or a DynamoDB marker item is enough.

@@ -2,6 +2,7 @@ package dynamodb
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"strings"
@@ -22,11 +23,20 @@ const (
 	// MigrationMarkerSK is the range key of the completion marker.
 	MigrationMarkerSK = "MARKER"
 
+	// IncidentMigrationVersion changes when the hosted verification contract changes.
+	IncidentMigrationVersion = "incident-owners/v1"
 	migrationStatusCompleted = "completed"
+	migrationStatusRunning   = "running"
+	migrationStatusVerified  = "verified"
 )
 
 // MigrationRecord is the checkpoint or marker payload stored in DynamoDB.
 type MigrationRecord struct {
+	Dataset        string
+	Version        string
+	attempt        string
+	owners         int
+	open           int
 	Cursor         string
 	Examined       int
 	Updated        int
@@ -41,6 +51,11 @@ type migrationItem struct {
 	MonitorID      string `dynamodbav:"monitorId"`
 	IncidentSK     string `dynamodbav:"incidentSk"`
 	Kind           string `dynamodbav:"kind"`
+	Dataset        string `dynamodbav:"dataset,omitempty"`
+	Version        string `dynamodbav:"migrationVersion,omitempty"`
+	Attempt        string `dynamodbav:"attempt,omitempty"`
+	Owners         int    `dynamodbav:"verifiedOwners"`
+	Open           int    `dynamodbav:"verifiedOpen"`
 	Cursor         string `dynamodbav:"cursor,omitempty"`
 	Examined       int    `dynamodbav:"examined"`
 	Updated        int    `dynamodbav:"updated"`
@@ -78,6 +93,9 @@ func (s *MigrationStore) LoadCheckpoint(ctx context.Context) (MigrationRecord, b
 	if err != nil || !found {
 		return MigrationRecord{}, false, err
 	}
+	if item.Kind != "checkpoint" || item.Status != "" || item.MonitorID != MigrationPartitionValue || item.IncidentSK != MigrationCheckpointSK {
+		return MigrationRecord{}, false, errors.New("invalid incident migration checkpoint")
+	}
 	return item.record(), true, nil
 }
 
@@ -86,10 +104,11 @@ func (s *MigrationStore) SaveCheckpoint(ctx context.Context, rec MigrationRecord
 	return s.put(ctx, MigrationCheckpointSK, "checkpoint", "", rec)
 }
 
-// PutMarker writes the completion marker used by the API readiness gate.
+// PutMarker writes only a local compatibility marker, never a hosted proof.
 func (s *MigrationStore) PutMarker(ctx context.Context, rec MigrationRecord) error {
-	rec.Completed = true
-	rec.DryRun = false
+	if !rec.Completed || rec.DryRun || rec.Cursor != "" || rec.Conflicts != 0 {
+		return errors.New("cannot mark an incomplete incident migration")
+	}
 	return s.put(ctx, MigrationMarkerSK, "marker", migrationStatusCompleted, rec)
 }
 
@@ -99,7 +118,48 @@ func (s *MigrationStore) MarkerPresent(ctx context.Context) (bool, error) {
 	if err != nil || !found {
 		return false, err
 	}
-	return item.Completed && item.Status == migrationStatusCompleted, nil
+	return item.Completed && !item.DryRun && item.Cursor == "" && item.Conflicts == 0 && item.Status == migrationStatusCompleted, nil
+}
+
+// BeginIncidentMigration invalidates any previous proof before a hosted write
+// pass. A superseded process cannot publish over a newer attempt.
+func (r *IncidentRepository) BeginIncidentMigration(ctx context.Context, dataset string) (string, error) {
+	if strings.TrimSpace(dataset) == "" || r.ownerReconcileDryRun {
+		return "", errors.New("incident migration requires a dataset and write mode")
+	}
+	store := MigrationStore{client: r.client, table: r.incidentsTable}
+	attempt := rand.Text()
+	err := store.put(ctx, MigrationMarkerSK, "marker", migrationStatusRunning, MigrationRecord{
+		Dataset: dataset, Version: IncidentMigrationVersion, attempt: attempt,
+	})
+	return attempt, err
+}
+
+// VerifiedIncidentMigration reads only the authoritative incident table, never
+// an alternate checkpoint location or a local compatibility marker.
+func VerifiedIncidentMigration(ctx context.Context, client *awsdynamodb.Client, incidents, dataset string) (bool, error) {
+	if strings.TrimSpace(dataset) == "" {
+		return false, errors.New("incident migration dataset is empty")
+	}
+	store, err := NewMigrationStore(client, incidents)
+	if err != nil {
+		return false, err
+	}
+	item, found, err := store.get(ctx, MigrationMarkerSK)
+	if err != nil || !found {
+		return false, err
+	}
+	return item.MonitorID == MigrationPartitionValue && item.IncidentSK == MigrationMarkerSK &&
+		item.Kind == "marker" && item.Status == migrationStatusVerified && item.Attempt != "" &&
+		item.record().completeFor(dataset) && item.Open >= 0 && item.Open <= item.Owners &&
+		item.Owners >= item.Updated && item.Owners <= item.Examined-item.Unattributable, nil
+}
+
+func (rec MigrationRecord) completeFor(dataset string) bool {
+	return rec.Dataset == dataset && rec.Version == IncidentMigrationVersion &&
+		rec.Completed && !rec.DryRun && rec.Cursor == "" && rec.Conflicts == 0 &&
+		rec.Examined >= 0 && rec.Updated >= 0 && rec.Unattributable >= 0 &&
+		rec.Updated <= rec.Examined-rec.Unattributable && !rec.UpdatedAt.IsZero()
 }
 
 func (s *MigrationStore) get(ctx context.Context, sk string) (migrationItem, bool, error) {
@@ -118,6 +178,25 @@ func (s *MigrationStore) get(ctx context.Context, sk string) (migrationItem, boo
 	if err := attributevalue.UnmarshalMap(out.Item, &item); err != nil {
 		return migrationItem{}, false, fmt.Errorf("decode migration item %s: %w", sk, err)
 	}
+	// UnmarshalMap otherwise turns absent or NULL fields into safe-looking
+	// zero values (notably conflicts=0 and dryRun=false).
+	if item.Status == migrationStatusVerified || (sk == MigrationCheckpointSK && item.Dataset != "") {
+		for _, field := range []string{"examined", "updated", "unattributable", "conflicts", "verifiedOwners", "verifiedOpen"} {
+			if _, ok := out.Item[field].(*types.AttributeValueMemberN); !ok {
+				return migrationItem{}, false, fmt.Errorf("invalid migration count %s", field)
+			}
+		}
+		for _, field := range []string{"completed", "dryRun"} {
+			if _, ok := out.Item[field].(*types.AttributeValueMemberBOOL); !ok {
+				return migrationItem{}, false, fmt.Errorf("invalid migration flag %s", field)
+			}
+		}
+		if cursor, exists := out.Item["cursor"]; exists {
+			if _, ok := cursor.(*types.AttributeValueMemberS); !ok {
+				return migrationItem{}, false, errors.New("invalid migration cursor")
+			}
+		}
+	}
 	return item, true, nil
 }
 
@@ -130,6 +209,11 @@ func (s *MigrationStore) put(ctx context.Context, sk, kind, status string, rec M
 		MonitorID:      MigrationPartitionValue,
 		IncidentSK:     sk,
 		Kind:           kind,
+		Dataset:        rec.Dataset,
+		Version:        rec.Version,
+		Attempt:        rec.attempt,
+		Owners:         rec.owners,
+		Open:           rec.open,
 		Cursor:         rec.Cursor,
 		Examined:       rec.Examined,
 		Updated:        rec.Updated,
@@ -144,10 +228,19 @@ func (s *MigrationStore) put(ctx context.Context, sk, kind, status string, rec M
 	if err != nil {
 		return fmt.Errorf("encode migration item %s: %w", sk, err)
 	}
-	_, err = s.client.PutItem(ctx, &awsdynamodb.PutItemInput{
+	input := &awsdynamodb.PutItemInput{
 		TableName: aws.String(s.table),
 		Item:      av,
-	})
+	}
+	if status == migrationStatusVerified {
+		input.ConditionExpression = aws.String("#status = :running AND #attempt = :attempt")
+		input.ExpressionAttributeNames = map[string]string{"#status": "status", "#attempt": "attempt"}
+		input.ExpressionAttributeValues = map[string]types.AttributeValue{
+			":running": &types.AttributeValueMemberS{Value: migrationStatusRunning},
+			":attempt": &types.AttributeValueMemberS{Value: rec.attempt},
+		}
+	}
+	_, err = s.client.PutItem(ctx, input)
 	if err != nil {
 		return fmt.Errorf("put migration item %s: %w", sk, err)
 	}
@@ -157,6 +250,8 @@ func (s *MigrationStore) put(ctx context.Context, sk, kind, status string, rec M
 func (item migrationItem) record() MigrationRecord {
 	updated, _ := time.Parse(time.RFC3339Nano, item.UpdatedAt)
 	return MigrationRecord{
+		Dataset:        item.Dataset,
+		Version:        item.Version,
 		Cursor:         item.Cursor,
 		Examined:       item.Examined,
 		Updated:        item.Updated,

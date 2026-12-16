@@ -16,7 +16,7 @@ Set `HEIMDALL_OTEL_ENDPOINT` to an OTLP HTTP URL (`http://collector:4318` or `ht
 
 ## Local load smoke
 
-`.github/workflows/t010-release.yml` job `k6-smoke` runs `loadtests/api-smoke.js` against a loopback API with `HEIMDALL_DEV_OWNER_AUTH=true` (memory store, scheduler on, authenticated list/create/get plus `/health/live`). `loadtests/sample-resources.sh` samples CPU/RSS for the API PID into `resource-sample.json`. Artifacts: `k6-summary` and `resource-sample`. Numbers are that SHA's measurement only — not a staging capacity claim.
+`.github/workflows/t010-release.yml` job `k6-smoke` runs `loadtests/api-smoke.js` against a loopback API with `HEIMDALL_DEV_OWNER_AUTH=true` (memory store, scheduler on, authenticated list/create/get plus `/health/live`). `loadtests/sample-resources.sh` samples CPU/RSS for the API PID into `resource-sample.json`. The `k6-smoke` artifact includes that file, `k6-summary.json` and `k6-console.txt`. Numbers are that SHA's measurement only — not a staging capacity claim.
 
 ## API 5xx / dependency failure
 
@@ -29,69 +29,70 @@ Set `HEIMDALL_OTEL_ENDPOINT` to an OTLP HTTP URL (`http://collector:4318` or `ht
 
 Confirm OIDC issuer/JWKS reachable; never enable `HEIMDALL_DEV_OWNER_AUTH` outside loopback.
 
-## Incident owner migration
+## Migration gate (fresh tables, upgrades and restores)
 
-The API image contains `/heimdall-migrate-incident-owners`. Do not `terraform apply` as part of this job. Run it as a one-shot task with the API task role (Scan, conditional UpdateItem, GetItem, PutItem on the checkpoint item, DescribeTable) and **without** serving traffic from that task.
+Hosted and external DynamoDB require **both** verified records, even if
+`HEIMDALL_MIGRATION_REQUIRED=false`. Neither environment completion flags,
+local files, old markers nor a finished scan open this gate. The API strongly
+reads the proofs at startup and about every five seconds, checking versions,
+totals and hashes of physical table names, ARNs and IDs. A replaced table
+invalidates its proof. Missing or invalid evidence keeps `/health/ready` and
+protected routes at 503. `/health/live` stays available. The scheduler, outbox
+and reconciler wait; loss after opening triggers shutdown and drain.
 
-`/health/live` stays up while the gate is closed. `/health/ready` is 503 when `HEIMDALL_MIGRATION_REQUIRED=true` until any one of these is true:
+These are procedures for a separately approved maintenance window. Use the
+same immutable API image, region and table settings for both offline commands.
+Use dedicated job identities, **never** the API role. No infrastructure change
+or live command is authorized by this runbook.
 
-- `HEIMDALL_MIGRATION_COMPLETED=true`
-- `HEIMDALL_MIGRATION_MARKER_PATH` exists and contains `true`, `completed`, or JSON `{"completed":true}` (not a dry-run checkpoint)
-- the checkpoint file (`HEIMDALL_MIGRATE_CHECKPOINT_URI=file://...`) has `"completed":true`
-- a DynamoDB marker item exists: `monitorId=MIGRATION#incident-owners`, `incidentSk=MARKER`, `status=completed`
-
-The process polls the file and DynamoDB marker about every 5 seconds and then calls `SetReady(true)`. On a read-only root filesystem put the marker file on a writable mount such as `/tmp`.
-
-```bash
-# Same image as the API. Override the entrypoint; do not apply Terraform.
-docker run --rm --entrypoint /heimdall-migrate-incident-owners \
-  -e HEIMDALL_MONITOR_STORE=dynamodb \
-  -e HEIMDALL_DYNAMODB_REGION=us-east-1 \
-  -e HEIMDALL_DYNAMODB_INCIDENTS_TABLE=heimdall-incidents \
-  -e HEIMDALL_DYNAMODB_MONITORS_TABLE=heimdall-monitors \
-  -e HEIMDALL_DYNAMODB_ALERT_EVENTS_TABLE=heimdall-alert-events \
-  -e HEIMDALL_MIGRATE_CHECKPOINT_URI=heimdall-incidents \
-  heimdall-api:local --dry-run --deadline 30m
-
-docker run --rm --entrypoint /heimdall-migrate-incident-owners \
-  -e HEIMDALL_MONITOR_STORE=dynamodb \
-  -e HEIMDALL_DYNAMODB_REGION=us-east-1 \
-  -e HEIMDALL_DYNAMODB_INCIDENTS_TABLE=heimdall-incidents \
-  -e HEIMDALL_DYNAMODB_MONITORS_TABLE=heimdall-monitors \
-  -e HEIMDALL_DYNAMODB_ALERT_EVENTS_TABLE=heimdall-alert-events \
-  -e HEIMDALL_MIGRATE_CHECKPOINT_URI=file:///tmp/heimdall-owner-checkpoint.json \
-  -e HEIMDALL_MIGRATION_MARKER_PATH=/tmp/heimdall-migration-complete \
-  -v heimdall-migrate:/tmp \
-  heimdall-api:local --deadline 30m
-```
-
-`HEIMDALL_MIGRATE_CHECKPOINT_URI` is required. Use `file://` plus an absolute path, or a DynamoDB table name with the incidents key schema (`monitorId`, `incidentSk`). The job refuses to start unless `ownerOpenedAt-index` and `ownerOpen-index` are `ACTIVE`. After each successful page it writes the cursor plus examined, updated, unattributable, and conflicts counts. A killed job resumes from that checkpoint. `--resume-cursor` overrides the stored cursor. The final log line `migration summary` includes unattributable, conflicts, and approximate `DescribeTable` item counts.
-
-A finished non-dry-run with `conflicts=0` writes the marker item (and the marker file when `HEIMDALL_MIGRATION_MARKER_PATH` is set). Leave `HEIMDALL_MIGRATION_REQUIRED=true` on the API until that marker exists. Exit 1 if conflicts remain or the deadline fires with a non-empty cursor.
-
-Build the one-shot image explicitly with `docker build --target migrate` when the entrypoint should be the migration binary. The default image target stays the API and still contains `/heimdall-migrate-incident-owners`.
-
-Procedure: [incident-owner-migration.md](../architecture/incident-owner-migration.md).
+1. Verify backup and restore plans. Freeze membership provisioning, incident
+   writers and monitor writers. Follow [exclusive maintenance](maintenance-policy.md)
+   including independent revocation, draining and testing old writer denials.
+2. Run `/heimdall-migrate-incident-owners` per the [incident checklist](../architecture/incident-owner-migration.md).
+   Check `incident-owners/v1` in the incidents table against monitors + incidents,
+   both owner indexes and deleted-monitor inventory. Keep maintenance active.
+3. Run quota reconciliation below. Confirm both proofs before retiring the
+   fence and starting only the quota-aware release. Do not roll back to a writer
+   that ignores the fence. Never fix readiness by editing proof rows.
 
 ## Monitor quota counter reconcile
 
-Pre-T010 monitors created with plain `Create` do not reserve `QUOTA#ownerId`. Before relying on hosted caps, run the one-shot job (API create path stays `CreateUnderQuota` only):
+Set `HEIMDALL_MONITOR_STORE=dynamodb`, `HEIMDALL_DYNAMODB_REGION`,
+`HEIMDALL_DYNAMODB_MONITORS_TABLE`, `HEIMDALL_DYNAMODB_MEMBERSHIPS_TABLE`
+and `HEIMDALL_QUOTA_MIGRATION_ROLE_ARN` (the dedicated role in the deny policy).
+Grant DescribeTable and Scan on both tables, GetResourcePolicy, GetItem and
+transactional PutItem/UpdateItem on monitors. Keep policy administration separate.
 
-```bash
-docker run --rm --entrypoint /heimdall-reconcile-monitor-quota \
-  -e HEIMDALL_MONITOR_STORE=dynamodb \
-  -e HEIMDALL_DYNAMODB_REGION=us-east-1 \
-  -e HEIMDALL_DYNAMODB_MONITORS_TABLE=heimdall-monitors \
-  heimdall-api:local --dry-run
-
-docker run --rm --entrypoint /heimdall-reconcile-monitor-quota \
-  -e HEIMDALL_MONITOR_STORE=dynamodb \
-  -e HEIMDALL_DYNAMODB_REGION=us-east-1 \
-  -e HEIMDALL_DYNAMODB_MONITORS_TABLE=heimdall-monitors \
-  heimdall-api:local
+```sh
+/heimdall-reconcile-monitor-quota --dry-run --deadline 15m
+/heimdall-reconcile-monitor-quota --page-size 25 --max-pages 1000 --deadline 15m
+# Only after stopping the prior worker and confirming uninterrupted exclusion:
+/heimdall-reconcile-monitor-quota --resume --deadline 15m
 ```
 
-The job Scans real monitor rows (skips `QUOTA#`), upserts each owner counter to the observed total, and sets `quotaCounted=true` so deletes decrement. Prefer `docker build --target reconcile-quota` when the entrypoint should be that binary.
+Dry-run inventories without writes or completion evidence. Write mode pins
+the policy revision and monitors + memberships fingerprint. Each strong-read
+page (1–40 rows) commits mutations and the next `MIGRATION#monitor-quota`
+checkpoint together. Grants, existing registry rows and stale counters seed
+zero owners. The count pass marks legacy records only if identity and version
+still match. Publication replaces counters, then a separate strong recount
+checks every monitor flag and a final pass compares owner totals, registry
+and counter pairs. Require `verified=true`, `monitor-quota/v2`, no cursor,
+matching monitor/recount/sum and owner/registry/counter totals.
+
+Budget exhaustion or error exits nonzero; the fence does not expire.
+`--resume` rotates the worker token without resetting the run. On malformed
+data, investigate the reported phase and key digest under restricted access.
+After repairs, interrupted exclusivity or a changed policy, re-establish
+maintenance and use `--restart` for a full new generation. Never resume across
+changes or clear partial rows by hand.
+
+For a genuinely new owner, provision once with
+`/heimdall-reconcile-monitor-quota --init-owner OWNER_ID` before enabling access.
+This separate operator path checks for existing monitors and atomically creates
+both absent records under the verified generation (requires ConditionCheckItem
+and scoped PutItem). Create/delete never scan or repair counters. Missing or
+disagreeing accounting requires investigation and offline reconciliation.
 
 ## Cost alarms
 

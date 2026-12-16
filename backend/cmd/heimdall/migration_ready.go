@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -13,46 +13,47 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/config"
 )
 
-// migrationReadyCheck evaluates the incident-owner gate. A DynamoDB client is
-// opened on the first check that needs it and then reused.
+func requiresMigrations(cfg config.Config) bool {
+	return cfg.Hosted || cfg.MigrationRequired || (cfg.UsesDynamoDBMonitorStore() && !cfg.DynamoDBLocal)
+}
+
+type migrationCheck func(context.Context) (bool, error)
+
+func bothVerified(ctx context.Context, incident, quota migrationCheck) (bool, error) {
+	if ok, err := incident(ctx); err != nil || !ok {
+		return false, err
+	}
+	return quota(ctx)
+}
+
+// Hosted and external DynamoDB always require both durable markers. Only
+// local memory fixtures can signal completion by environment or file.
 func migrationReadyCheck(cfg config.Config) func(context.Context) (bool, error) {
-	var (
-		mu     sync.Mutex
-		marker ownerattr.MarkerReader
-	)
+	var check migrationCheck
 	return func(ctx context.Context) (bool, error) {
-		q := ownerattr.ReadyQuery{
-			Required:      cfg.MigrationRequired,
-			CompletedEnv:  cfg.MigrationCompleted,
-			MarkerPath:    cfg.MigrationMarkerPath,
-			CheckpointURI: cfg.MigrateCheckpointURI,
+		if !requiresMigrations(cfg) {
+			return true, nil
 		}
-		if !cfg.MigrationRequired || !cfg.UsesDynamoDBMonitorStore() {
-			return ownerattr.Satisfied(ctx, q)
+		if cfg.Hosted && (cfg.DynamoDBLocal || !cfg.UsesDynamoDBMonitorStore() || cfg.DynamoDBEndpoint != "") {
+			return false, errors.New("hosted migration verification requires production DynamoDB")
 		}
-		mu.Lock()
-		if marker == nil {
+		if !cfg.UsesDynamoDBMonitorStore() {
+			return ownerattr.Satisfied(ctx, ownerattr.ReadyQuery{Required: true, CompletedEnv: cfg.MigrationCompleted, MarkerPath: cfg.MigrationMarkerPath, CheckpointURI: cfg.MigrateCheckpointURI})
+		}
+		ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		if check == nil {
 			opened, err := openMigrationMarkers(ctx, cfg)
 			if err != nil {
-				mu.Unlock()
-				ok, fileErr := ownerattr.Satisfied(ctx, q)
-				if fileErr != nil {
-					return false, fileErr
-				}
-				if ok {
-					return true, nil
-				}
 				return false, err
 			}
-			marker = opened
+			check = opened
 		}
-		q.Dynamo = marker
-		mu.Unlock()
-		return ownerattr.Satisfied(ctx, q)
+		return check(ctx)
 	}
 }
 
-func openMigrationMarkers(ctx context.Context, cfg config.Config) (ownerattr.MarkerReader, error) {
+func openMigrationMarkers(ctx context.Context, cfg config.Config) (migrationCheck, error) {
 	settings, err := cfg.DynamoDBClientSettings()
 	if err != nil {
 		return nil, err
@@ -66,20 +67,28 @@ func openMigrationMarkers(ctx context.Context, cfg config.Config) (ownerattr.Mar
 	if err != nil {
 		return nil, err
 	}
-	tables := []string{cfg.DynamoDBIncidentsTable}
-	if cfg.MigrateCheckpointURI != "" {
-		kind, loc, err := ownerattr.ParseCheckpointURI(cfg.MigrateCheckpointURI)
-		if err != nil {
-			return nil, err
-		}
-		if kind == ownerattr.KindDynamoDB && loc != cfg.DynamoDBIncidentsTable {
-			tables = append(tables, loc)
-		}
+	repo, err := ddbadapter.NewMonitorRepository(client, cfg.DynamoDBMonitorsTable)
+	if err != nil {
+		return nil, err
 	}
-	return ddbadapter.NewMigrationMarkers(client, tables)
+	return func(ctx context.Context) (bool, error) {
+		dataset, err := ddbadapter.MigrationDataset(ctx, client, cfg.DynamoDBMonitorsTable, cfg.DynamoDBIncidentsTable)
+		if err != nil {
+			return false, err
+		}
+		return bothVerified(ctx, func(ctx context.Context) (bool, error) {
+			return ddbadapter.VerifiedIncidentMigration(ctx, client, cfg.DynamoDBIncidentsTable, dataset)
+		}, func(ctx context.Context) (bool, error) {
+			quotaDataset, err := ddbadapter.MigrationDataset(ctx, client, cfg.DynamoDBMonitorsTable, cfg.DynamoDBMembershipsTable)
+			if err != nil {
+				return false, err
+			}
+			return repo.VerifiedQuotaMigration(ctx, quotaDataset)
+		})
+	}, nil
 }
 
-// watchMigrationReady polls until the gate opens or ctx is canceled.
+// watchMigrationReady polls until shutdown or loss of verified evidence.
 // acceptReady is cleared at shutdown so a late poll cannot mark the
 // process ready again. onOpen runs once after SetReady(true) (start scheduler).
 func watchMigrationReady(
@@ -107,6 +116,14 @@ func watchMigrationReady(
 			ok, err := check(ctx)
 			if err != nil {
 				logger.Warn("migration readiness check failed", "err", err)
+				ok = false
+			}
+			if srv.Ready() {
+				if !ok {
+					srv.SetReady(false)
+					logger.Warn("migration evidence lost; draining workers")
+					return
+				}
 				continue
 			}
 			if !ok || ctx.Err() != nil || (acceptReady != nil && !acceptReady.Load()) {
@@ -117,11 +134,10 @@ func watchMigrationReady(
 				srv.SetReady(false)
 				return
 			}
-			logger.Info("incident-owner migration gate open")
+			logger.Info("migration gate open")
 			if onOpen != nil {
 				onOpen()
 			}
-			return
 		}
 	}
 }
