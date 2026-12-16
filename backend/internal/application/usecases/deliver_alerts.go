@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
@@ -32,6 +33,9 @@ type DeliverAlerts struct {
 	batchLimit  int
 
 	persistTimeout time.Duration
+	// dueBatch is the size of the last successful ListDueEvents page.
+	// It is capped by batchLimit and is not a full table count.
+	dueBatch *atomic.Int64
 }
 
 // DeliverAlertsOptions configures delivery.
@@ -83,6 +87,22 @@ func NewDeliverAlerts(incidents ports.IncidentRepository, notify ports.Notificat
 		batchLimit:  batch,
 
 		persistTimeout: orDefaultDuration(opts.PersistTimeout, 5*time.Second),
+		dueBatch:       &atomic.Int64{},
+	}
+}
+
+// DueBatchSize is the number of due events returned by the last successful poll.
+// The value is capped by the delivery batch limit.
+func (uc *DeliverAlerts) DueBatchSize() int64 {
+	if uc == nil || uc.dueBatch == nil {
+		return 0
+	}
+	return uc.dueBatch.Load()
+}
+
+func (uc *DeliverAlerts) storeDueBatch(n int64) {
+	if uc != nil && uc.dueBatch != nil {
+		uc.dueBatch.Store(n)
 	}
 }
 
@@ -92,6 +112,7 @@ func NewDeliverAlerts(incidents ports.IncidentRepository, notify ports.Notificat
 // never the webhook URL). Parent cancellation stops the batch.
 func (uc *DeliverAlerts) Tick(ctx context.Context) error {
 	if uc.webhookURL == "" || uc.notify == nil {
+		uc.storeDueBatch(0)
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -101,6 +122,7 @@ func (uc *DeliverAlerts) Tick(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list due alert events: %w", err)
 	}
+	uc.storeDueBatch(int64(len(events)))
 	var errs []error
 	for _, candidate := range events {
 		if err := ctx.Err(); err != nil {

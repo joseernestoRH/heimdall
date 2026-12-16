@@ -20,6 +20,8 @@ var (
 	// ErrInvalidCursor is returned when an opaque page cursor cannot be decoded
 	// or does not belong to the requested query.
 	ErrInvalidCursor = errors.New("invalid cursor")
+	// ErrQuotaExceeded is returned when an owner hits a configured resource quota.
+	ErrQuotaExceeded = errors.New("owner quota exceeded")
 )
 
 const (
@@ -74,6 +76,12 @@ type MonitorRepository interface {
 	// paused) for background sweeps. Order is store-defined but stable while
 	// paging; NextCursor empty means the pass is complete.
 	ListMonitorIDs(ctx context.Context, cursor string, limit int) (MonitorIDPage, error)
+}
+
+// MonitorQuotaEnforcer creates a monitor under an atomic per-owner quota.
+// Adapters that implement this avoid the count-then-create race.
+type MonitorQuotaEnforcer interface {
+	CreateUnderQuota(ctx context.Context, m monitor.Monitor, maxPerOwner int) error
 }
 
 // MonitorIDPage is one page of a monitor ID sweep.

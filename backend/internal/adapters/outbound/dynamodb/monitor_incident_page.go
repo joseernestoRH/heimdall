@@ -46,8 +46,10 @@ func cursorForLast(monitorID string, from, to time.Time, items []incident.Incide
 // assembleMonitorIncidentPage merges already-accepted items with a new Query
 // page. hasMoreDynamo is true when LastEvaluatedKey was non-empty on that page.
 //
-// Completeness rules:
-//   - A resolved-before-from incident proves the window is exhausted.
+// Completeness rules (T010): overlapping intervals must not imply the window
+// is exhausted. Resolved-before-from rows are skipped; only an empty
+// LastEvaluatedKey (or filled caller limit) ends the page.
+//
 //   - Filling the caller limit yields an incomplete page; cursor is the last
 //     consumed sort key.
 //   - Non-empty LastEvaluatedKey with fewer than limit items means more
@@ -62,8 +64,13 @@ func assembleMonitorIncidentPage(
 ) monitorIncidentAssembly {
 	out := append([]incident.Incident(nil), prior...)
 	for _, inc := range page {
+		// Skip incidents that do not overlap [from, to]; do not treat them as
+		// proof that older pages are empty (false completeness).
 		if inc.ResolvedAt != nil && inc.ResolvedAt.Before(from) {
-			return monitorIncidentAssembly{Items: out, WindowExhausted: true}
+			continue
+		}
+		if inc.OpenedAt.After(to) {
+			continue
 		}
 		out = append(out, inc)
 		if len(out) == limit {

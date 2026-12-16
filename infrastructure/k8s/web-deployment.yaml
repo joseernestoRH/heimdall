@@ -1,0 +1,115 @@
+# Next.js console (T010 / AC-18, ADR-0008). Listens on 3000.
+# Image name matches infrastructure/local/docker-compose.yml.
+# Retag an immutable digest before any cluster pull, then replace image:
+#   docker tag heimdall-web:local registry.example/heimdall-web:2026-12-15
+#   # prefer: image: registry.example/heimdall-web@sha256:<digest>
+# Do not set runAsUser. OpenShift restricted SCC assigns an arbitrary UID.
+# The console process is not the scheduler. replicas stays 1 in this minimal
+# manifest; raising it does not start another scheduler.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: heimdall-web
+  namespace: heimdall
+  labels:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/component: web
+    app.kubernetes.io/part-of: heimdall
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: heimdall
+      app.kubernetes.io/component: web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: heimdall
+        app.kubernetes.io/component: web
+        app.kubernetes.io/part-of: heimdall
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: heimdall-web:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: heimdall-web
+          env:
+            # Secret heimdall-web is not in git. The current Next.js server
+            # reads HEIMDALL_API_PROXY from the ConfigMap. Session and client
+            # secrets are referenced for the console OIDC wiring and must be
+            # created out of band before relying on server sessions.
+            #   kubectl -n heimdall create secret generic heimdall-web \
+            #     --from-literal=HEIMDALL_SESSION_SECRET='REPLACE_ME' \
+            #     --from-literal=HEIMDALL_OIDC_CLIENT_SECRET='REPLACE_ME'
+            - name: HEIMDALL_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: heimdall-web
+                  key: HEIMDALL_SESSION_SECRET
+                  optional: true
+            - name: HEIMDALL_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: heimdall-web
+                  key: HEIMDALL_OIDC_CLIENT_SECRET
+                  optional: true
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            # Compatible with this image when /tmp and the Next.js cache
+            # directory are emptyDir mounts. Do not clear this flag to make
+            # a write succeed; add another emptyDir instead.
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: next-cache
+              mountPath: /app/.next/cache
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: next-cache
+          emptyDir: {}

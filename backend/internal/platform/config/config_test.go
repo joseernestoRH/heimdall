@@ -231,3 +231,93 @@ func TestLoadFromContradictoryStoreConfig(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadMigrationGate(t *testing.T) {
+	cfg, err := LoadFrom(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MigrationRequired || cfg.MigrationCompleted || cfg.MigrationMarkerPath != "" || cfg.MigrateCheckpointURI != "" {
+		t.Fatalf("migration defaults should be closed/empty: %+v", cfg)
+	}
+	cfg, err = LoadFrom(func(key string) string {
+		switch key {
+		case envMigrationRequired:
+			return "true"
+		case envMigrationCompleted:
+			return "false"
+		case envMigrationMarkerPath:
+			return "/tmp/heimdall-migration-complete"
+		case envMigrateCheckpointURI:
+			return "file:///var/lib/heimdall/owner-checkpoint.json"
+		default:
+			return ""
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.MigrationRequired || cfg.MigrationCompleted {
+		t.Fatalf("flags required=%v completed=%v", cfg.MigrationRequired, cfg.MigrationCompleted)
+	}
+	if cfg.MigrationMarkerPath != "/tmp/heimdall-migration-complete" {
+		t.Fatalf("marker path %q", cfg.MigrationMarkerPath)
+	}
+	if cfg.MigrateCheckpointURI != "file:///var/lib/heimdall/owner-checkpoint.json" {
+		t.Fatalf("checkpoint uri %q", cfg.MigrateCheckpointURI)
+	}
+	if _, err := LoadFrom(func(key string) string {
+		if key == envMigrationRequired {
+			return "maybe"
+		}
+		return ""
+	}); err == nil {
+		t.Fatal("expected invalid migration flag")
+	}
+}
+
+func TestLoadFromOwnerQuotaAndRateLimit(t *testing.T) {
+	cfg, err := LoadFrom(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OwnerMonitorQuota != defaultOwnerMonitorQuota {
+		t.Fatalf("OwnerMonitorQuota=%d want %d", cfg.OwnerMonitorQuota, defaultOwnerMonitorQuota)
+	}
+	if cfg.RateLimitRPS != float64(defaultRateLimitRPS) || cfg.RateLimitBurst != defaultRateLimitBurst {
+		t.Fatalf("rate=%v burst=%d", cfg.RateLimitRPS, cfg.RateLimitBurst)
+	}
+
+	env := map[string]string{
+		envOwnerMonitorQuota: "25",
+		envRateLimitRPS:      "12.5",
+		envRateLimitBurst:    "7",
+	}
+	cfg, err = LoadFrom(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OwnerMonitorQuota != 25 || cfg.RateLimitRPS != 12.5 || cfg.RateLimitBurst != 7 {
+		t.Fatalf("quota=%d rate=%v burst=%d", cfg.OwnerMonitorQuota, cfg.RateLimitRPS, cfg.RateLimitBurst)
+	}
+
+	for _, raw := range []string{"0", "-1", "10001", "nope"} {
+		_, err := LoadFrom(func(k string) string {
+			if k == envOwnerMonitorQuota {
+				return raw
+			}
+			return ""
+		})
+		if err == nil {
+			t.Fatalf("quota %q accepted", raw)
+		}
+	}
+	if _, err := LoadFrom(func(k string) string {
+		if k == envRateLimitRPS {
+			return "NaN"
+		}
+		return ""
+	}); err == nil {
+		t.Fatal("NaN rate accepted")
+	}
+}

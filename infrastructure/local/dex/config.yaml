@@ -1,0 +1,36 @@
+# Local OIDC fixture for Docker Compose only. Do not reuse in a hosted environment.
+# Dex static client is public (Authorization Code + PKCE, ADR-0005): no client secret.
+# The password hash below is the published Dex example bcrypt of the local word
+# "password" (https://dexidp.io/docs/configuration/storage/). It is not a Heimdall
+# credential. Replace the user and hash before any shared use.
+# Browser-facing issuer is localhost so tokens match the host. The API container
+# should fetch JWKS at http://dex:5556/dex/keys (see env/api.env). Those env vars
+# are placeholders until the API reads them.
+
+issuer: http://localhost:5556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+oauth2:
+  skipApprovalScreen: true
+  passwordConnector: local
+
+enablePasswordDB: true
+
+staticClients:
+  - id: heimdall-console
+    public: true
+    name: Heimdall local console
+    redirectURIs:
+      - http://localhost:3000/api/auth/callback
+      - http://127.0.0.1:3000/api/auth/callback
+
+staticPasswords:
+  - email: dev@example.invalid
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: dev
+    userID: "00000000-0000-4000-8000-000000000001"

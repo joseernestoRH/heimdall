@@ -1,0 +1,77 @@
+# Non-secret process config (T010 / AC-18).
+# Replace every placeholder before a real start. No credentials belong here.
+# HEIMDALL_WEBHOOK_URL, static DynamoDB keys, the console session secret and
+# the OIDC client secret are secretKeyRef entries on the Deployments.
+# HEIMDALL_MEMBERSHIPS is omitted on purpose. Hosted OIDC reads the
+# memberships table. An in-memory store with no grants is refused at startup.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: heimdall-api
+  namespace: heimdall
+  labels:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: heimdall
+data:
+  HEIMDALL_HOSTED: "true"
+  # Hosted mode requires oidc. The process reads HEIMDALL_OIDC_JWKS_URL
+  # (not HEIMDALL_OIDC_JWKS_URI). example.invalid is a reserved placeholder
+  # domain, not a live issuer.
+  HEIMDALL_AUTH_MODE: "oidc"
+  HEIMDALL_DEV_OWNER_AUTH: "false"
+  HEIMDALL_OIDC_ISSUER: "https://oidc.example.invalid"
+  HEIMDALL_OIDC_AUDIENCE: "heimdall-api"
+  HEIMDALL_OIDC_JWKS_URL: "https://oidc.example.invalid/keys"
+  HEIMDALL_OIDC_CLIENT_ID: "heimdall-console"
+  HEIMDALL_HTTP_ADDR: ":8080"
+  HEIMDALL_LOG_LEVEL: "info"
+  # Process drain budget. The API Deployment grace period is 35s so the
+  # 5s preStop sleep still leaves this 30s for SIGTERM handling.
+  HEIMDALL_SHUTDOWN_TIMEOUT: "30s"
+  HEIMDALL_MONITOR_STORE: "dynamodb"
+  HEIMDALL_MEMBERSHIP_STORE: "dynamodb"
+  HEIMDALL_DYNAMODB_LOCAL: "false"
+  HEIMDALL_DYNAMODB_REGION: "us-east-1"
+  # PLACEHOLDER table names. Point these at the names from an approved
+  # Terraform plan. The plan-only module defaults are heimdall-monitors,
+  # heimdall-checks, heimdall-incidents, heimdall-alert-events and
+  # heimdall-memberships.
+  # Do not point this manifest at DynamoDB Local.
+  HEIMDALL_DYNAMODB_MONITORS_TABLE: "placeholder-monitors"
+  HEIMDALL_DYNAMODB_CHECKS_TABLE: "placeholder-checks"
+  HEIMDALL_DYNAMODB_INCIDENTS_TABLE: "placeholder-incidents"
+  HEIMDALL_DYNAMODB_ALERT_EVENTS_TABLE: "placeholder-alert-events"
+  HEIMDALL_DYNAMODB_MEMBERSHIPS_TABLE: "placeholder-memberships"
+  # One replica (see api-deployment) is the only scheduler (ADR-0008).
+  # While MIGRATION_REQUIRED is true and the marker is absent, the process
+  # keeps /health/ready 503 and does not start the scheduler/outbox/reconciler.
+  HEIMDALL_SCHEDULER_ENABLED: "true"
+  HEIMDALL_SCHEDULER_WORKERS: "32"
+  HEIMDALL_SCHEDULER_TICK: "1s"
+  HEIMDALL_MIGRATION_REQUIRED: "true"
+  HEIMDALL_MIGRATE_CHECKPOINT_URI: "placeholder-incidents"
+  HEIMDALL_CHECK_RETENTION_DAYS: "7"
+  HEIMDALL_PROBE_TLS_INSECURE: "false"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: heimdall-web
+  namespace: heimdall
+  labels:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/component: web
+    app.kubernetes.io/part-of: heimdall
+data:
+  NODE_ENV: "production"
+  NEXT_TELEMETRY_DISABLED: "1"
+  PORT: "3000"
+  HOSTNAME: "0.0.0.0"
+  TMPDIR: "/tmp"
+  # ClusterIP Service created by api-service.yaml.
+  HEIMDALL_API_PROXY: "http://heimdall-api.heimdall.svc.cluster.local:8080"
+  # Same placeholder issuer as the API ConfigMap. Not a live provider.
+  HEIMDALL_OIDC_ISSUER: "https://oidc.example.invalid"
+  HEIMDALL_OIDC_CLIENT_ID: "heimdall-console"

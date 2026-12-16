@@ -1,0 +1,102 @@
+name: Demo Lab
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  demo-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Install Chromium
+        run: |
+          # --with-deps can fail on runner apt mirrors (e.g. packages.microsoft.com 403);
+          # fall back to browser-only install when system deps are already present.
+          npx playwright install --with-deps chromium \
+            || npx playwright install chromium
+
+      - name: Build and start Demo Lab
+        working-directory: infrastructure/local
+        run: |
+          docker compose --profile demo up -d --build
+          echo "waiting for API, console, and seed..."
+          for i in $(seq 1 90); do
+            api=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' heimdall-api 2>/dev/null || true)
+            web=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' heimdall-web 2>/dev/null || true)
+            seed=$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' heimdall-demo-seed 2>/dev/null || true)
+            echo "api=$api web=$web seed=$seed"
+            if [ "$api" = "healthy" ] && [ "$web" = "healthy" ] && [ "$seed" = "exited 0" ]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          docker compose --profile demo ps
+          docker logs heimdall-demo-seed || true
+          docker logs heimdall-api --tail 120 || true
+          docker logs heimdall-web --tail 120 || true
+          exit 1
+
+      - name: Playwright demo lab
+        run: npm run e2e:demo
+        env:
+          HEIMDALL_E2E_DEMO: "1"
+
+      - name: Upload Playwright report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-lab-playwright
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload Demo Lab logs
+        if: failure()
+        working-directory: infrastructure/local
+        run: |
+          mkdir -p "$RUNNER_TEMP/demo-lab-logs"
+          docker compose --profile demo ps > "$RUNNER_TEMP/demo-lab-logs/ps.txt" || true
+          docker logs heimdall-api > "$RUNNER_TEMP/demo-lab-logs/api.txt" 2>&1 || true
+          docker logs heimdall-web > "$RUNNER_TEMP/demo-lab-logs/web.txt" 2>&1 || true
+          docker logs heimdall-keycloak > "$RUNNER_TEMP/demo-lab-logs/keycloak.txt" 2>&1 || true
+          docker logs heimdall-demo-seed > "$RUNNER_TEMP/demo-lab-logs/seed.txt" 2>&1 || true
+
+      - name: Upload Demo Lab log files
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-lab-logs
+          path: ${{ runner.temp }}/demo-lab-logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Tear down Demo Lab
+        if: always()
+        working-directory: infrastructure/local
+        run: docker compose --profile demo down -v

@@ -2,6 +2,7 @@ package usecases
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -21,14 +22,16 @@ type CreateMonitorInput struct {
 
 // CreateMonitor validates input, assigns identity, and persists a monitor.
 type CreateMonitor struct {
-	repo  ports.MonitorRepository
-	clock ports.Clock
-	ids   ports.IDGenerator
+	repo        ports.MonitorRepository
+	clock       ports.Clock
+	ids         ports.IDGenerator
+	maxPerOwner int
 }
 
 // NewCreateMonitor constructs the use case with required ports.
-func NewCreateMonitor(repo ports.MonitorRepository, clock ports.Clock, ids ports.IDGenerator) *CreateMonitor {
-	return &CreateMonitor{repo: repo, clock: clock, ids: ids}
+// maxPerOwner <= 0 disables the quota check.
+func NewCreateMonitor(repo ports.MonitorRepository, clock ports.Clock, ids ports.IDGenerator, maxPerOwner int) *CreateMonitor {
+	return &CreateMonitor{repo: repo, clock: clock, ids: ids, maxPerOwner: maxPerOwner}
 }
 
 // Execute creates a monitor with a generated ID and normalized configuration.
@@ -62,6 +65,19 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 	})
 	if err != nil {
 		return monitor.Monitor{}, err
+	}
+
+	if uc.maxPerOwner > 0 {
+		if q, ok := uc.repo.(ports.MonitorQuotaEnforcer); ok {
+			if err := q.CreateUnderQuota(ctx, created, uc.maxPerOwner); err != nil {
+				if errors.Is(err, ports.ErrQuotaExceeded) || errors.Is(err, ports.ErrConflict) {
+					return monitor.Monitor{}, err
+				}
+				return monitor.Monitor{}, fmt.Errorf("persist monitor: %w", err)
+			}
+			return created, nil
+		}
+		return monitor.Monitor{}, errors.New("configured quota requires atomic repository support")
 	}
 
 	if err := uc.repo.Create(ctx, created); err != nil {

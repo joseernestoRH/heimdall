@@ -1,0 +1,111 @@
+# Protected Environment and trust prerequisites: docs/operations/terraform-plan.md
+name: Terraform plan (OIDC)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Must stay plan-only (never apply)
+        required: true
+        default: plan-only
+        type: choice
+        options:
+          - plan-only
+
+permissions:
+  contents: read
+
+jobs:
+  check-environment:
+    if: github.repository == 'joseernestoRH/heimdall' && github.ref == 'refs/heads/main' && github.ref_protected && inputs.confirm == 'plan-only'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse missing or unprotected environments before requesting OIDC
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/environments/terraform-plan" |
+            jq -e '.can_admins_bypass == false and
+              .deployment_branch_policy.protected_branches == true and
+              any(.protection_rules[]; .type == "required_reviewers" and
+                .prevent_self_review == true and (.reviewers | length > 0))' >/dev/null
+
+  plan:
+    needs: check-environment
+    environment: terraform-plan
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: infrastructure/aws/terraform
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_PLAN_ROLE_ARN: ${{ secrets.AWS_PLAN_ROLE_ARN }}
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Require protected settings
+        run: |
+          set -euo pipefail
+          test -n "$AWS_PLAN_ROLE_ARN"
+          test -n "$AWS_REGION"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+          role-session-name: heimdall-tf-plan-${{ github.run_id }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.6.6"
+          terraform_wrapper: false
+
+      - name: Terraform fmt
+        run: terraform fmt -check -recursive
+
+      - name: Validate and review changes without saving a plan
+        env:
+          TF_BACKEND_CONFIG: ${{ secrets.TF_BACKEND_CONFIG }}
+          TF_PLAN_VARS_JSON: ${{ secrets.TF_PLAN_VARS_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch=$(mktemp -d "$RUNNER_TEMP/heimdall.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"; rm -f -- ci_backend.tf' EXIT
+          export TF_DATA_DIR="$scratch/data"
+          export TF_VAR_aws_region="$AWS_REGION"
+          test -n "$TF_BACKEND_CONFIG" && test -n "$TF_PLAN_VARS_JSON" || exit 1
+          # No arbitrary HCL, credentials, endpoints or alternate roles.
+          jq -es 'select(length == 1) | .[0] |
+            select(keys == ["bucket","dynamodb_table","key","region"]) |
+            select(all(.[]; type == "string" and test("^[A-Za-z0-9_./-]+$"))) |
+            to_entries[] | "\(.key) = \(.value|@json)"' -r \
+            <<<"$TF_BACKEND_CONFIG" > "$scratch/backend.hcl" 2>/dev/null
+          jq -es 'select(length == 1) | .[0] | select(type == "object" and
+            (has("aws_region") or has("memberships") | not))' \
+            <<<"$TF_PLAN_VARS_JSON" > "$scratch/plan.tfvars.json" 2>/dev/null
+          unset TF_BACKEND_CONFIG TF_PLAN_VARS_JSON
+          printf '%s\n' 'terraform {' '  backend "s3" {' '    encrypt = true' '  }' '}' > ci_backend.tf
+          terraform init -input=false -lockfile=readonly -backend-config="$scratch/backend.hcl" > /dev/null 2>&1
+          terraform validate > /dev/null 2>&1
+          terraform plan -json -input=false -lock-timeout=60s -var-file="$scratch/plan.tfvars.json" 2>/dev/null |
+            jq -en --arg sha "$GITHUB_SHA" -f plan-summary.jq > "$RUNNER_TEMP/plan-summary.json" 2>/dev/null
+
+      - name: Upload sanitized change counts only
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan-${{ github.sha }}
+          path: ${{ runner.temp }}/plan-summary.json
+          if-no-files-found: error
+          retention-days: 7

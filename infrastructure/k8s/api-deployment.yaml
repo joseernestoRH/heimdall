@@ -1,0 +1,120 @@
+# API + single in-process scheduler (T010 / AC-18, ADR-0008).
+# Image name matches infrastructure/local/docker-compose.yml.
+# Retag an immutable digest before any cluster pull, then replace image:
+#   docker tag heimdall-api:local registry.example/heimdall-api:2026-12-15
+#   # prefer: image: registry.example/heimdall-api@sha256:<digest>
+# Do not set runAsUser. OpenShift restricted SCC assigns an arbitrary UID.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: heimdall-api
+  namespace: heimdall
+  labels:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: heimdall
+spec:
+  # Must stay 1. A second pod runs a second scheduler.
+  replicas: 1
+  # Recreate: tear down the scheduler pod before starting the replacement.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: heimdall
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: heimdall
+        app.kubernetes.io/component: api
+        app.kubernetes.io/part-of: heimdall
+    spec:
+      automountServiceAccountToken: false
+      # 5s preStop plus the 30s process drain (HEIMDALL_SHUTDOWN_TIMEOUT).
+      # preStop counts toward this grace period. SIGTERM is sent after the
+      # sleep; SIGKILL follows when the grace period ends.
+      terminationGracePeriodSeconds: 35
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: heimdall-api:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: heimdall-api
+          env:
+            # Secret heimdall-api is not in git. Create it out of band.
+            # Optional so IRSA / the default credential chain can omit static
+            # keys, and so an empty webhook stays disabled. If either DynamoDB
+            # key is set, the process requires both.
+            #   kubectl -n heimdall create secret generic heimdall-api \
+            #     --from-literal=HEIMDALL_WEBHOOK_URL='REPLACE_ME' \
+            #     --from-literal=HEIMDALL_DYNAMODB_ACCESS_KEY_ID='REPLACE_ME' \
+            #     --from-literal=HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY='REPLACE_ME'
+            - name: HEIMDALL_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: heimdall-api
+                  key: HEIMDALL_WEBHOOK_URL
+                  optional: true
+            - name: HEIMDALL_DYNAMODB_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: heimdall-api
+                  key: HEIMDALL_DYNAMODB_ACCESS_KEY_ID
+                  optional: true
+            - name: HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: heimdall-api
+                  key: HEIMDALL_DYNAMODB_SECRET_ACCESS_KEY
+                  optional: true
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sleep", "5"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 250m
+              memory: 512Mi
+          # GET /health/live and GET /health/ready on the Go server (port 8080).
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

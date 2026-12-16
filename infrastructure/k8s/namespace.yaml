@@ -1,0 +1,15 @@
+# Heimdall namespace (T010 / AC-18).
+# Packaging only. This file does not create AWS resources and must not be
+# treated as authorization to deploy.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: heimdall
+  labels:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/part-of: heimdall
+    # Vanilla Kubernetes Pod Security Admission. Ignored where PSA is off.
+    # Matches the container securityContext used by the Deployments.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

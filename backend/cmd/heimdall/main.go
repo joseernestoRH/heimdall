@@ -9,12 +9,16 @@ import (
 	stdhttp "net/http"
 	"os"
 	"os/signal"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/devfixtures"
 	httpserver "github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/http"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/scheduler"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/audit"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/authn"
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/httpprobe"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
@@ -22,10 +26,13 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
+	"github.com/joseernestoRH/heimdall/backend/internal/migration/monitorquota"
+	"github.com/joseernestoRH/heimdall/backend/internal/migration/ownerattr"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/clock"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/config"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/idgen"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/netpolicy"
+	"github.com/joseernestoRH/heimdall/backend/internal/platform/otel"
 )
 
 func main() {
@@ -43,6 +50,10 @@ func run() error {
 	if err := cfg.ValidateDevOwnerAuthBinding(); err != nil {
 		return err
 	}
+	if cfg.Hosted && (cfg.DynamoDBLocal || !cfg.UsesDynamoDBMonitorStore() || cfg.DynamoDBEndpoint != "") {
+		return errors.New("hosted migrations require production DynamoDB")
+	}
+	cfg.MigrationRequired = requiresMigrations(cfg)
 	if cfg.WebhookURL != "" {
 		if err := netpolicy.ValidateMonitorURL(cfg.WebhookURL); err != nil {
 			return fmt.Errorf("%s: %w", "HEIMDALL_WEBHOOK_URL", err)
@@ -55,10 +66,23 @@ func run() error {
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	defer rootCancel()
 
-	probe, err := httpprobe.New(httpprobe.Options{
-		MaxConcurrent: cfg.SchedulerWorkers,
-		TLSInsecure:   cfg.ProbeTLSInsecure,
-	})
+	shutdownTel, err := otel.Setup(rootCtx, otel.Config{ServiceName: "heimdall", Endpoint: cfg.OTELEndpoint}, logger)
+	if err != nil {
+		return fmt.Errorf("opentelemetry: %w", err)
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdownTel(shutdownCtx); err != nil {
+			logger.Warn("opentelemetry shutdown", "error", err)
+		}
+	}()
+
+	demoAllow, err := cfg.DemoAllowlist()
+	if err != nil {
+		return fmt.Errorf("demo allowlist: %w", err)
+	}
+	probe, err := newProbeClient(cfg, demoAllow)
 	if err != nil {
 		return fmt.Errorf("probe client: %w", err)
 	}
@@ -83,7 +107,7 @@ func run() error {
 
 	var notify ports.NotificationPort
 	if cfg.WebhookURL != "" {
-		wh, err := webhook.New(webhook.Options{})
+		wh, err := newWebhookClient(cfg, demoAllow)
 		if err != nil {
 			return fmt.Errorf("webhook client: %w", err)
 		}
@@ -118,10 +142,11 @@ func run() error {
 			"owners", []string{devfixtures.PrimaryOwner, devfixtures.SecondaryOwner})
 	}
 
+	enableAPI := cfg.AuthMode == config.AuthModeDev || cfg.AuthMode == config.AuthModeOIDC
 	var monitorsAPI *httpserver.MonitorAPI
-	if cfg.DevOwnerAuth {
+	if enableAPI {
 		monitorsAPI = &httpserver.MonitorAPI{
-			Create:  usecases.NewCreateMonitor(monitorsRepo, clk, ids),
+			Create:  usecases.NewCreateMonitor(monitorsRepo, clk, ids, cfg.OwnerMonitorQuota),
 			Get:     usecases.NewGetMonitor(monitorsRepo),
 			List:    usecases.NewListMonitors(monitorsRepo),
 			Update:  usecases.NewUpdateMonitor(monitorsRepo, clk),
@@ -134,12 +159,35 @@ func run() error {
 			MonitorIncidents: usecases.NewListMonitorIncidents(incidentsRepo, monitorsRepo, clk),
 			Overview:         usecases.NewGetOverview(monitorsRepo, checksRepo, incidentsRepo, clk, retention, usecases.DefaultOverviewLimits()),
 		}
-		logger.Info("monitor API enabled", "devOwnerAuth", true, "addr", cfg.HTTPAddr)
+		logger.Info("monitor API enabled", "authMode", cfg.AuthMode, "addr", cfg.HTTPAddr)
 	} else {
-		logger.Info("monitor API disabled; health endpoints only", "devOwnerAuth", false)
+		logger.Info("monitor API disabled; health endpoints only", "authMode", cfg.AuthMode)
 	}
 
-	srv := httpserver.NewServer(cfg.HTTPAddr, logger, monitorsAPI)
+	authDeps, err := buildAuthDeps(rootCtx, cfg, logger)
+	if err != nil {
+		return err
+	}
+	if cfg.MigrateCheckpointURI != "" {
+		if _, _, err := ownerattr.ParseCheckpointURI(cfg.MigrateCheckpointURI); err != nil {
+			return err
+		}
+	}
+	readyCheck := migrationReadyCheck(cfg)
+	satisfied, readyErr := readyCheck(rootCtx)
+	if readyErr != nil {
+		logger.Warn("migration readiness check failed", "err", readyErr)
+		satisfied = false
+	}
+	srv := httpserver.NewServer(cfg.HTTPAddr, logger, monitorsAPI, authDeps, httpserver.ServerOptions{
+		RateLimitRPS:   cfg.RateLimitRPS,
+		RateLimitBurst: cfg.RateLimitBurst,
+	})
+	// Close the gate before Serve when migration is required and unfinished.
+	// NewServer defaults to ready so local and test processes stay unchanged.
+	var acceptReady atomic.Bool
+	acceptReady.Store(true)
+	srv.SetReady(ownerattr.InitialReady(cfg.MigrationRequired, satisfied))
 
 	ln, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
@@ -150,50 +198,73 @@ func run() error {
 		name string
 		err  error
 	}
-	errCh := make(chan result, 4)
+	errCh := make(chan result, 8)
+	var bg sync.WaitGroup
+	var firstErr atomic.Value // error
 
-	go func() {
+	track := func(name string, fn func() error) {
+		bg.Add(1)
+		go func() {
+			defer bg.Done()
+			if err := fn(); err != nil &&
+				!errors.Is(err, stdhttp.ErrServerClosed) &&
+				!errors.Is(err, context.Canceled) {
+				firstErr.CompareAndSwap(nil, fmt.Errorf("%s: %w", name, err))
+			}
+			select {
+			case errCh <- result{name: name, err: err}:
+			default:
+			}
+		}()
+	}
+
+	track("http", func() error {
 		logger.Info("http server starting", "addr", ln.Addr().String(), "devOwnerAuth", cfg.DevOwnerAuth)
-		err := srv.Serve(ln)
-		errCh <- result{name: "http", err: err}
-	}()
+		return srv.Serve(ln)
+	})
 
-	background := 1 // http
-	if cfg.SchedulerEnabled {
-		sched := scheduler.New(monitorsRepo, runDue, clk, scheduler.Options{
-			Tick:    cfg.SchedulerTick,
-			Workers: cfg.SchedulerWorkers,
-			Logger:  logger,
+	var startScheduler sync.Once
+	startSchedulerWorkers := func() {
+		startScheduler.Do(func() {
+			if !cfg.SchedulerEnabled {
+				logger.Info("scheduler disabled", "hint", "set HEIMDALL_SCHEDULER_ENABLED=true to start")
+				return
+			}
+			logger.Info("starting scheduler after migration gate")
+			sched := scheduler.New(monitorsRepo, runDue, clk, scheduler.Options{
+				Tick: cfg.SchedulerTick, Workers: cfg.SchedulerWorkers, Logger: logger,
+			})
+			track("scheduler", func() error { return sched.Run(rootCtx) })
+			outbox := scheduler.NewOutboxPoller(deliver, scheduler.OutboxOptions{
+				Tick: cfg.SchedulerTick, Logger: logger,
+			})
+			track("outbox", func() error { return outbox.Run(rootCtx) })
+			reconciler := scheduler.NewIncidentReconciler(
+				usecases.NewReconcileIncidents(monitorsRepo, evaluate, cfg.IncidentReconcileBatch),
+				scheduler.ReconcilerOptions{Interval: cfg.IncidentReconcileInterval, Logger: logger},
+			)
+			track("incident-reconciler", func() error { return reconciler.Run(rootCtx) })
 		})
-		background++
-		go func() {
-			err := sched.Run(rootCtx)
-			errCh <- result{name: "scheduler", err: err}
-		}()
-		outbox := scheduler.NewOutboxPoller(deliver, scheduler.OutboxOptions{
-			Tick:   cfg.SchedulerTick,
-			Logger: logger,
-		})
-		background++
-		go func() {
-			err := outbox.Run(rootCtx)
-			errCh <- result{name: "outbox", err: err}
-		}()
-		reconciler := scheduler.NewIncidentReconciler(
-			usecases.NewReconcileIncidents(monitorsRepo, evaluate, cfg.IncidentReconcileBatch),
-			scheduler.ReconcilerOptions{Interval: cfg.IncidentReconcileInterval, Logger: logger},
-		)
-		background++
-		go func() {
-			err := reconciler.Run(rootCtx)
-			errCh <- result{name: "incident-reconciler", err: err}
-		}()
+	}
+
+	if srv.Ready() {
+		startSchedulerWorkers()
 	} else {
-		logger.Info("scheduler disabled", "hint", "set HEIMDALL_SCHEDULER_ENABLED=true to start")
+		logger.Warn("readiness closed until migrations are verified; scheduler deferred")
+	}
+	if cfg.MigrationRequired {
+		// Keep the watcher in the wait group while it can still launch workers.
+		// Loss of previously verified evidence closes admission and drains the
+		// process. Its replacement starts behind the same closed gate.
+		track("migration gate", func() error {
+			watchMigrationReady(rootCtx, ownerattr.ReadyPollInterval, srv, readyCheck, logger, &acceptReady, startSchedulerWorkers)
+			return nil
+		})
 	}
 
 	logger.Info("runtime ready",
 		"schedulerEnabled", cfg.SchedulerEnabled,
+		"schedulerDeferred", cfg.MigrationRequired && !srv.Ready(),
 		"workers", cfg.SchedulerWorkers,
 		"tick", cfg.SchedulerTick.String(),
 		"checkRetentionDays", cfg.CheckRetentionDays,
@@ -206,6 +277,8 @@ func run() error {
 		"incidentReconcileBatch", cfg.IncidentReconcileBatch,
 		"tlsInsecure", cfg.ProbeTLSInsecure,
 		"hosted", cfg.Hosted,
+		"authMode", cfg.AuthMode,
+		"demoLab", cfg.DemoLab,
 		"note", "single-instance scheduler/outbox; webhook delivery is at-least-once",
 	)
 
@@ -213,16 +286,16 @@ func run() error {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 
-	expect := background
 	select {
 	case res := <-errCh:
-		expect--
+		acceptReady.Store(false)
 		rootCancel()
 		if res.err != nil && !errors.Is(res.err, stdhttp.ErrServerClosed) && !errors.Is(res.err, context.Canceled) {
 			return fmt.Errorf("%s: %w", res.name, res.err)
 		}
 	case sig := <-sigCh:
 		logger.Info("shutdown signal received", "signal", sig.String())
+		acceptReady.Store(false)
 		rootCancel()
 	}
 
@@ -235,21 +308,21 @@ func run() error {
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
 
-	for expect > 0 {
-		select {
-		case res := <-errCh:
-			expect--
-			if res.err != nil &&
-				!errors.Is(res.err, stdhttp.ErrServerClosed) &&
-				!errors.Is(res.err, context.Canceled) {
-				return fmt.Errorf("%s: %w", res.name, res.err)
-			}
-		case <-shutdownCtx.Done():
-			logger.Warn("shutdown drain timed out", "remaining", expect)
-			return fmt.Errorf("graceful shutdown exceeded deadline (%s): %w", cfg.ShutdownTimeout, shutdownCtx.Err())
-		}
+	done := make(chan struct{})
+	go func() {
+		bg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-shutdownCtx.Done():
+		logger.Warn("shutdown drain timed out")
+		return fmt.Errorf("graceful shutdown exceeded deadline (%s): %w", cfg.ShutdownTimeout, shutdownCtx.Err())
 	}
 
+	if v := firstErr.Load(); v != nil {
+		return v.(error)
+	}
 	logger.Info("shutdown complete")
 	return nil
 }
@@ -258,6 +331,158 @@ func run() error {
 type incidentStore interface {
 	ports.IncidentRepository
 	ports.IncidentReader
+}
+
+func newProbeClient(cfg config.Config, allow *netpolicy.Allowlist) (*httpprobe.Client, error) {
+	opts := httpprobe.Options{
+		MaxConcurrent: cfg.SchedulerWorkers,
+		TLSInsecure:   cfg.ProbeTLSInsecure,
+	}
+	if cfg.DemoLab {
+		return httpprobe.NewDemo(opts, allow)
+	}
+	return httpprobe.New(opts)
+}
+
+func newWebhookClient(cfg config.Config, allow *netpolicy.Allowlist) (*webhook.Client, error) {
+	if cfg.DemoLab {
+		return webhook.NewDemo(webhook.Options{}, allow)
+	}
+	return webhook.New(webhook.Options{})
+}
+
+func newOIDCVerifier(ctx context.Context, cfg config.Config) (*authn.JWTVerifier, error) {
+	var last error
+	for attempt := 1; attempt <= 30; attempt++ {
+		verifier, err := authn.NewJWTVerifier(ctx, authn.JWTConfig{
+			Issuer:   cfg.OIDCIssuer,
+			Audience: cfg.OIDCAudience,
+			JWKSURL:  cfg.OIDCJWKSURL,
+		})
+		if err == nil {
+			return verifier, nil
+		}
+		last = err
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+	return nil, last
+}
+
+func buildAuthDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (httpserver.AuthDeps, error) {
+	auditor := audit.NewSlogAuditor(logger)
+	switch cfg.AuthMode {
+	case config.AuthModeDev:
+		return httpserver.AuthDeps{Mode: httpserver.AuthModeDev, Auditor: auditor}, nil
+	case config.AuthModeOIDC:
+		verifier, err := newOIDCVerifier(ctx, cfg)
+		if err != nil {
+			return httpserver.AuthDeps{}, fmt.Errorf("oidc verifier: %w", err)
+		}
+		members, err := newMembershipStore(ctx, cfg, logger)
+		if err != nil {
+			return httpserver.AuthDeps{}, err
+		}
+		return httpserver.AuthDeps{
+			Mode:        httpserver.AuthModeOIDC,
+			Verifier:    verifier,
+			Memberships: members,
+			Auditor:     auditor,
+		}, nil
+	default:
+		// Health-only: any accidental protected route denies.
+		return httpserver.AuthDeps{Auditor: auditor}, nil
+	}
+}
+
+func newMembershipStore(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MembershipStore, error) {
+	store := cfg.MembershipStore
+	if store == "" {
+		store = config.MembershipStoreMemory
+	}
+	if store == config.MembershipStoreMemory {
+		if cfg.Hosted && cfg.AuthMode == config.AuthModeOIDC {
+			return nil, fmt.Errorf("refusing to start: hosted OIDC requires HEIMDALL_MEMBERSHIP_STORE=dynamodb")
+		}
+		members := memory.NewMembershipStore()
+		for _, g := range cfg.Memberships {
+			members.Grant(g.Subject, g.OwnerID, g.Role)
+		}
+		if len(cfg.Memberships) == 0 {
+			logger.Warn("OIDC membership store is empty; unknown subjects are denied until HEIMDALL_MEMBERSHIPS is set")
+		}
+		return members, nil
+	}
+	if store != config.MembershipStoreDynamoDB {
+		return nil, fmt.Errorf("invalid HEIMDALL_MEMBERSHIP_STORE %q", store)
+	}
+	if !cfg.UsesDynamoDBMonitorStore() {
+		return nil, fmt.Errorf("membership store dynamodb requires HEIMDALL_MONITOR_STORE=dynamodb")
+	}
+	clientSettings, err := cfg.DynamoDBClientSettings()
+	if err != nil {
+		return nil, err
+	}
+	client, err := ddbadapter.NewClient(ctx, ddbadapter.ClientConfig{
+		Region:          clientSettings.Region,
+		Endpoint:        clientSettings.Endpoint,
+		AccessKeyID:     clientSettings.AccessKeyID,
+		SecretAccessKey: clientSettings.SecretAccessKey,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if cfg.DynamoDBLocal {
+		if err := ddbadapter.EnsureMembershipsTable(ctx, client, cfg.DynamoDBMembershipsTable); err != nil {
+			return nil, fmt.Errorf("ensure memberships table: %w", err)
+		}
+	}
+	ms := ddbadapter.NewMembershipStore(client, cfg.DynamoDBMembershipsTable)
+	// Env grants seed memory. On DynamoDB they sync only during local demo startup.
+	// Hosted reads the table and does not write this list.
+	if cfg.DynamoDBLocal && cfg.DemoLab && !cfg.Hosted {
+		if !clientSettings.IsLocalFixture() {
+			return nil, errors.New("demo quota setup requires isolated DynamoDB Local")
+		}
+		for _, g := range cfg.Memberships {
+			if err := ms.Put(ctx, g.Subject, g.OwnerID, g.Role); err != nil {
+				return nil, fmt.Errorf("sync demo membership: %w", err)
+			}
+		}
+		logger.Info("demo memberships synced into dynamodb", "grants", len(cfg.Memberships))
+		// The isolated demo has no operator to provision its first owners.
+		// Run the same bounded conversion before serving the seed, never on POST.
+		repo, err := ddbadapter.NewMonitorRepository(client, cfg.DynamoDBMonitorsTable)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		dataset, err := ddbadapter.MigrationDataset(ctx, client, cfg.DynamoDBMonitorsTable, cfg.DynamoDBMembershipsTable)
+		if err != nil {
+			return nil, err
+		}
+		verified, err := repo.VerifiedQuotaMigration(ctx, dataset)
+		if err != nil {
+			return nil, err
+		}
+		if !verified {
+			_, err = monitorquota.Run(ctx, repo, monitorquota.Options{
+				Dataset: dataset, Memberships: cfg.DynamoDBMembershipsTable, PageSize: 25, MaxPages: 100,
+				Fence: func(context.Context) (string, error) { return "dynamodb-local", nil },
+			})
+			if err != nil {
+				return nil, fmt.Errorf("initialize demo quotas: %w", err)
+			}
+		}
+	} else if len(cfg.Memberships) > 0 {
+		logger.Warn("ignoring HEIMDALL_MEMBERSHIPS; DynamoDB membership rows are authoritative", "grants", len(cfg.Memberships))
+	}
+	logger.Info("using dynamodb membership store", "table", cfg.DynamoDBMembershipsTable)
+	return ms, nil
 }
 
 func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.MonitorRepository, ports.CheckRepository, incidentStore, error) {
@@ -309,6 +534,9 @@ func newRepositories(ctx context.Context, cfg config.Config, logger *slog.Logger
 	monitors, err := ddbadapter.NewMonitorRepository(client, cfg.DynamoDBMonitorsTable)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	if requiresMigrations(cfg) {
+		monitors.RequireVerifiedMigrations(cfg.DynamoDBIncidentsTable)
 	}
 	checks, err := ddbadapter.NewCheckRepository(client, cfg.DynamoDBChecksTable)
 	if err != nil {

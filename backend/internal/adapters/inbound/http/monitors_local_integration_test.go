@@ -46,13 +46,13 @@ func TestMonitorHTTP_DynamoDBLocalCRUD(t *testing.T) {
 
 	clk := clock.System{}
 	api := &httpserver.MonitorAPI{
-		Create: usecases.NewCreateMonitor(repo, clk, idgen.UUID{}),
+		Create: usecases.NewCreateMonitor(repo, clk, idgen.UUID{}, 0),
 		Get:    usecases.NewGetMonitor(repo),
 		List:   usecases.NewListMonitors(repo),
 		Update: usecases.NewUpdateMonitor(repo, clk),
 		Delete: usecases.NewDeleteMonitor(repo),
 	}
-	srv := httpserver.NewServer(":0", nil, api)
+	srv := httpserver.NewServer(":0", nil, api, httpserver.AuthDeps{})
 
 	createBody := `{"name":"Payments","url":"https://example.com/ready","intervalSeconds":60,"timeoutSeconds":10}`
 	req := httptest.NewRequest(stdhttp.MethodPost, "/api/v1/monitors", bytes.NewBufferString(createBody))

@@ -16,6 +16,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/netpolicy"
+	platformotel "github.com/joseernestoRH/heimdall/backend/internal/platform/otel"
 )
 
 const (
@@ -148,8 +149,15 @@ var (
 )
 
 // Check performs one bounded probe.
-func (c *Client) Check(ctx context.Context, req ports.ProbeRequest) (check.Result, error) {
+func (c *Client) Check(ctx context.Context, req ports.ProbeRequest) (result check.Result, err error) {
 	started := c.now()
+	defer func() {
+		outcome := "unhealthy"
+		if result.Outcome == check.OutcomeHealthy {
+			outcome = "healthy"
+		}
+		platformotel.ObserveProbeDuration(ctx, result.Duration, outcome)
+	}()
 
 	timeout := req.Timeout
 	if timeout <= 0 {

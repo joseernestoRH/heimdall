@@ -1,0 +1,27 @@
+# OpenShift Route overlay for the console Service (T010 / AC-18).
+# Apply only on a cluster that has route.openshift.io. Vanilla Kubernetes
+# does not include this CRD. kubectl apply -f infrastructure/k8s/ does not
+# recurse into this directory.
+# Host is unset so the router assigns a hostname. No customer domain.
+# Edge TLS redirects cleartext. Do not set insecureEdgeTerminationPolicy: Allow.
+# Cluster smoke is unverified. See openshift/README.md.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: heimdall-web
+  namespace: heimdall
+  labels:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/component: web
+    app.kubernetes.io/part-of: heimdall
+spec:
+  to:
+    kind: Service
+    name: heimdall-web
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None

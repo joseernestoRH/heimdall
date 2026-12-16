@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
+	platformotel "github.com/joseernestoRH/heimdall/backend/internal/platform/otel"
 )
 
 const defaultStartupMaxBatches = 100
@@ -87,6 +88,7 @@ func (r *IncidentReconciler) startupPass(ctx context.Context) {
 
 func (r *IncidentReconciler) tick(ctx context.Context) usecases.ReconcileResult {
 	res, err := r.reconcile.Tick(ctx)
+	platformotel.ObserveReconcileTick(ctx)
 	if ctx.Err() != nil {
 		return res
 	}

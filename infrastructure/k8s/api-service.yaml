@@ -1,0 +1,20 @@
+# In-namespace API endpoint. Not exposed by the OpenShift Route overlay.
+apiVersion: v1
+kind: Service
+metadata:
+  name: heimdall-api
+  namespace: heimdall
+  labels:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: heimdall
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: heimdall
+    app.kubernetes.io/component: api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

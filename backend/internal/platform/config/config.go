@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ const (
 	defaultChecksTable           = "heimdall-checks"
 	defaultIncidentsTable        = "heimdall-incidents"
 	defaultAlertEventsTable      = "heimdall-alert-events"
+	defaultMembershipsTable      = "heimdall-memberships"
 	defaultDynamoDBLocalEndpoint = "http://127.0.0.1:8000"
 	defaultMonitorStore          = MonitorStoreMemory
 	defaultIncidentOpenAfter     = 2
@@ -36,6 +38,9 @@ const (
 	MonitorStoreMemory   = "memory"
 	MonitorStoreDynamoDB = "dynamodb"
 
+	MembershipStoreMemory   = "memory"
+	MembershipStoreDynamoDB = "dynamodb"
+
 	envHTTPAddr                 = "HEIMDALL_HTTP_ADDR"
 	envLogLevel                 = "HEIMDALL_LOG_LEVEL"
 	envShutdownTimeout          = "HEIMDALL_SHUTDOWN_TIMEOUT"
@@ -47,6 +52,8 @@ const (
 	envDynamoDBChecksTable      = "HEIMDALL_DYNAMODB_CHECKS_TABLE"
 	envDynamoDBIncidentsTable   = "HEIMDALL_DYNAMODB_INCIDENTS_TABLE"
 	envDynamoDBAlertEventsTable = "HEIMDALL_DYNAMODB_ALERT_EVENTS_TABLE"
+	envDynamoDBMembershipsTable = "HEIMDALL_DYNAMODB_MEMBERSHIPS_TABLE"
+	envMembershipStore          = "HEIMDALL_MEMBERSHIP_STORE"
 	envWebhookURL               = "HEIMDALL_WEBHOOK_URL"
 	envIncidentOpenAfter        = "HEIMDALL_INCIDENT_OPEN_AFTER"
 	envIncidentResolveAfter     = "HEIMDALL_INCIDENT_RESOLVE_AFTER"
@@ -66,14 +73,28 @@ const (
 	envSchedulerEnabled         = "HEIMDALL_SCHEDULER_ENABLED"
 	envCheckRetentionDays       = "HEIMDALL_CHECK_RETENTION_DAYS"
 	envDevFixtures              = "HEIMDALL_DEV_FIXTURES"
+	envMigrationRequired        = "HEIMDALL_MIGRATION_REQUIRED"
+	envMigrationCompleted       = "HEIMDALL_MIGRATION_COMPLETED"
+	envMigrationMarkerPath      = "HEIMDALL_MIGRATION_MARKER_PATH"
+	envMigrateCheckpointURI     = "HEIMDALL_MIGRATE_CHECKPOINT_URI"
+	envOwnerMonitorQuota        = "HEIMDALL_OWNER_MONITOR_QUOTA"
+	envRateLimitRPS             = "HEIMDALL_RATE_LIMIT_RPS"
+	envRateLimitBurst           = "HEIMDALL_RATE_LIMIT_BURST"
+	envOTELEndpoint             = "HEIMDALL_OTEL_ENDPOINT"
 
 	defaultSchedulerWorkers   = 32
 	defaultSchedulerTick      = time.Second
 	defaultCheckRetentionDays = 7
+	defaultOwnerMonitorQuota  = 50
+	defaultRateLimitRPS       = 20
+	defaultRateLimitBurst     = 40
 
 	maxSchedulerWorkers   = 10_000
 	maxCheckRetentionDays = 3650
+	maxOwnerMonitorQuota  = 10_000
 )
+
+// OIDC / demo env names are declared in oidc.go and demolab.go.
 
 // Config holds process-level runtime settings loaded from the environment.
 type Config struct {
@@ -104,6 +125,8 @@ type Config struct {
 	DynamoDBChecksTable      string
 	DynamoDBIncidentsTable   string
 	DynamoDBAlertEventsTable string
+	// DynamoDBMembershipsTable is the subject→owner grant table (pk/sk).
+	DynamoDBMembershipsTable string
 	DynamoDBAccessKeyID      string
 	DynamoDBSecretAccessKey  string
 
@@ -144,6 +167,46 @@ type Config struct {
 	// DevFixtures seeds labeled synthetic data at startup ("" disables).
 	// Local development only; see ValidateDevFixtures.
 	DevFixtures string
+
+	// AuthMode is "dev" (loopback owner header) or "oidc" (JWT + membership).
+	AuthMode string
+	// OIDCIssuer / OIDCAudience / OIDCJWKSURL configure access-token validation.
+	OIDCIssuer   string
+	OIDCAudience string
+	OIDCJWKSURL  string
+	// MembershipStore is "memory" (default, local/demo) or "dynamodb".
+	// Hosted OIDC requires dynamodb and refuses an empty in-memory grant list.
+	MembershipStore string
+	// Memberships seed the in-memory store, or DynamoDB Local on demo startup.
+	Memberships []MembershipGrant
+
+	// OwnerMonitorQuota caps monitors per owner (ADR-0007). Hosted requires > 0.
+	OwnerMonitorQuota int
+	// RateLimitRPS / RateLimitBurst bound per-owner request velocity (per replica).
+	RateLimitRPS   float64
+	RateLimitBurst int
+
+	// OTELEndpoint is an optional OTLP HTTP collector URL (ADR-0009). Empty disables export.
+	OTELEndpoint string
+
+	// DemoLab enables the isolated Compose demo profile (real probes + fixtures).
+	DemoLab bool
+	// DemoFixtureAllowlistRaw is a CSV of exact IP:port entries (no CIDR).
+	DemoFixtureAllowlistRaw string
+
+	// MigrationRequired keeps /health/ready false until a completion signal
+	// exists (env, marker file, or DynamoDB marker item).
+	MigrationRequired bool
+	// MigrationCompleted is HEIMDALL_MIGRATION_COMPLETED=true, an explicit
+	// operator signal that the incident-owner migration has finished.
+	MigrationCompleted bool
+	// MigrationMarkerPath is an optional local file whose contents mark the
+	// migration complete. Empty disables the file check.
+	MigrationMarkerPath string
+	// MigrateCheckpointURI is file://<abs path> or a DynamoDB table name used
+	// by the migration CLI to persist the scan cursor. The API also treats a
+	// completed file checkpoint as a readiness signal.
+	MigrateCheckpointURI string
 }
 
 // Load reads configuration from process environment variables.
@@ -198,6 +261,10 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	alertEventsTable := strings.TrimSpace(getenv(envDynamoDBAlertEventsTable))
 	if alertEventsTable == "" {
 		alertEventsTable = defaultAlertEventsTable
+	}
+	membershipsTable := strings.TrimSpace(getenv(envDynamoDBMembershipsTable))
+	if membershipsTable == "" {
+		membershipsTable = defaultMembershipsTable
 	}
 	webhookURL := strings.TrimSpace(getenv(envWebhookURL))
 
@@ -339,6 +406,55 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 
+	authMode, err := parseAuthMode(getenv(envAuthMode), devOwnerAuth)
+	if err != nil {
+		return Config{}, err
+	}
+	memberships, err := ParseMemberships(getenv(envMemberships))
+	if err != nil {
+		return Config{}, err
+	}
+	membershipStore, err := parseMembershipStore(getenv(envMembershipStore), hosted)
+	if err != nil {
+		return Config{}, err
+	}
+	quota := defaultOwnerMonitorQuota
+	if raw := strings.TrimSpace(getenv(envOwnerMonitorQuota)); raw != "" {
+		n, parseErr := parsePositiveInt(envOwnerMonitorQuota, raw, maxOwnerMonitorQuota)
+		if parseErr != nil {
+			return Config{}, parseErr
+		}
+		quota = n
+	}
+	rateRPS := float64(defaultRateLimitRPS)
+	if raw := strings.TrimSpace(getenv(envRateLimitRPS)); raw != "" {
+		parsed, parseErr := strconv.ParseFloat(raw, 64)
+		if parseErr != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed <= 0 || parsed > 10_000 {
+			return Config{}, fmt.Errorf("invalid %s: %q", envRateLimitRPS, raw)
+		}
+		rateRPS = parsed
+	}
+	rateBurst := defaultRateLimitBurst
+	if raw := strings.TrimSpace(getenv(envRateLimitBurst)); raw != "" {
+		n, parseErr := parsePositiveInt(envRateLimitBurst, raw, 100_000)
+		if parseErr != nil {
+			return Config{}, parseErr
+		}
+		rateBurst = n
+	}
+	demoLab, err := parseBoolEnv(envDemoLab, getenv(envDemoLab))
+	if err != nil {
+		return Config{}, err
+	}
+	migrationRequired, err := parseBoolEnv(envMigrationRequired, getenv(envMigrationRequired))
+	if err != nil {
+		return Config{}, err
+	}
+	migrationCompleted, err := parseBoolEnv(envMigrationCompleted, getenv(envMigrationCompleted))
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		HTTPAddr:                 addr,
 		LogLevel:                 level,
@@ -352,6 +468,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		DynamoDBChecksTable:      checksTable,
 		DynamoDBIncidentsTable:   incidentsTable,
 		DynamoDBAlertEventsTable: alertEventsTable,
+		DynamoDBMembershipsTable: membershipsTable,
 		DynamoDBAccessKeyID:      accessKey,
 		DynamoDBSecretAccessKey:  secretKey,
 		WebhookURL:               webhookURL,
@@ -371,6 +488,22 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		SchedulerTick:             schedulerTick,
 		CheckRetentionDays:        retentionDays,
 		DevFixtures:               strings.TrimSpace(getenv(envDevFixtures)),
+		AuthMode:                  authMode,
+		OIDCIssuer:                strings.TrimSpace(getenv(envOIDCIssuer)),
+		OIDCAudience:              strings.TrimSpace(getenv(envOIDCAudience)),
+		OIDCJWKSURL:               strings.TrimSpace(getenv(envOIDCJWKSURL)),
+		MembershipStore:           membershipStore,
+		Memberships:               memberships,
+		OwnerMonitorQuota:         quota,
+		RateLimitRPS:              rateRPS,
+		RateLimitBurst:            rateBurst,
+		OTELEndpoint:              strings.TrimSpace(getenv(envOTELEndpoint)),
+		DemoLab:                   demoLab,
+		DemoFixtureAllowlistRaw:   strings.TrimSpace(getenv(envDemoFixtureAllowlist)),
+		MigrationRequired:         migrationRequired,
+		MigrationCompleted:        migrationCompleted,
+		MigrationMarkerPath:       strings.TrimSpace(getenv(envMigrationMarkerPath)),
+		MigrateCheckpointURI:      strings.TrimSpace(getenv(envMigrateCheckpointURI)),
 	}
 	if err := cfg.validateStoreConsistency(); err != nil {
 		return Config{}, err
@@ -379,6 +512,12 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	if err := cfg.ValidateDevFixtures(); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.ValidateAuthMode(); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.ValidateDemoLab(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

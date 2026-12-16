@@ -60,10 +60,11 @@ const (
 
 // IncidentRepository persists incidents and alert outbox events in DynamoDB.
 type IncidentRepository struct {
-	client         *awsdynamodb.Client
-	incidentsTable string
-	eventsTable    string
-	monitorOwner   MonitorOwnerFunc // optional; used by owner-attribute backfill
+	client               *awsdynamodb.Client
+	incidentsTable       string
+	eventsTable          string
+	monitorOwner         MonitorOwnerFunc // optional; used by owner-attribute backfill
+	ownerReconcileDryRun bool
 }
 
 var _ ports.IncidentRepository = (*IncidentRepository)(nil)

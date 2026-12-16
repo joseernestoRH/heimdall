@@ -16,11 +16,16 @@ import (
 
 // MonitorRepository is an in-memory MonitorRepository for local bootstrap.
 type MonitorRepository struct {
-	mu    sync.RWMutex
-	items map[string]monitor.Monitor
+	mu         sync.RWMutex
+	items      map[string]monitor.Monitor
+	quotaMu    sync.Mutex
+	ownerLocks map[string]*sync.Mutex
 }
 
-var _ ports.MonitorRepository = (*MonitorRepository)(nil)
+var (
+	_ ports.MonitorRepository    = (*MonitorRepository)(nil)
+	_ ports.MonitorQuotaEnforcer = (*MonitorRepository)(nil)
+)
 
 type listCursor struct {
 	CreatedAt string `json:"createdAt"`
@@ -46,6 +51,60 @@ func (r *MonitorRepository) Create(ctx context.Context, m monitor.Monitor) error
 	}
 	r.items[m.ID] = m
 	return nil
+}
+
+// CreateUnderQuota inserts m when the owner has fewer than maxPerOwner monitors.
+// A per-owner mutex covers the count and insert so concurrent creates for the
+// same owner cannot overrun the cap. The repository mutex still guards the map.
+func (r *MonitorRepository) CreateUnderQuota(ctx context.Context, m monitor.Monitor, maxPerOwner int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if maxPerOwner <= 0 {
+		return r.Create(ctx, m)
+	}
+	owner := strings.TrimSpace(m.OwnerID)
+	if owner == "" {
+		return fmt.Errorf("ownerID must not be empty")
+	}
+	ownerLock := r.lockOwner(owner)
+	ownerLock.Lock()
+	defer ownerLock.Unlock()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.items[m.ID]; exists {
+		return ports.ErrConflict
+	}
+	n := 0
+	for _, existing := range r.items {
+		if existing.OwnerID == owner {
+			n++
+			if n >= maxPerOwner {
+				return ports.ErrQuotaExceeded
+			}
+		}
+	}
+	stored := m
+	stored.OwnerID = owner
+	r.items[m.ID] = stored
+	return nil
+}
+
+// lockOwner returns the mutex that serializes quota checks for one owner.
+// Callers must not acquire the repository mutex before this lock.
+func (r *MonitorRepository) lockOwner(ownerID string) *sync.Mutex {
+	r.quotaMu.Lock()
+	defer r.quotaMu.Unlock()
+	if r.ownerLocks == nil {
+		r.ownerLocks = make(map[string]*sync.Mutex)
+	}
+	lk, ok := r.ownerLocks[ownerID]
+	if !ok {
+		lk = &sync.Mutex{}
+		r.ownerLocks[ownerID] = lk
+	}
+	return lk
 }
 
 // GetByID returns a stored monitor or ports.ErrNotFound.

@@ -19,14 +19,40 @@ import (
 
 // MonitorRepository persists monitors in DynamoDB.
 type MonitorRepository struct {
-	client    *awsdynamodb.Client
-	tableName string
+	client       *awsdynamodb.Client
+	tableName    string
+	incidentGate *string
 }
 
-var _ ports.MonitorRepository = (*MonitorRepository)(nil)
+// RequireVerifiedMigrations is set once by the composition root before any
+// worker starts. Production has no legacy unaccounted write path.
+func (r *MonitorRepository) RequireVerifiedMigrations(incidents string) {
+	r.incidentGate = &incidents
+}
+
+var (
+	_ ports.MonitorRepository    = (*MonitorRepository)(nil)
+	_ ports.MonitorQuotaEnforcer = (*MonitorRepository)(nil)
+)
 
 type listCursor struct {
 	OwnerCreatedSK string `json:"ownerCreatedSk"`
+}
+
+const (
+	// quotaKeyPrefix marks the per-owner counter item. It shares the monitors
+	// table (pk monitorId) and must not carry owner or schedule index keys.
+	quotaKeyPrefix   = "QUOTA#"
+	attrQuotaCount   = "count"
+	attrQuotaCounted = "quotaCounted"
+)
+
+func quotaMonitorID(ownerID string) string {
+	return quotaKeyPrefix + strings.TrimSpace(ownerID)
+}
+
+func isQuotaMonitorID(id string) bool {
+	return strings.HasPrefix(strings.TrimSpace(id), quotaKeyPrefix)
 }
 
 // NewMonitorRepository constructs a DynamoDB-backed monitor repository.
@@ -42,9 +68,13 @@ func NewMonitorRepository(client *awsdynamodb.Client, tableName string) (*Monito
 }
 
 // Create inserts a monitor when the ID does not already exist.
+// It does not reserve quota; API creates use CreateUnderQuota.
 func (r *MonitorRepository) Create(ctx context.Context, m monitor.Monitor) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if reservedMonitorID(m.ID) {
+		return fmt.Errorf("monitor id must not use the quota key prefix")
 	}
 
 	item, err := marshalItem(m)
@@ -52,22 +82,47 @@ func (r *MonitorRepository) Create(ctx context.Context, m monitor.Monitor) error
 		return fmt.Errorf("marshal monitor: %w", err)
 	}
 
-	_, err = r.client.PutItem(ctx, &awsdynamodb.PutItemInput{
+	return r.guardedWrite(ctx, types.TransactWriteItem{Put: &types.Put{
 		TableName:           aws.String(r.tableName),
 		Item:                item,
 		ConditionExpression: aws.String("attribute_not_exists(#id)"),
 		ExpressionAttributeNames: map[string]string{
 			"#id": attrMonitorID,
 		},
-	})
-	if err != nil {
-		var cond *types.ConditionalCheckFailedException
-		if errors.As(err, &cond) {
-			return ports.ErrConflict
-		}
-		return fmt.Errorf("put monitor: %w", err)
+	}}, true)
+}
+
+// CreateUnderQuota atomically reserves one quota slot and inserts the monitor.
+// Never initialize, scan or repair accounting on this path.
+func (r *MonitorRepository) CreateUnderQuota(ctx context.Context, m monitor.Monitor, maxPerOwner int) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	return nil
+	if maxPerOwner <= 0 {
+		return ErrQuotaIntegrity
+	}
+	if reservedMonitorID(m.ID) {
+		return fmt.Errorf("monitor id must not use the quota key prefix")
+	}
+	owner := strings.TrimSpace(m.OwnerID)
+	if !validQuotaOwner(owner) || owner != m.OwnerID {
+		return fmt.Errorf("ownerID must not be empty")
+	}
+	item, err := marshalItem(m)
+	if err != nil {
+		return fmt.Errorf("marshal monitor: %w", err)
+	}
+	item[attrQuotaCounted] = &types.AttributeValueMemberBOOL{Value: true}
+	return r.changeQuota(ctx, owner, maxPerOwner, types.TransactWriteItem{Put: &types.Put{
+		TableName: &r.tableName, Item: item, ConditionExpression: aws.String("attribute_not_exists(monitorId)"),
+	}})
+}
+
+func cancellationCode(reasons []types.CancellationReason, i int) string {
+	if i < 0 || i >= len(reasons) {
+		return ""
+	}
+	return aws.ToString(reasons[i].Code)
 }
 
 // GetByID loads a monitor by primary key using a strongly consistent read.
@@ -76,7 +131,7 @@ func (r *MonitorRepository) GetByID(ctx context.Context, id string) (monitor.Mon
 		return monitor.Monitor{}, err
 	}
 	id = strings.TrimSpace(id)
-	if id == "" {
+	if id == "" || reservedMonitorID(id) {
 		return monitor.Monitor{}, ports.ErrNotFound
 	}
 
@@ -154,7 +209,7 @@ func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error
 		updateExpr += " REMOVE #nextCheckAt, #dueBucket, #dueSk"
 	}
 
-	_, err := r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
+	return r.guardedWrite(ctx, types.TransactWriteItem{Update: &types.Update{
 		TableName: aws.String(r.tableName),
 		Key: map[string]types.AttributeValue{
 			attrMonitorID: &types.AttributeValueMemberS{Value: m.ID},
@@ -166,37 +221,65 @@ func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error
 		ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,
 		ExpressionAttributeNames:            names,
 		ExpressionAttributeValues:           values,
-	})
-	if err != nil {
-		var cond *types.ConditionalCheckFailedException
-		if errors.As(err, &cond) {
-			if len(cond.Item) == 0 {
-				return ports.ErrNotFound
-			}
-			return ports.ErrConflict
-		}
-		return fmt.Errorf("update monitor: %w", err)
-	}
-	return nil
+	}}, false)
 }
 
 // Delete removes a monitor when expectedVersion matches the stored version.
+// Monitors created under quota decrement QUOTA#ownerId in the same transaction.
+// Rows inserted through Create have no quota reservation and are deleted alone,
+// so a missing counter is not materialized as count 0.
 func (r *MonitorRepository) Delete(ctx context.Context, id string, expectedVersion int) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	id = strings.TrimSpace(id)
-	if id == "" {
+	if id == "" || reservedMonitorID(id) {
 		return ports.ErrNotFound
 	}
 
-	_, err := r.client.DeleteItem(ctx, &awsdynamodb.DeleteItemInput{
-		TableName: aws.String(r.tableName),
+	out, err := r.client.GetItem(ctx, &awsdynamodb.GetItemInput{
+		TableName:      aws.String(r.tableName),
+		ConsistentRead: aws.Bool(true),
 		Key: map[string]types.AttributeValue{
 			attrMonitorID: &types.AttributeValueMemberS{Value: id},
 		},
-		ConditionExpression:                 aws.String("attribute_exists(#id) AND #version = :expected"),
-		ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,
+	})
+	if err != nil {
+		return fmt.Errorf("get monitor: %w", err)
+	}
+	if len(out.Item) == 0 {
+		return ports.ErrNotFound
+	}
+	if !versionMatches(out.Item, expectedVersion) {
+		return ports.ErrConflict
+	}
+	owner := quotaString(out.Item, attrOwnerID)
+	if !validQuotaOwner(owner) {
+		return ErrQuotaIntegrity
+	}
+	del := conditionalDelete(r.tableName, id, expectedVersion)
+	del.ReturnValuesOnConditionCheckFailure = types.ReturnValuesOnConditionCheckFailureAllOld
+	del.ExpressionAttributeValues[":owner"] = strAV(owner)
+	condition := *del.ConditionExpression + " AND ownerId = :owner AND "
+	if out.Item[attrQuotaCounted] == nil {
+		del.ConditionExpression = aws.String(condition + "attribute_not_exists(quotaCounted)")
+		return r.guardedWrite(ctx, types.TransactWriteItem{Delete: del}, true)
+	}
+	if !itemQuotaCounted(out.Item) {
+		return ErrQuotaIntegrity
+	}
+	del.ConditionExpression = aws.String(condition + "quotaCounted = :yes")
+	del.ExpressionAttributeValues[":yes"] = &types.AttributeValueMemberBOOL{Value: true}
+	return r.changeQuota(ctx, owner, 0, types.TransactWriteItem{Delete: del})
+}
+
+func conditionalDelete(table, id string, expectedVersion int) *types.Delete {
+	return &types.Delete{
+		TableName: aws.String(table),
+		Key: map[string]types.AttributeValue{
+			attrMonitorID: &types.AttributeValueMemberS{Value: id},
+		},
+		ConditionExpression: aws.String("attribute_exists(#id) AND #version = :expected"),
 		ExpressionAttributeNames: map[string]string{
 			"#id":      attrMonitorID,
 			"#version": attrVersion,
@@ -204,18 +287,20 @@ func (r *MonitorRepository) Delete(ctx context.Context, id string, expectedVersi
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":expected": versionAttr(expectedVersion),
 		},
-	})
-	if err != nil {
-		var cond *types.ConditionalCheckFailedException
-		if errors.As(err, &cond) {
-			if len(cond.Item) == 0 {
-				return ports.ErrNotFound
-			}
-			return ports.ErrConflict
-		}
-		return fmt.Errorf("delete monitor: %w", err)
 	}
-	return nil
+}
+
+func versionMatches(item map[string]types.AttributeValue, expected int) bool {
+	n, ok := item[attrVersion].(*types.AttributeValueMemberN)
+	if !ok {
+		return false
+	}
+	return n.Value == fmt.Sprintf("%d", expected)
+}
+
+func itemQuotaCounted(item map[string]types.AttributeValue) bool {
+	b, ok := item[attrQuotaCounted].(*types.AttributeValueMemberBOOL)
+	return ok && b.Value
 }
 
 // ListByOwner queries the owner GSI with opaque cursor pagination.
@@ -322,7 +407,8 @@ func (r *MonitorRepository) ListDue(ctx context.Context, asOf time.Time, limit i
 }
 
 // ClaimDue conditionally advances nextCheckAt when enabled, due, and version match.
-// Configuration Version is not incremented. Returns ALL_OLD for authoritative probing.
+// A strong read supplies the pre-claim configuration. The guarded transaction
+// validates the same immutable identity, configuration version and due time.
 func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue, nextDue time.Time, expectedVersion int) (monitor.Monitor, error) {
 	if err := ctx.Err(); err != nil {
 		return monitor.Monitor{}, err
@@ -335,18 +421,25 @@ func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue
 	next := nextDue.UTC().Format(timeLayout)
 	dueSK := dueSortKey(nextDue, id)
 
-	out, err := r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
+	claimed, err := r.GetByID(ctx, id)
+	if err != nil {
+		return monitor.Monitor{}, err
+	}
+	if !claimed.Enabled || claimed.Version != expectedVersion || !claimed.NextCheckAt.Equal(expectedDue) {
+		return monitor.Monitor{}, ports.ErrConflict
+	}
+	err = r.guardedWrite(ctx, types.TransactWriteItem{Update: &types.Update{
 		TableName: aws.String(r.tableName),
 		Key: map[string]types.AttributeValue{
 			attrMonitorID: &types.AttributeValueMemberS{Value: id},
 		},
 		ConditionExpression: aws.String(
-			"attribute_exists(#id) AND #enabled = :true AND #nextCheckAt = :expected AND #version = :expectedVersion",
+			"attribute_exists(#id) AND #enabled = :true AND #nextCheckAt = :expected AND #version = :expectedVersion AND ownerId = :owner AND createdAt = :created",
 		),
 		UpdateExpression: aws.String(
 			"SET #nextCheckAt = :next, #dueBucket = :bucket, #dueSk = :dueSk, #updatedAt = :updatedAt",
 		),
-		ReturnValues: types.ReturnValueAllOld,
+		ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,
 		ExpressionAttributeNames: map[string]string{
 			"#id":          attrMonitorID,
 			"#enabled":     attrEnabled,
@@ -360,25 +453,16 @@ func (r *MonitorRepository) ClaimDue(ctx context.Context, id string, expectedDue
 			":true":            &types.AttributeValueMemberBOOL{Value: true},
 			":expected":        &types.AttributeValueMemberS{Value: expected},
 			":expectedVersion": versionAttr(expectedVersion),
+			":owner":           strAV(claimed.OwnerID),
+			":created":         strAV(claimed.CreatedAt.UTC().Format(timeLayout)),
 			":next":            &types.AttributeValueMemberS{Value: next},
 			":bucket":          &types.AttributeValueMemberS{Value: dueBucketValue},
 			":dueSk":           &types.AttributeValueMemberS{Value: dueSK},
 			":updatedAt":       &types.AttributeValueMemberS{Value: time.Now().UTC().Format(timeLayout)},
 		},
-	})
+	}}, false)
 	if err != nil {
-		var cond *types.ConditionalCheckFailedException
-		if errors.As(err, &cond) {
-			return monitor.Monitor{}, ports.ErrConflict
-		}
 		return monitor.Monitor{}, fmt.Errorf("claim due: %w", err)
-	}
-	if len(out.Attributes) == 0 {
-		return monitor.Monitor{}, ports.ErrNotFound
-	}
-	claimed, err := unmarshalItem(out.Attributes)
-	if err != nil {
-		return monitor.Monitor{}, fmt.Errorf("unmarshal claimed monitor: %w", err)
 	}
 	return claimed, nil
 }
@@ -418,6 +502,9 @@ func (r *MonitorRepository) ReconcileMissingSchedules(ctx context.Context, now t
 
 	page := ports.ScheduleReconcilePage{Examined: len(out.Items)}
 	for _, raw := range out.Items {
+		if idAttr, ok := raw[attrMonitorID].(*types.AttributeValueMemberS); ok && reservedMonitorID(idAttr.Value) {
+			continue
+		}
 		m, err := unmarshalItem(raw)
 		if err != nil {
 			return page, fmt.Errorf("reconcile decode: %w", err)
@@ -426,7 +513,7 @@ func (r *MonitorRepository) ReconcileMissingSchedules(ctx context.Context, now t
 			continue
 		}
 		dueSK := dueSortKey(now, m.ID)
-		_, err = r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
+		err = r.guardedWrite(ctx, types.TransactWriteItem{Update: &types.Update{
 			TableName: aws.String(r.tableName),
 			Key: map[string]types.AttributeValue{
 				attrMonitorID: &types.AttributeValueMemberS{Value: m.ID},
@@ -450,10 +537,9 @@ func (r *MonitorRepository) ReconcileMissingSchedules(ctx context.Context, now t
 				":bucket": &types.AttributeValueMemberS{Value: dueBucketValue},
 				":dueSk":  &types.AttributeValueMemberS{Value: dueSK},
 			},
-		})
+		}}, false)
 		if err != nil {
-			var cond *types.ConditionalCheckFailedException
-			if errors.As(err, &cond) {
+			if errors.Is(err, ports.ErrConflict) || errors.Is(err, ports.ErrNotFound) {
 				page.Conflicts++
 				continue
 			}
@@ -505,6 +591,9 @@ func (r *MonitorRepository) ListMonitorIDs(ctx context.Context, cursor string, l
 		v, ok := raw[attrMonitorID].(*types.AttributeValueMemberS)
 		if !ok || v.Value == "" {
 			return ports.MonitorIDPage{}, fmt.Errorf("list monitor ids: item without %s", attrMonitorID)
+		}
+		if reservedMonitorID(v.Value) {
+			continue
 		}
 		page.IDs = append(page.IDs, v.Value)
 	}

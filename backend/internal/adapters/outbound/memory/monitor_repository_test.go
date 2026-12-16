@@ -2,11 +2,14 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
 )
 
@@ -140,5 +143,78 @@ func TestReconcileMissingSchedules_PaginatedOver1000(t *testing.T) {
 	dis, _ := repo.GetByID(ctx, "mig-disabled")
 	if !dis.NextCheckAt.IsZero() {
 		t.Fatalf("disabled monitor gained schedule: %v", dis.NextCheckAt)
+	}
+}
+
+func TestCreateUnderQuotaConcurrentBoundary(t *testing.T) {
+	repo := NewMonitorRepository()
+	const maxN = 5
+	const workers = 40
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	var seq atomic.Int64
+	var wg sync.WaitGroup
+	var created, denied atomic.Int32
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id := fmt.Sprintf("q-%d", seq.Add(1))
+			m, err := monitor.NewMonitor(monitor.NewMonitorInput{
+				ID: id, OwnerID: "owner-a", Name: "API", URL: "https://example.com/health",
+				Interval: 30 * time.Second, Timeout: 5 * time.Second, Enabled: true,
+				CreatedAt: now, UpdatedAt: now, Version: 1,
+			})
+			if err != nil {
+				t.Errorf("NewMonitor: %v", err)
+				return
+			}
+			err = repo.CreateUnderQuota(context.Background(), m, maxN)
+			switch {
+			case err == nil:
+				created.Add(1)
+			case errors.Is(err, ports.ErrQuotaExceeded):
+				denied.Add(1)
+			default:
+				t.Errorf("create %s: %v", id, err)
+			}
+		}()
+	}
+	wg.Wait()
+	if created.Load() != maxN {
+		t.Fatalf("created=%d want %d", created.Load(), maxN)
+	}
+	if denied.Load() != workers-maxN {
+		t.Fatalf("denied=%d want %d", denied.Load(), workers-maxN)
+	}
+
+	other, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: "other-owner", OwnerID: "owner-b", Name: "API", URL: "https://example.com/health",
+		Interval: 30 * time.Second, Timeout: 5 * time.Second, Enabled: true,
+		CreatedAt: now, UpdatedAt: now, Version: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateUnderQuota(context.Background(), other, maxN); err != nil {
+		t.Fatalf("other owner: %v", err)
+	}
+}
+
+func TestCreateUnderQuotaDeleteFreesSlot(t *testing.T) {
+	repo := NewMonitorRepository()
+	ctx := context.Background()
+	first := sampleMonitor(t, "slot-1")
+	if err := repo.CreateUnderQuota(ctx, first, 1); err != nil {
+		t.Fatal(err)
+	}
+	second := sampleMonitor(t, "slot-2")
+	if err := repo.CreateUnderQuota(ctx, second, 1); !errors.Is(err, ports.ErrQuotaExceeded) {
+		t.Fatalf("at cap: %v", err)
+	}
+	if err := repo.Delete(ctx, first.ID, first.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateUnderQuota(ctx, second, 1); err != nil {
+		t.Fatalf("after delete: %v", err)
 	}
 }

@@ -1,16 +1,271 @@
-# Local development dependencies for Heimdall.
-# DynamoDB Local is for development and integration tests only — not production.
-# Production tables are provisioned externally (for example via Terraform).
+# Local development + Demo Lab stack for Heimdall (T010).
+#
+# Profiles:
+#   local — DynamoDB Local + API/web (OIDC placeholders; health-oriented).
+#   demo  — Keycloak, fixtures, webhook receiver, demolab API, console, seed.
+#   dex   — optional Dex IdP fixture (legacy local wiring).
+#
+#   docker compose --profile demo up -d --build
+#   docker compose --profile local up -d --build
+#
+# DynamoDB Local is development-only and file-backed (named volume
+# demo-dynamodb-data). It is not -inMemory. Demo fixture SSRF exceptions
+# require a demolab-tagged API image and an exact IP:port allowlist — never a
+# global bypass. Every published host port is bound to 127.0.0.1.
+# AWS plan-only boundary unchanged: this file does not create cloud resources.
+#
+# Destructive demo reset (deletes demo-dynamodb-data):
+#   docker compose --profile demo down -v
+
+name: heimdall
+
+networks:
+  default:
+    name: heimdall-local
+  demo:
+    name: heimdall-demo
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
 services:
   dynamodb-local:
     image: amazon/dynamodb-local:2.5.2
     container_name: heimdall-dynamodb-local
-    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    # File store on the named volume. A fresh named volume is root-owned; this
+    # local fixture runs as root so DynamoDB Local can write /data. Heimdall
+    # API and web images stay non-root. Not -inMemory.
+    user: "0:0"
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/data"]
+    volumes:
+      - demo-dynamodb-data:/data
     ports:
-      - "8000:8000"
-    # No AWS credentials or customer data are required for Local.
+      - "127.0.0.1:8000:8000"
+    # API EnsureTable fails fast if the JVM port is not listening yet.
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8000'",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 15s
+    networks:
+      - default
+      - demo
 
-# Example process env (see docs/architecture/dynamodb-data-model.md):
-#   HEIMDALL_MONITOR_STORE=dynamodb
-#   HEIMDALL_DYNAMODB_LOCAL=true
-#   HEIMDALL_DYNAMODB_ENDPOINT=http://127.0.0.1:8000
+  dex:
+    image: ghcr.io/dexidp/dex:v2.41.1
+    container_name: heimdall-dex
+    profiles: ["dex"]
+    command: ["serve", "/etc/dex/config.yaml"]
+    volumes:
+      - ./dex/config.yaml:/etc/dex/config.yaml:ro
+    env_file:
+      - ./env/dex.env
+    ports:
+      - "127.0.0.1:5556:5556"
+    networks:
+      - default
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.7
+    container_name: heimdall-keycloak
+    profiles: ["demo"]
+    command: ["start-dev", "--import-realm"]
+    env_file:
+      - ./env/keycloak.env
+    volumes:
+      - ./keycloak/realm-heimdall.json:/opt/keycloak/data/import/realm-heimdall.json:ro
+    ports:
+      - "127.0.0.1:8081:8080"
+    networks:
+      demo:
+        ipv4_address: 172.28.0.30
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 40s
+
+  demo-fixtures:
+    build:
+      context: ./demo/fixtures
+      dockerfile: Dockerfile
+    image: heimdall-demo-fixtures:local
+    container_name: heimdall-demo-fixtures
+    profiles: ["demo"]
+    environment:
+      DEMO_FIXTURE_ADDR: ":80"
+      # Bind all interfaces inside the container; host publish is loopback-only.
+      DEMO_CONTROL_ADDR: ":9090"
+    ports:
+      - "127.0.0.1:19090:9090"
+    networks:
+      demo:
+        ipv4_address: 172.28.0.10
+
+  webhook-receiver:
+    build:
+      context: ./demo/webhook
+      dockerfile: Dockerfile
+    image: heimdall-demo-webhook:local
+    container_name: heimdall-demo-webhook
+    profiles: ["demo"]
+    environment:
+      DEMO_WEBHOOK_ADDR: ":80"
+      DEMO_WEBHOOK_CONTROL_ADDR: ":9091"
+    ports:
+      - "127.0.0.1:19091:9091"
+    networks:
+      demo:
+        ipv4_address: 172.28.0.20
+
+  heimdall-api:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+      args:
+        HEIMDALL_BUILD_TAGS: ""
+    image: heimdall-api:local
+    container_name: heimdall-api
+    profiles: ["local"]
+    env_file:
+      - ./env/api.env
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      dynamodb-local:
+        condition: service_healthy
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/live"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    networks:
+      - default
+
+  heimdall-api-demo:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+      args:
+        HEIMDALL_BUILD_TAGS: demolab
+    image: heimdall-api:demo
+    container_name: heimdall-api
+    profiles: ["demo"]
+    env_file:
+      - ./env/demo-api.env
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      dynamodb-local:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      demo-fixtures:
+        condition: service_started
+      webhook-receiver:
+        condition: service_started
+    restart: on-failure
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 18
+      start_period: 45s
+    networks:
+      demo:
+        ipv4_address: 172.28.0.40
+        aliases:
+          - heimdall-api
+
+  heimdall-web:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+    image: heimdall-web:local
+    container_name: heimdall-web
+    profiles: ["local"]
+    env_file:
+      - ./env/web.env
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      heimdall-api:
+        condition: service_healthy
+    init: true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - default
+
+  heimdall-web-demo:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+    image: heimdall-web:demo
+    container_name: heimdall-web
+    profiles: ["demo"]
+    env_file:
+      - ./env/demo-web.env
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      heimdall-api-demo:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    init: true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    networks:
+      demo:
+        ipv4_address: 172.28.0.50
+        aliases:
+          - heimdall-web
+
+  demo-seed:
+    image: curlimages/curl:8.11.1
+    container_name: heimdall-demo-seed
+    profiles: ["demo"]
+    depends_on:
+      heimdall-api-demo:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    volumes:
+      - ./demo/seed.sh:/seed.sh:ro
+    entrypoint: ["/bin/sh", "/seed.sh"]
+    networks:
+      - demo
+
+volumes:
+  # File-backed DynamoDB Local. `docker compose --profile demo down -v` deletes it.
+  demo-dynamodb-data:

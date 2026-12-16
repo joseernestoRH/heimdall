@@ -1,0 +1,5 @@
+# Windows-only cross-spawn batch injection (CVE-2026-137199). Heimdall web/API
+# images are Linux. Production install has no runtime cross-spawn; npm overrides
+# force 7.1.2 when present. Trivy still reports nested package.json range
+# metadata (^7.0.6) inside the OCI layer.
+CVE-2026-137199

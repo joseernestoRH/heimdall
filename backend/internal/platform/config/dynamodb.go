@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -18,6 +19,15 @@ type DynamoDBClientSettings struct {
 	Endpoint        string
 	AccessKeyID     string
 	SecretAccessKey string
+}
+
+// IsLocalFixture restricts unattended quota setup to the isolated emulator.
+// A boolean alone must never exempt a real DynamoDB table from maintenance.
+func (s DynamoDBClientSettings) IsLocalFixture() bool {
+	u, err := url.Parse(s.Endpoint)
+	return err == nil && u.Scheme == "http" && u.User == nil &&
+		(u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "dynamodb-local") &&
+		s.AccessKeyID == "local" && s.SecretAccessKey == "local"
 }
 
 // DynamoDBClientSettings returns client wiring derived from configuration.
@@ -72,6 +82,14 @@ func (c Config) validateStoreConsistency() error {
 		// Allowed with or without local/endpoint. Production tables are external.
 	default:
 		return fmt.Errorf("invalid monitor store %q", c.MonitorStore)
+	}
+	if c.MembershipStore == MembershipStoreDynamoDB {
+		if c.MonitorStore != MonitorStoreDynamoDB {
+			return fmt.Errorf("%s=%s requires %s=%s", envMembershipStore, MembershipStoreDynamoDB, envMonitorStore, MonitorStoreDynamoDB)
+		}
+		if strings.TrimSpace(c.DynamoDBMembershipsTable) == "" {
+			return fmt.Errorf("%s=%s requires %s", envMembershipStore, MembershipStoreDynamoDB, envDynamoDBMembershipsTable)
+		}
 	}
 	return nil
 }
