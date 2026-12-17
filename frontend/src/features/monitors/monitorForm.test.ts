@@ -4,6 +4,7 @@ import { mergeEdits, toCreateInput, type MonitorFormValues } from "./monitorForm
 const base: MonitorFormValues = {
   name: "API",
   execution: "public_http",
+  probeType: "http",
   url: "https://a.test.invalid",
   agentId: "",
   alias: "",
@@ -42,6 +43,13 @@ describe("toCreateInput", () => {
       execution: "private_agent",
       agentId: "agent-1",
       alias: "payment_local",
+    });
+  });
+
+  it("includes probeType for public creates", () => {
+    expect(toCreateInput({ ...base, probeType: "tcp" })).toMatchObject({
+      url: "https://a.test.invalid",
+      probeType: "tcp",
     });
   });
 });

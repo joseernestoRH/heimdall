@@ -19,6 +19,7 @@ var summaryWindows = map[string]time.Duration{
 type checkResponse struct {
 	ID            string  `json:"id"`
 	MonitorID     string  `json:"monitorId"`
+	LocationID    string  `json:"locationId,omitempty"`
 	ScheduledAt   string  `json:"scheduledAt"`
 	CheckedAt     string  `json:"checkedAt"`
 	Outcome       string  `json:"outcome"`
@@ -182,6 +183,7 @@ func toCheckResponse(rec check.Record) checkResponse {
 	resp := checkResponse{
 		ID:          rec.ID,
 		MonitorID:   rec.MonitorID,
+		LocationID:  rec.LocationID,
 		ScheduledAt: rec.ScheduledAt.UTC().Format(time.RFC3339Nano),
 		CheckedAt:   rec.CheckedAt.UTC().Format(time.RFC3339Nano),
 		Outcome:     string(rec.Outcome),

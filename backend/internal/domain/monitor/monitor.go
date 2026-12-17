@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 )
 
 const (
@@ -38,6 +40,10 @@ type Monitor struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	Version     int
+	// Probe is the typed synthetic spec. Empty Type means legacy HTTP GET.
+	Probe probe.Spec
+	// Locations is the explicit execution fanout (1–5). Empty means legacy default.
+	Locations []probe.Location
 }
 
 // ExecutionMode treats absent execution on pre-T011 monitors as public HTTP.
@@ -64,6 +70,8 @@ type NewMonitorInput struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	Version     int
+	Probe       probe.Spec
+	Locations   []probe.Location
 }
 
 // NewMonitor validates and normalizes monitor configuration.
@@ -96,11 +104,24 @@ func NewMonitor(in NewMonitorInput) (Monitor, error) {
 		if in.Alias != "" {
 			return Monitor{}, invalid("alias", "only allowed for private monitors")
 		}
-		normalized, err := normalizeURL(in.URL)
-		if err != nil {
-			return Monitor{}, err
+		probeType := in.Probe.Type
+		if probeType == "" {
+			probeType = probe.TypeHTTP
 		}
-		in.URL = normalized
+		if probeType == probe.TypeHTTP {
+			normalized, err := normalizeURL(in.URL)
+			if err != nil {
+				return Monitor{}, err
+			}
+			in.URL = normalized
+		} else if strings.TrimSpace(in.URL) != "" {
+			// Optional display URL for non-HTTP synthetics; must still be absolute HTTP(S) when set.
+			normalized, err := normalizeURL(in.URL)
+			if err != nil {
+				return Monitor{}, err
+			}
+			in.URL = normalized
+		}
 	case ExecutionPrivateAgent:
 		if in.URL != "" {
 			return Monitor{}, invalid("url", "must be empty for private monitors")
@@ -143,6 +164,55 @@ func NewMonitor(in NewMonitorInput) (Monitor, error) {
 		return Monitor{}, invalid("version", "must be at least 1")
 	}
 
+	locs := in.Locations
+	if len(locs) == 0 {
+		locs = probe.DefaultLocations(in.Execution, in.AgentID)
+	}
+	if err := probe.ValidateLocations(locs); err != nil {
+		return Monitor{}, invalid("locations", err.Error())
+	}
+	// T012: agent locations stay single-location (atomic dispatch). Multi-location is public-only.
+	agentLocs := 0
+	for _, l := range locs {
+		if l.Type == probe.LocationAgent {
+			agentLocs++
+		}
+	}
+	if agentLocs > 1 {
+		return Monitor{}, invalid("locations", "at most one agent location")
+	}
+	if agentLocs == 1 && len(locs) > 1 {
+		return Monitor{}, invalid("locations", "agent location cannot mix with other locations in T012")
+	}
+
+	ps := in.Probe
+	if ps.Version < 1 {
+		ps.Version = 1
+	}
+	if ps.Type == "" {
+		ps.Type = probe.TypeHTTP
+	}
+	switch {
+	case in.Execution == ExecutionPrivateAgent && ps.Type == probe.TypeHTTP:
+		// Private agents execute an opaque alias; no public HTTP URL probe spec.
+	case ps.Type == probe.TypeHTTP && ps.HTTP == nil && in.Execution == ExecutionPublicHTTP:
+		ps.HTTP = &probe.HTTPSpec{URL: in.URL, Timeout: in.Timeout}
+		if err := ps.Validate(); err != nil {
+			return Monitor{}, invalid("probe", err.Error())
+		}
+	default:
+		if err := ps.Validate(); err != nil {
+			return Monitor{}, invalid("probe", err.Error())
+		}
+	}
+	if ps.Type != probe.TypeHTTP {
+		for _, l := range locs {
+			if l.Type != probe.LocationPublic {
+				return Monitor{}, invalid("probe", "non-http probes require public locations only")
+			}
+		}
+	}
+
 	var nextCheckAt time.Time
 	if !in.NextCheckAt.IsZero() {
 		nextCheckAt = in.NextCheckAt.UTC()
@@ -163,7 +233,55 @@ func NewMonitor(in NewMonitorInput) (Monitor, error) {
 		CreatedAt:   in.CreatedAt.UTC(),
 		UpdatedAt:   in.UpdatedAt.UTC(),
 		Version:     version,
+		Probe:       ps,
+		Locations:   locs,
 	}, nil
+}
+
+// EffectiveLocations returns explicit locations or the legacy default.
+func (m Monitor) EffectiveLocations() []probe.Location {
+	if len(m.Locations) > 0 {
+		return m.Locations
+	}
+	return probe.DefaultLocations(m.ExecutionMode(), m.AgentID)
+}
+
+// ProbeSpec returns the typed probe, defaulting legacy public HTTP from URL/timeout.
+func (m Monitor) ProbeSpec() probe.Spec {
+	if m.Probe.Type != "" && m.Probe.Type != probe.TypeHTTP {
+		return m.Probe
+	}
+	if m.Probe.HTTP != nil {
+		return m.Probe
+	}
+	if m.ExecutionMode() == ExecutionPublicHTTP && m.URL != "" {
+		return probe.Spec{
+			Type:    probe.TypeHTTP,
+			Version: 1,
+			HTTP:    &probe.HTTPSpec{URL: m.URL, Timeout: m.Timeout},
+		}
+	}
+	return m.Probe
+}
+
+// HasPublicLocation reports whether any location runs on the public worker.
+func (m Monitor) HasPublicLocation() bool {
+	for _, l := range m.EffectiveLocations() {
+		if l.Type == probe.LocationPublic {
+			return true
+		}
+	}
+	return false
+}
+
+// PrimaryAgentLocation returns the single agent location when present.
+func (m Monitor) PrimaryAgentLocation() (probe.Location, bool) {
+	for _, l := range m.EffectiveLocations() {
+		if l.Type == probe.LocationAgent {
+			return l, true
+		}
+	}
+	return probe.Location{}, false
 }
 
 func normalizeURL(raw string) (string, error) {

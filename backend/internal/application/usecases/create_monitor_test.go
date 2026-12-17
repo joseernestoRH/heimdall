@@ -208,7 +208,7 @@ func TestCreateMonitorPersistsNormalizedConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
-	if stored != got {
+	if stored.ID != got.ID || stored.URL != got.URL || stored.Version != got.Version {
 		t.Fatalf("stored monitor %#v != returned %#v", stored, got)
 	}
 	if repo.gets != 1 {
@@ -245,7 +245,7 @@ func TestCreateMonitorReturnsCreatedEntityWhenGetByIDWouldFail(t *testing.T) {
 	if !ok {
 		t.Fatal("expected monitor to be persisted")
 	}
-	if stored != got {
+	if stored.ID != got.ID || stored.URL != got.URL || stored.Version != got.Version {
 		t.Fatalf("stored monitor %#v != returned %#v", stored, got)
 	}
 }

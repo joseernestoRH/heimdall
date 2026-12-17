@@ -324,6 +324,25 @@ export function MonitorFormDialog({ open, onOpenChange, mode, onSaved }: Monitor
             </p>
           )}
 
+          {!editing && execution === "public_http" && (
+            <Field id="mf-probeType" label="Probe type" error={errors.probeType?.message} help="Non-HTTP probes run on the public worker only.">
+              <select
+                id="mf-probeType"
+                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs"
+                aria-invalid={errors.probeType ? true : undefined}
+                disabled={conflict !== null}
+                {...register("probeType")}
+              >
+                <option value="http">HTTP</option>
+                <option value="tcp">TCP</option>
+                <option value="dns">DNS</option>
+                <option value="tls_expiry">TLS expiry</option>
+                <option value="http_assert">HTTP assert</option>
+                <option value="multi_step">Multi-step</option>
+              </select>
+            </Field>
+          )}
+
           {!operatorTimingOnly && execution === "public_http" && (
             <Field
               id="mf-url"

@@ -116,6 +116,63 @@ func TestConcurrentCommitVersusExpire(t *testing.T) {
 	}
 }
 
+func TestCommitSucceedsAfterMonitorRebindSnapshot(t *testing.T) {
+	// Snapshot semantics (ADR-0012 / T011 carryover): after lease, rebinding the
+	// live monitor must not block commit of the in-flight job.
+	ctx := context.Background()
+	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	monitors := memory.NewMonitorRepository()
+	checks := memory.NewCheckRepositoryWithOptions(memory.CheckRepositoryOptions{Clock: fixedClock{t: now.Add(time.Minute)}})
+	store := memory.NewAgentStore(monitors, checks)
+	ids := &seqID{}
+	st, m, job := seedPrivate(t, store, monitors, ids, now, "m-snap", "ready")
+	p := agent.Principal{Key: st.Key, Fingerprint: "fp"}
+	leased, err := store.LeaseJob(ctx, p, job.ID, "fence-snap", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a2, err := agents.NewCreate(store, ids, fixedClock{t: now}).Execute(ctx, agents.CreateInput{
+		OwnerID: "o1", Name: "other-edge", Role: identity.RoleAdmin,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2.Current = "fp2"
+	a2.Expires = now.Add(time.Hour)
+	if err := store.Update(ctx, a2, a2.Revision); err != nil {
+		t.Fatal(err)
+	}
+	rebound := m
+	rebound.AgentID = a2.ID
+	rebound.Alias = "other"
+	rebound.Version = m.Version
+	if err := monitors.Update(ctx, rebound); err != nil {
+		t.Fatal(err)
+	}
+	live, err := monitors.GetByID(ctx, m.ID)
+	if err != nil || live.AgentID != a2.ID || live.Version != m.Version+1 {
+		t.Fatalf("rebind failed: %+v %v", live, err)
+	}
+
+	ok, err := agents.NewAcceptResult(store, store, store, fixedClock{t: now.Add(time.Second)}).Execute(ctx, agents.AcceptResultInput{
+		Principal: p,
+		Report:    agent.Report{ID: leased.ID, Fence: "fence-snap", Status: 200, Duration: time.Millisecond},
+		Retention: time.Hour,
+	})
+	if err != nil || !ok {
+		t.Fatalf("snapshot commit after rebind: ok=%v err=%v", ok, err)
+	}
+	final, err := store.GetJob(ctx, leased.ID)
+	if err != nil || final.Status != ports.RemoteJobCompleted || final.AgentID != st.ID {
+		t.Fatalf("job=%+v err=%v", final, err)
+	}
+	rows, err := checks.ListByMonitor(ctx, m.ID, 10)
+	if err != nil || len(rows) != 1 || rows[0].Outcome != check.OutcomeHealthy {
+		t.Fatalf("history=%+v err=%v", rows, err)
+	}
+}
+
 func TestSameOwnerTwoAgentsIsolationAndRevoke(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()

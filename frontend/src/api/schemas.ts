@@ -27,6 +27,12 @@ export const failureReasonSchema = z.enum([
   "http_5xx",
   "invalid_url",
   "canceled",
+  "tcp_refused",
+  "nxdomain",
+  "tls_expiry",
+  "assert_failed",
+  "step_failed",
+  "semantic_failed",
   "agent_offline",
   "lease_expired",
   "agent_unavailable",
@@ -81,6 +87,15 @@ export type Enrollment = z.infer<typeof enrollmentSchema>;
 export const monitorExecutionSchema = z.enum(["public_http", "private_agent"]);
 export type MonitorExecution = z.infer<typeof monitorExecutionSchema>;
 
+export const probeTypeSchema = z.enum(["http", "tcp", "dns", "tls_expiry", "http_assert", "multi_step"]);
+export type ProbeType = z.infer<typeof probeTypeSchema>;
+
+export const monitorLocationSchema = z.object({
+  type: z.enum(["public", "agent"]),
+  agentId: z.string().optional(),
+});
+export type MonitorLocation = z.infer<typeof monitorLocationSchema>;
+
 export const monitorSchema = z
   .object({
     id: z.string(),
@@ -97,6 +112,8 @@ export const monitorSchema = z
     execution: monitorExecutionSchema.optional(),
     agentId: z.string().optional(),
     alias: z.string().optional(),
+    probeType: probeTypeSchema.optional(),
+    locations: z.array(monitorLocationSchema).optional(),
   })
   .superRefine((m, ctx) => {
     const execution = m.execution ?? "public_http";
@@ -116,7 +133,8 @@ export const monitorSchema = z
       }
       return;
     }
-    if (!m.url) {
+    const probeType = m.probeType ?? "http";
+    if (probeType === "http" && !m.url) {
       ctx.addIssue({ code: "custom", path: ["url"], message: "Public monitors require a URL." });
     }
   });
@@ -147,6 +165,7 @@ export type MonitorList = z.infer<typeof monitorListSchema>;
 export const checkSchema = z.object({
   id: z.string(),
   monitorId: z.string(),
+  locationId: z.string().optional(),
   scheduledAt: timestamp,
   checkedAt: timestamp,
   outcome: z.enum(["healthy", "unhealthy", "unknown"]),
@@ -336,8 +355,8 @@ interface MonitorSettings {
 }
 
 export type MonitorInput = MonitorSettings & (
-  | { execution?: "public_http"; url: string }
-  | { execution: "private_agent"; agentId: string; alias: string }
+  | { execution?: "public_http"; url: string; probeType?: ProbeType; locations?: MonitorLocation[] }
+  | { execution: "private_agent"; agentId: string; alias: string; locations?: MonitorLocation[] }
 );
 export type MonitorPatch =
   | (Partial<MonitorSettings> & { enabled?: boolean; url?: string })

@@ -94,11 +94,20 @@ Navigable index of engineering lessons from T001–T011 (accepted or in review) 
 4. Compare mTLS leaf rotation with OIDC access-token refresh (T010 vs T011).
 5. How would you port the agents table to a non-AWS store without leaking DynamoDB types into the domain?
 
-## Planned topics (T012–T021) — not implemented
+## T012 — Advanced synthetics (typed probes, locations, sealed secrets)
+
+**Problem:** Single HTTP GET cannot express TCP/DNS/TLS expiry, assertions, or bounded multi-step API flows, and multi-location results must stay independent.
+
+**Decisions (ADR-0012):** Versioned probe types on the public worker; private agents stay HTTP-alias only for T012; jobs snapshot binding; secrets are owner-scoped sealed ciphertext with opaque IDs; `locations[]` 1–5 with check IDs that include location (public keeps legacy ID form).
+
+**Capacity carryover:** Agent `advertisedFree` transfers queued→busy by incrementing busy before decrementing queued so heartbeats never briefly undercount in-flight work.
+
+**Exercise:** `synthprobe` package tests; `TestCommitSucceedsAfterMonitorRebindSnapshot`; `TestQueuedBusyTransferNeverUnderCountsInFlight`.
+
+## Planned topics (T013–T021) — not implemented
 
 | Task | Planned theme (mark as planned until authorized) |
 | --- | --- |
-| T012 | Advanced synthetic monitoring (multi-step, assertions) — **planned** |
 | T013 | OpenTelemetry ingestion platform — **planned** |
 | T014 | APM — **planned** |
 | T015 | Infrastructure / Kubernetes monitoring — **planned** |
@@ -109,7 +118,7 @@ Navigable index of engineering lessons from T001–T011 (accepted or in review) 
 | T020 | (see roadmap) — **planned** |
 | T021 | (see roadmap) — **planned** |
 
-See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement these in T011 PRs.
+See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement later tasks in a T012 PR.
 
 ## Code examples (T011)
 

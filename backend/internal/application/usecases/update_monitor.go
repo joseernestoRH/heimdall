@@ -126,6 +126,8 @@ func (uc *UpdateMonitor) Execute(ctx context.Context, in UpdateMonitorInput) (mo
 		CreatedAt:   current.CreatedAt,
 		UpdatedAt:   now,
 		Version:     current.Version,
+		Probe:       current.Probe,
+		Locations:   current.Locations,
 	})
 	if err != nil {
 		return monitor.Monitor{}, err
