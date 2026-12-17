@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useUrlSearchParams } from "@/lib/searchParams";
-import { monitorStatusSchema, type Monitor, type MonitorStatus } from "@/api/schemas";
+import { monitorDestination, monitorStatusSchema, type Monitor, type MonitorStatus } from "@/api/schemas";
 import { PageHeader, Panel } from "@/components/layout/Panel";
 import { Freshness } from "@/components/states/Freshness";
 import { useNotice } from "@/components/states/Notice";
@@ -16,6 +16,7 @@ import { useCursorStack } from "@/lib/useCursorStack";
 import { STATUS_META, STATUS_ORDER } from "@/lib/status";
 import { useTimeWindow, withWindow } from "@/lib/timeWindow";
 import { HealthMatrix } from "@/features/shared/HealthMatrix";
+import { useOwnerPermissions } from "@/features/shared/permissions";
 import { useOverviewQuery } from "@/features/shared/queries";
 import { scopeLabel, sortRows, windowLabel } from "@/features/shared/scope";
 import { MonitorActions } from "./MonitorActions";
@@ -29,6 +30,7 @@ function parseStatus(v: string | null): MonitorStatus | "all" {
 export default function MonitorsPage() {
   const [window] = useTimeWindow();
   const { ownerId } = useIdentity();
+  const permissions = useOwnerPermissions();
   const [params, setParams] = useUrlSearchParams();
   const router = useRouter();
   const { notify } = useNotice();
@@ -36,7 +38,10 @@ export default function MonitorsPage() {
   const search = params.get("q") ?? "";
   const { cursors, cursor, goPrev, goNext, canGoNext } = useCursorStack(`${ownerId}:${window}`);
   const query = useOverviewQuery(window, cursor);
-  const [dialog, setDialog] = useState<MonitorDialogMode | null>(params.get("create") === "1" ? { kind: "create" } : null);
+  const canCreate = permissions.canCreatePublicMonitor || permissions.canCreatePrivateMonitor;
+  const [dialog, setDialog] = useState<MonitorDialogMode | null>(
+    params.get("create") === "1" && canCreate ? { kind: "create" } : null,
+  );
 
   function setParam(key: string, value: string | null) {
     setParams(
@@ -67,7 +72,9 @@ export default function MonitorsPage() {
   const rows = allRows.filter(
     (r) =>
       (status === "all" || r.status === status) &&
-      (needle === "" || r.monitor.name.toLowerCase().includes(needle) || r.monitor.url.toLowerCase().includes(needle)),
+      (needle === "" ||
+        r.monitor.name.toLowerCase().includes(needle) ||
+        monitorDestination(r.monitor).toLowerCase().includes(needle)),
   );
   const filtered = status !== "all" || needle !== "";
 
@@ -79,9 +86,11 @@ export default function MonitorsPage() {
         actions={
           <>
             {data && <Freshness updatedAt={query.dataUpdatedAt} isFetching={query.isFetching} refreshFailed={query.isRefetchError} />}
-            <Button onClick={() => setDialog({ kind: "create" })}>
-              <Plus aria-hidden /> New monitor
-            </Button>
+            {canCreate && (
+              <Button onClick={() => setDialog({ kind: "create" })}>
+                <Plus aria-hidden /> New monitor
+              </Button>
+            )}
           </>
         }
       />
@@ -94,8 +103,8 @@ export default function MonitorsPage() {
               type="search"
               value={search}
               onChange={(e) => setParam("q", e.target.value)}
-              placeholder="Search name or URL"
-              aria-label="Search monitors by name or URL"
+              placeholder="Search name, URL or alias"
+              aria-label="Search monitors by name, URL or alias"
               className="pl-8"
             />
           </div>
@@ -159,12 +168,14 @@ export default function MonitorsPage() {
           <EmptyState
             title="No monitors yet"
             action={
-              <Button onClick={() => setDialog({ kind: "create" })}>
-                <Plus aria-hidden /> Create your first monitor
-              </Button>
+              canCreate ? (
+                <Button onClick={() => setDialog({ kind: "create" })}>
+                  <Plus aria-hidden /> Create your first monitor
+                </Button>
+              ) : undefined
             }
           >
-            A monitor checks one HTTP(S) endpoint on a schedule and records status and latency.
+            A monitor checks one HTTP(S) endpoint or private-agent alias on a schedule and records status and latency.
           </EmptyState>
         ) : rows.length === 0 ? (
           <EmptyState title="No monitors match these filters">

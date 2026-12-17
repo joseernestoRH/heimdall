@@ -47,6 +47,12 @@ type Options struct {
 	Sleep func(ctx context.Context, d time.Duration) error
 }
 
+// PrivateDispatcher claims a private monitor schedule and creates durable agent work.
+// When nil, private monitors are skipped (fail closed) rather than probed publicly.
+type PrivateDispatcher interface {
+	Execute(ctx context.Context, m monitor.Monitor, scheduledAt time.Time) (ports.RemoteJob, error)
+}
+
 // Scheduler polls for due monitors and runs bounded workers.
 //
 // Consistency notes (single instance only):
@@ -56,9 +62,11 @@ type Options struct {
 //   - Crash after claim and before persistence skips that scheduled slot (at-most-once under crash).
 //   - The due GSI uses a single bucket ("due"); shard buckets before large multi-tenant scale-out.
 //   - Startup fails if schedule reconciliation cannot complete after bounded retries.
+//   - Private monitors use PrivateDispatcher; they never fall back to the public probe pool.
 type Scheduler struct {
 	monitors  ports.MonitorRepository
 	runner    *usecases.RunDueCheck
+	private   PrivateDispatcher
 	clock     ports.Clock
 	tick      time.Duration
 	workers   int
@@ -71,6 +79,11 @@ type Scheduler struct {
 
 // New constructs a scheduler.
 func New(monitors ports.MonitorRepository, runner *usecases.RunDueCheck, clock ports.Clock, opts Options) *Scheduler {
+	return NewWithPrivate(monitors, runner, nil, clock, opts)
+}
+
+// NewWithPrivate constructs a scheduler that can dispatch private agent work.
+func NewWithPrivate(monitors ports.MonitorRepository, runner *usecases.RunDueCheck, private PrivateDispatcher, clock ports.Clock, opts Options) *Scheduler {
 	tick := opts.Tick
 	if tick <= 0 {
 		tick = defaultTick
@@ -96,6 +109,7 @@ func New(monitors ports.MonitorRepository, runner *usecases.RunDueCheck, clock p
 	return &Scheduler{
 		monitors:  monitors,
 		runner:    runner,
+		private:   private,
 		clock:     clock,
 		tick:      tick,
 		workers:   workers,
@@ -268,6 +282,32 @@ func (s *Scheduler) dispatch(ctx context.Context, sem chan struct{}, wg *sync.Wa
 		}
 
 		scheduledAt := m.NextCheckAt.UTC()
+		if m.ExecutionMode() == monitor.ExecutionPrivateAgent {
+			if s.private == nil {
+				<-sem
+				s.endMonitor(m.ID)
+				s.logger.Error("private monitor due but dispatcher unset; skipping", "monitorId", m.ID)
+				continue
+			}
+			mon := m
+			sched := scheduledAt
+			wg.Add(1)
+			go func(mon monitor.Monitor, sched time.Time) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				defer s.endMonitor(mon.ID)
+				if _, err := s.private.Execute(ctx, mon, sched); err != nil {
+					if errors.Is(err, ports.ErrConflict) || errors.Is(err, ports.ErrNotFound) {
+						return
+					}
+					if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+						s.logger.Error("dispatch private failed", "monitorId", mon.ID, "err", err)
+					}
+				}
+			}(mon, sched)
+			continue
+		}
+
 		claimNow := s.clock.Now().UTC()
 		nextDue := claimNow.Add(m.Interval)
 

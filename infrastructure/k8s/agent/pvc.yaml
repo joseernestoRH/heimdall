@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: heimdall-agent-state
+  namespace: heimdall-agent
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 128Mi
+  # Omit storageClassName so the cluster default applies. Bind the PVC before
+  # first start; identity material lives only under HEIMDALL_AGENT_STATE_DIR.

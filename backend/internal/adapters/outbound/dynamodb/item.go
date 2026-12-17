@@ -15,6 +15,9 @@ const (
 	attrMonitorID       = "monitorId"
 	attrOwnerID         = "ownerId"
 	attrName            = "name"
+	attrExecution       = "execution"
+	attrAgentID         = "agentId"
+	attrAlias           = "alias"
 	attrURL             = "url"
 	attrIntervalSeconds = "intervalSeconds"
 	attrTimeoutSeconds  = "timeoutSeconds"
@@ -37,7 +40,10 @@ type monitorItem struct {
 	MonitorID       string  `dynamodbav:"monitorId"`
 	OwnerID         string  `dynamodbav:"ownerId"`
 	Name            string  `dynamodbav:"name"`
-	URL             string  `dynamodbav:"url"`
+	Execution       string  `dynamodbav:"execution"`
+	AgentID         string  `dynamodbav:"agentId,omitempty"`
+	Alias           string  `dynamodbav:"alias,omitempty"`
+	URL             string  `dynamodbav:"url,omitempty"`
 	IntervalSeconds int64   `dynamodbav:"intervalSeconds"`
 	TimeoutSeconds  int64   `dynamodbav:"timeoutSeconds"`
 	Enabled         bool    `dynamodbav:"enabled"`
@@ -56,6 +62,9 @@ func toItem(m monitor.Monitor) monitorItem {
 		MonitorID:       m.ID,
 		OwnerID:         m.OwnerID,
 		Name:            m.Name,
+		Execution:       m.ExecutionMode(),
+		AgentID:         m.AgentID,
+		Alias:           m.Alias,
 		URL:             m.URL,
 		IntervalSeconds: int64(m.Interval / time.Second),
 		TimeoutSeconds:  int64(m.Timeout / time.Second),
@@ -97,6 +106,9 @@ func fromItem(item monitorItem) (monitor.Monitor, error) {
 		ID:          item.MonitorID,
 		OwnerID:     item.OwnerID,
 		Name:        item.Name,
+		Execution:   item.Execution,
+		AgentID:     item.AgentID,
+		Alias:       item.Alias,
 		URL:         item.URL,
 		Interval:    time.Duration(item.IntervalSeconds) * time.Second,
 		Timeout:     time.Duration(item.TimeoutSeconds) * time.Second,

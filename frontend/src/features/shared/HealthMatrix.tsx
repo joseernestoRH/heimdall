@@ -3,7 +3,7 @@ import { Siren } from "lucide-react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { OverviewRow, TimeWindow } from "@/api/schemas";
+import { isPrivateMonitor, monitorDestination, type OverviewRow, type TimeWindow } from "@/api/schemas";
 import { CheckStrip } from "@/components/charts/CheckTimeline";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { CoverageBadge, LOW_SAMPLE_THRESHOLD } from "@/components/charts/UptimeCoverage";
@@ -42,6 +42,9 @@ function LatestCheck({ row, now }: { row: OverviewRow; now: number }) {
 function LatestLatency({ row }: { row: OverviewRow }) {
   const c = row.latestCheck;
   if (!c) return <span className="text-muted-foreground">—</span>;
+  if (c.outcome === "unknown") {
+    return <span className="text-unknown-fg" title={failureLabel(c.failureReason)}>{failureLabel(c.failureReason)}</span>;
+  }
   if (c.outcome === "unhealthy") {
     return (
       <span className="text-unhealthy-fg" title={failureLabel(c.failureReason)}>
@@ -127,6 +130,9 @@ export function HealthMatrix({ rows, window, recentLimit, caption, actions }: He
                   >
                     {row.monitor.name}
                   </Link>
+                  <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground" title={monitorDestination(row.monitor)}>
+                    {isPrivateMonitor(row.monitor) ? `alias ${row.monitor.alias}` : row.monitor.url}
+                  </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                     <span className="text-xs text-muted-foreground">every {formatInterval(row.monitor.intervalSeconds)}</span>
                     <IncidentLink row={row} window={window} />

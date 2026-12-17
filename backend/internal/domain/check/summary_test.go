@@ -57,6 +57,16 @@ func TestSummarize_OnlyCanceledIsUndefined(t *testing.T) {
 	}
 }
 
+func TestSummarize_OnlyMissingObservationsIsUndefined(t *testing.T) {
+	missing := rec(t, time.Minute, check.Result{
+		Outcome: check.OutcomeUnknown, FailureReason: check.ReasonLeaseExpired, CheckedAt: base,
+	})
+	s := check.Summarize([]check.Record{missing}, window())
+	if s.Eligible != 0 || s.Excluded != 1 || s.UptimeRatio != nil || s.Latency != nil {
+		t.Fatalf("missing observation contributed health data: %+v", s)
+	}
+}
+
 func TestSummarize_DenominatorOnlyEligibleSamples(t *testing.T) {
 	// Gap between 10m and 50m (paused/missing) contributes nothing.
 	recs := []check.Record{
@@ -149,6 +159,7 @@ func TestLatencyKeepsSubMillisecondPrecision(t *testing.T) {
 func TestResolveStatus(t *testing.T) {
 	h := rec(t, time.Minute, healthy(5))
 	u := rec(t, time.Minute, unhealthy(check.ReasonTimeout))
+	gap := rec(t, time.Minute, check.Result{Outcome: check.OutcomeUnknown, FailureReason: check.ReasonAgentOffline, CheckedAt: base})
 	tests := []struct {
 		name     string
 		enabled  bool
@@ -160,6 +171,8 @@ func TestResolveStatus(t *testing.T) {
 		{"unknown when search incomplete", true, nil, false, check.StatusUnknown},
 		{"healthy", true, &h, false, check.StatusHealthy},
 		{"unhealthy", true, &u, true, check.StatusUnhealthy},
+		{"missing observation", true, &gap, true, check.StatusUnknown},
+		{"paused overrides missing observation", false, &gap, false, check.StatusPaused},
 		{"paused overrides history", false, &u, true, check.StatusPaused},
 		{"paused overrides incomplete search", false, nil, false, check.StatusPaused},
 	}

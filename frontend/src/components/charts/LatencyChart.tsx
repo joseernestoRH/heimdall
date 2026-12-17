@@ -147,7 +147,9 @@ export function LatencyChart({
         {series.healthy + series.failed === 0 && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
             <span className="rounded-md border bg-card px-3 py-1.5 text-sm text-muted-foreground">
-              {series.rawChecks === 0 ? "No checks in this range" : "No measurable checks: every loaded check was canceled"}
+              {series.rawChecks === 0
+                ? "No checks in this range"
+                : "No measurable checks: every loaded check was canceled or unknown"}
             </span>
           </div>
         )}

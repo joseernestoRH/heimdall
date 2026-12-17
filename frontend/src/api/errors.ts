@@ -10,6 +10,7 @@ export interface FieldError {
 export type ApiError =
   | { kind: "validation"; status: 400; message: string; fields: FieldError[] }
   | { kind: "unauthorized"; status: 401; message: string }
+  | { kind: "forbidden"; status: 403; message: string }
   | { kind: "not_found"; status: 404; message: string }
   | { kind: "conflict"; status: 409; message: string }
   | { kind: "server"; status: number; message: string }
@@ -39,6 +40,8 @@ export function fromResponse(status: number, body: ApiErrorBody | null): ApiErro
       };
     case 401:
       return { kind: "unauthorized", status, message: message ?? "Missing or invalid identity." };
+    case 403:
+      return { kind: "forbidden", status, message: message ?? "You do not have permission for this action." };
     case 404:
       return { kind: "not_found", status, message: message ?? "Not found." };
     case 409:
@@ -79,6 +82,12 @@ export function adviceFor(error: ApiError): ErrorAdvice {
       return {
         title: "Not signed in",
         detail: "The API did not accept the current identity. Check the development identity in Settings.",
+        retryable: false,
+      };
+    case "forbidden":
+      return {
+        title: "Not allowed",
+        detail: error.message,
         retryable: false,
       };
     case "not_found":

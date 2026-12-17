@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { asApiError } from "@/api/errors";
 import { pathParam } from "@/lib/pathParam";
-import type { Monitor, MonitorSummary, TimeWindow } from "@/api/schemas";
+import { isPrivateMonitor, monitorDestination, type Monitor, type MonitorSummary, type TimeWindow } from "@/api/schemas";
 import { CheckTimeline } from "@/components/charts/CheckTimeline";
 import { IncidentTimeline } from "@/components/charts/IncidentTimeline";
 import { PercentileStrip } from "@/components/charts/PercentileStrip";
@@ -44,8 +44,16 @@ function LatestCheckPanel({ summary }: { summary: MonitorSummary }) {
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
       <div>
         <dt className="text-xs text-muted-foreground">Outcome</dt>
-        <dd className={c.outcome === "healthy" ? "text-healthy-fg" : "text-unhealthy-fg"}>
-          {c.outcome === "healthy" ? "Healthy" : "Failed"}
+        <dd
+          className={
+            c.outcome === "healthy"
+              ? "text-healthy-fg"
+              : c.outcome === "unknown"
+                ? "text-unknown-fg"
+                : "text-unhealthy-fg"
+          }
+        >
+          {c.outcome === "healthy" ? "Healthy" : c.outcome === "unknown" ? "Unknown" : "Failed"}
         </dd>
       </div>
       <div>
@@ -144,9 +152,10 @@ export default function MonitorDetailPage() {
               <h1 className="truncate text-xl font-semibold tracking-tight">{monitor.name}</h1>
               {status && <StatusBadge status={status} />}
             </div>
-            <p className="font-mono text-xs break-all text-muted-foreground">{monitor.url}</p>
+            <p className="font-mono text-xs break-all text-muted-foreground">{monitorDestination(monitor)}</p>
             <p className="text-xs text-muted-foreground">
-              Every {formatInterval(monitor.intervalSeconds)} · timeout {monitor.timeoutSeconds}s · version {monitor.version}
+              {isPrivateMonitor(monitor) ? "Private agent" : "Public HTTP"} · every {formatInterval(monitor.intervalSeconds)} ·
+              timeout {monitor.timeoutSeconds}s · version {monitor.version}
               {monitor.nextCheckAt && ` · next check ${formatUtc(monitor.nextCheckAt)}`}
             </p>
           </div>

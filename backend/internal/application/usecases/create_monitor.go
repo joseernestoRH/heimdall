@@ -7,17 +7,40 @@ import (
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/netpolicy"
 )
 
+// PrivateMonitorAccess is supplied by the authenticated adapter, never decoded
+// from the request. The zero value denies all private writes.
+type PrivateMonitorAccess struct {
+	Role           identity.Role
+	AuthorizeAgent func(ctx context.Context, ownerID, agentID string) error
+}
+
+func (a PrivateMonitorAccess) authorizeBinding(ctx context.Context, m monitor.Monitor) error {
+	if a.Role != identity.RoleAdmin || a.AuthorizeAgent == nil {
+		return ports.ErrForbidden
+	}
+	if err := a.AuthorizeAgent(ctx, m.OwnerID, m.AgentID); err != nil {
+		// Do not disclose whether a foreign, revoked or unavailable agent exists.
+		return ports.ErrForbidden
+	}
+	return nil
+}
+
 // CreateMonitorInput is the application command for registering a monitor.
 type CreateMonitorInput struct {
-	OwnerID  string
-	Name     string
-	URL      string
-	Interval time.Duration
-	Timeout  time.Duration
+	OwnerID       string
+	Name          string
+	Execution     string
+	AgentID       string
+	Alias         string
+	URL           string
+	Interval      time.Duration
+	Timeout       time.Duration
+	PrivateAccess PrivateMonitorAccess
 }
 
 // CreateMonitor validates input, assigns identity, and persists a monitor.
@@ -40,8 +63,10 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 		return monitor.Monitor{}, err
 	}
 
-	if err := netpolicy.ValidateMonitorURL(in.URL); err != nil {
-		return monitor.Monitor{}, err
+	if in.Execution == "" || in.Execution == monitor.ExecutionPublicHTTP {
+		if err := netpolicy.ValidateMonitorURL(in.URL); err != nil {
+			return monitor.Monitor{}, err
+		}
 	}
 
 	id, err := uc.ids.NewID()
@@ -54,6 +79,9 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 		ID:          id,
 		OwnerID:     in.OwnerID,
 		Name:        in.Name,
+		Execution:   in.Execution,
+		AgentID:     in.AgentID,
+		Alias:       in.Alias,
 		URL:         in.URL,
 		Interval:    in.Interval,
 		Timeout:     in.Timeout,
@@ -65,6 +93,11 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 	})
 	if err != nil {
 		return monitor.Monitor{}, err
+	}
+	if created.ExecutionMode() == monitor.ExecutionPrivateAgent {
+		if err := in.PrivateAccess.authorizeBinding(ctx, created); err != nil {
+			return monitor.Monitor{}, err
+		}
 	}
 
 	if uc.maxPerOwner > 0 {

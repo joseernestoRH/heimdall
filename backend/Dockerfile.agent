@@ -1,0 +1,29 @@
+# Build context: backend/. BuildKit skips the lab-only stages by default.
+FROM golang:1.26-bookworm AS source
+WORKDIR /src
+ENV CGO_ENABLED=0
+COPY go.mod go.sum ./
+RUN go mod download
+COPY internal ./internal
+
+# Isolated Demo Lab only. Never copy this executable into the agent.
+FROM source AS build-lab-ca
+COPY cmd/heimdall-lab-ca ./cmd/heimdall-lab-ca
+RUN go build -mod=readonly -trimpath -tags demolab -ldflags="-s -w" \
+    -o /out/heimdall-lab-ca ./cmd/heimdall-lab-ca
+
+FROM scratch AS lab-ca
+COPY --from=build-lab-ca /out/heimdall-lab-ca /heimdall-lab-ca
+USER 65532:65532
+ENTRYPOINT ["/heimdall-lab-ca"]
+
+FROM source AS build-agent
+COPY cmd/heimdall-agent ./cmd/heimdall-agent
+RUN go build -mod=readonly -trimpath -ldflags="-s -w" \
+    -o /out/heimdall-agent ./cmd/heimdall-agent
+
+FROM scratch AS agent
+COPY --from=build-agent /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build-agent /out/heimdall-agent /heimdall-agent
+USER 65532:65532
+ENTRYPOINT ["/heimdall-agent"]

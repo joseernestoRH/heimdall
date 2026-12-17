@@ -1,0 +1,90 @@
+# Agent NetworkPolicy (T011 / ADR-0011).
+#
+# Limitations — read before relying on this file:
+# - Enforcement depends on the CNI. Clusters that ignore NetworkPolicy leave
+#   these rules inert.
+# - Policies combine with OR. The empty policies establish default-deny; the
+#   allow policies below are the only openings.
+# - Control-plane egress targets a labeled peer. Replace the selectors and
+#   port with the real agent gRPC endpoint before any apply.
+# - Private HTTP destinations are NOT opened here. After an operator approves
+#   exact {alias,url,ips} entries in the local policy ConfigMap, add matching
+#   egress rules for those destinations only. Do not open CIDR shortcuts,
+#   link-local or cloud metadata ranges.
+# - DNS is allowed only toward namespaces labeled
+#   kubernetes.io/metadata.name=kube-system or openshift-dns. Node-local DNS
+#   (link-local) is not allowed.
+# - No Service, Ingress or inbound listener exists for the agent. Keep ingress
+#   empty.
+# - These rules do not replace local destination policy or application SSRF
+#   checks inside the agent binary.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: heimdall-agent
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-egress
+  namespace: heimdall-agent
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: heimdall-agent
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: heimdall-agent
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-control-plane-egress
+  namespace: heimdall-agent
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: heimdall-agent
+  policyTypes:
+    - Egress
+  egress:
+    # Placeholder peer. Align with ConfigMap key "server" (host:port).
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: heimdall
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: heimdall
+              app.kubernetes.io/component: agent-control
+      ports:
+        - protocol: TCP
+          port: 443

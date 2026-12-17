@@ -5,6 +5,7 @@ export const OUTCOME_LABEL: Record<CheckCell["outcome"], string> = {
   healthy: "Healthy",
   unhealthy: "Failed",
   canceled: "Canceled",
+  unknown: "Unknown",
 };
 
 export function describeCell(c: CheckCell): string {
@@ -19,7 +20,7 @@ export function cellSummary(cells: readonly CheckCell[], noun = "recent checks")
   const newest = cells.at(-1);
   if (!newest) return `No ${noun}.`;
   const s = summarizeCells(cells);
-  return `${cells.length} ${noun}: ${s.healthy} healthy, ${s.unhealthy} failed, ${s.canceled} canceled. Newest: ${OUTCOME_LABEL[
+  return `${cells.length} ${noun}: ${s.healthy} healthy, ${s.unhealthy} failed, ${s.unknown} unknown, ${s.canceled} canceled. Newest: ${OUTCOME_LABEL[
     newest.outcome
   ].toLowerCase()} at ${formatUtc(new Date(newest.t))}.`;
 }

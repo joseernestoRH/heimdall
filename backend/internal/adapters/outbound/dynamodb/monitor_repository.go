@@ -169,7 +169,7 @@ func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error
 		"#id":              attrMonitorID,
 		"#ownerId":         attrOwnerID,
 		"#name":            attrName,
-		"#url":             attrURL,
+		"#execution":       attrExecution,
 		"#intervalSeconds": attrIntervalSeconds,
 		"#timeoutSeconds":  attrTimeoutSeconds,
 		"#enabled":         attrEnabled,
@@ -185,7 +185,7 @@ func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error
 		":ownerId":         &types.AttributeValueMemberS{Value: m.OwnerID},
 		":createdAt":       &types.AttributeValueMemberS{Value: created},
 		":name":            &types.AttributeValueMemberS{Value: m.Name},
-		":url":             &types.AttributeValueMemberS{Value: m.URL},
+		":execution":       strAV(m.ExecutionMode()),
 		":intervalSeconds": &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", int64(m.Interval/time.Second))},
 		":timeoutSeconds":  &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", int64(m.Timeout/time.Second))},
 		":enabled":         &types.AttributeValueMemberBOOL{Value: m.Enabled},
@@ -193,9 +193,21 @@ func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error
 		":updatedAt":       &types.AttributeValueMemberS{Value: m.UpdatedAt.UTC().Format(timeLayout)},
 	}
 
-	updateExpr := "SET #name = :name, #url = :url, " +
+	updateExpr := "SET #name = :name, " +
 		"#intervalSeconds = :intervalSeconds, #timeoutSeconds = :timeoutSeconds, " +
 		"#enabled = :enabled, #version = :newVersion, #updatedAt = :updatedAt"
+	// Execution is immutable. Only legacy public rows may omit the discriminator.
+	modeCondition := "#execution = :execution"
+	if m.ExecutionMode() == monitor.ExecutionPublicHTTP {
+		modeCondition = "(attribute_not_exists(#execution) OR #execution = :execution)"
+		names["#url"] = attrURL
+		values[":url"] = strAV(m.URL)
+		updateExpr += ", #url = :url"
+	} else {
+		names["#agentId"], names["#alias"] = attrAgentID, attrAlias
+		values[":agentId"], values[":alias"] = strAV(m.AgentID), strAV(m.Alias)
+		updateExpr += ", #agentId = :agentId, #alias = :alias"
+	}
 	if m.Enabled && !m.NextCheckAt.IsZero() {
 		// Preserve an existing schedule (scheduler claim) so stale CRUD cannot rewind it.
 		next := m.NextCheckAt.UTC().Format(timeLayout)
@@ -215,7 +227,7 @@ func (r *MonitorRepository) Update(ctx context.Context, m monitor.Monitor) error
 			attrMonitorID: &types.AttributeValueMemberS{Value: m.ID},
 		},
 		ConditionExpression: aws.String(
-			"attribute_exists(#id) AND #version = :expected AND #ownerId = :ownerId AND #createdAt = :createdAt",
+			"attribute_exists(#id) AND #version = :expected AND #ownerId = :ownerId AND #createdAt = :createdAt AND " + modeCondition,
 		),
 		UpdateExpression:                    aws.String(updateExpr),
 		ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,

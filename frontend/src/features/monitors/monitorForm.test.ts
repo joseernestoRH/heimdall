@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { mergeEdits, type MonitorFormValues } from "./monitorForm";
+import { mergeEdits, toCreateInput, type MonitorFormValues } from "./monitorForm";
 
-const base: MonitorFormValues = { name: "API", url: "https://a.test.invalid", intervalSeconds: 60, timeoutSeconds: 10 };
+const base: MonitorFormValues = {
+  name: "API",
+  execution: "public_http",
+  url: "https://a.test.invalid",
+  agentId: "",
+  alias: "",
+  intervalSeconds: 60,
+  timeoutSeconds: 10,
+};
 
 describe("mergeEdits", () => {
   it("keeps concurrent server changes to fields this user did not edit", () => {
@@ -14,5 +22,26 @@ describe("mergeEdits", () => {
     const mine = { ...base, intervalSeconds: 120 };
     const server = { ...base, intervalSeconds: 300 };
     expect(mergeEdits(base, mine, server).intervalSeconds).toBe(120);
+  });
+});
+
+describe("toCreateInput", () => {
+  it("omits URL for private agent monitors", () => {
+    expect(
+      toCreateInput({
+        ...base,
+        execution: "private_agent",
+        url: "https://should-not-send.test.invalid",
+        agentId: "agent-1",
+        alias: "payment_local",
+      }),
+    ).toEqual({
+      name: "API",
+      intervalSeconds: 60,
+      timeoutSeconds: 10,
+      execution: "private_agent",
+      agentId: "agent-1",
+      alias: "payment_local",
+    });
   });
 });

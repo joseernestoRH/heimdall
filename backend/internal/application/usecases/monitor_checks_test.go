@@ -141,6 +141,109 @@ func TestGetMonitorSummary_PausedMonitor(t *testing.T) {
 	}
 }
 
+func TestMonitorChecks_MissingObservationsPreserveIncidentStreaks(t *testing.T) {
+	monitors, checks, clk := newHistoryFixture(t)
+	seedMonitor(t, monitors, "m1", "owner-a", true)
+	incidents := memory.NewIncidentRepository()
+	evaluate := usecases.NewEvaluateIncident(checks, incidents, clk, usecases.EvaluateIncidentOptions{
+		OpenAfter: 2, ResolveAfter: 2, Monitors: monitors,
+	})
+	summaryUC := usecases.NewGetMonitorSummary(monitors, checks, clk, week)
+	listUC := usecases.NewListMonitorChecks(monitors, checks, clk, week)
+	ctx := context.Background()
+
+	failAt := historyNow.Add(-4 * time.Minute)
+	putCheck(t, checks, "m1", failAt, check.Unhealthy(check.ReasonTimeout, nil, time.Millisecond, historyNow))
+	if err := evaluate.Execute(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	putCheck(t, checks, "m1", historyNow.Add(-3*time.Minute), check.Result{
+		Outcome: check.OutcomeUnknown, FailureReason: check.ReasonAgentOffline, CheckedAt: historyNow,
+	})
+	putCheck(t, checks, "m1", historyNow.Add(-2*time.Minute), check.Result{
+		Outcome: check.OutcomeUnknown, FailureReason: check.ReasonLeaseExpired, CheckedAt: historyNow,
+	})
+	if err := evaluate.Execute(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := incidents.GetOpenByMonitor(ctx, "m1"); !errors.Is(err, ports.ErrNotFound) {
+		t.Fatal("missing observations must not open an incident by themselves")
+	}
+	tr, err := incidents.GetTracker(ctx, "m1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.Failures != 1 || tr.Successes != 0 {
+		t.Fatalf("tracker=%+v want failure streak preserved across gaps", tr)
+	}
+
+	putCheck(t, checks, "m1", historyNow.Add(-time.Minute), check.Unhealthy(check.ReasonHTTP5xx, nil, time.Millisecond, historyNow))
+	if err := evaluate.Execute(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	open, err := incidents.GetOpenByMonitor(ctx, "m1")
+	if err != nil {
+		t.Fatalf("want open after second eligible failure: %v", err)
+	}
+	if !open.OpenedAt.Equal(historyNow.Add(-time.Minute)) {
+		t.Fatalf("openedAt=%v", open.OpenedAt)
+	}
+
+	got := summarize(t, summaryUC, time.Hour)
+	if got.Status != check.StatusUnhealthy || got.LatestCheck == nil || got.LatestCheck.Outcome != check.OutcomeUnhealthy {
+		t.Fatalf("status=%q latest=%+v", got.Status, got.LatestCheck)
+	}
+	if got.Summary.Eligible != 2 || got.Summary.Excluded != 2 || got.Summary.UptimeRatio == nil || *got.Summary.UptimeRatio != 0 {
+		t.Fatalf("summary=%+v", got.Summary)
+	}
+
+	page, err := listUC.Execute(ctx, usecases.ListMonitorChecksInput{OwnerID: "owner-a", MonitorID: "m1", Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 4 {
+		t.Fatalf("history items=%d want 4", len(page.Items))
+	}
+	if page.Items[1].Outcome != check.OutcomeUnknown || page.Items[1].FailureReason != check.ReasonLeaseExpired {
+		t.Fatalf("history gap=%+v", page.Items[1])
+	}
+}
+
+func TestGetMonitorSummary_LatestMissingObservationIsUnknown(t *testing.T) {
+	monitors, checks, clk := newHistoryFixture(t)
+	seedMonitor(t, monitors, "m1", "owner-a", true)
+	putCheck(t, checks, "m1", historyNow.Add(-20*time.Minute), check.Healthy(200, 100*time.Millisecond, historyNow))
+	putCheck(t, checks, "m1", historyNow.Add(-10*time.Minute), check.Unhealthy(check.ReasonTimeout, nil, time.Millisecond, historyNow))
+	putCheck(t, checks, "m1", historyNow.Add(-time.Minute), check.Result{
+		Outcome: check.OutcomeUnknown, FailureReason: check.ReasonAgentUnavailable, CheckedAt: historyNow,
+	})
+	got := summarize(t, usecases.NewGetMonitorSummary(monitors, checks, clk, week), time.Hour)
+	if got.Status != check.StatusUnknown || got.StatusResolution != usecases.StatusResolved {
+		t.Fatalf("status=%q resolution=%q", got.Status, got.StatusResolution)
+	}
+	if got.LatestCheck == nil || got.LatestCheck.Outcome != check.OutcomeUnknown || got.LatestCheck.FailureReason != check.ReasonAgentUnavailable {
+		t.Fatalf("latest=%+v", got.LatestCheck)
+	}
+	if got.Summary.Eligible != 2 || got.Summary.Excluded != 1 || got.Summary.UptimeRatio == nil || *got.Summary.UptimeRatio != 0.5 {
+		t.Fatalf("summary=%+v", got.Summary)
+	}
+	if got.Summary.Latency == nil || got.Summary.Latency.P99 != 100*time.Millisecond {
+		t.Fatalf("latency=%+v", got.Summary.Latency)
+	}
+}
+
+func TestGetMonitorSummary_PausedWinsOverMissingObservation(t *testing.T) {
+	monitors, checks, clk := newHistoryFixture(t)
+	seedMonitor(t, monitors, "m1", "owner-a", false)
+	putCheck(t, checks, "m1", historyNow.Add(-time.Minute), check.Result{
+		Outcome: check.OutcomeUnknown, FailureReason: check.ReasonAgentRevoked, CheckedAt: historyNow,
+	})
+	got := summarize(t, usecases.NewGetMonitorSummary(monitors, checks, clk, week), 0)
+	if got.Status != check.StatusPaused {
+		t.Fatalf("status=%q want paused", got.Status)
+	}
+}
+
 func TestGetMonitorSummary_RejectsUnsupportedWindow(t *testing.T) {
 	monitors, checks, clk := newHistoryFixture(t)
 	seedMonitor(t, monitors, "m1", "owner-a", true)

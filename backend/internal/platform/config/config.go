@@ -20,6 +20,7 @@ const (
 	defaultIncidentsTable        = "heimdall-incidents"
 	defaultAlertEventsTable      = "heimdall-alert-events"
 	defaultMembershipsTable      = "heimdall-memberships"
+	defaultAgentsTable           = "heimdall-agents"
 	defaultDynamoDBLocalEndpoint = "http://127.0.0.1:8000"
 	defaultMonitorStore          = MonitorStoreMemory
 	defaultIncidentOpenAfter     = 2
@@ -53,6 +54,7 @@ const (
 	envDynamoDBIncidentsTable   = "HEIMDALL_DYNAMODB_INCIDENTS_TABLE"
 	envDynamoDBAlertEventsTable = "HEIMDALL_DYNAMODB_ALERT_EVENTS_TABLE"
 	envDynamoDBMembershipsTable = "HEIMDALL_DYNAMODB_MEMBERSHIPS_TABLE"
+	envDynamoDBAgentsTable      = "HEIMDALL_DYNAMODB_AGENTS_TABLE"
 	envMembershipStore          = "HEIMDALL_MEMBERSHIP_STORE"
 	envWebhookURL               = "HEIMDALL_WEBHOOK_URL"
 	envIncidentOpenAfter        = "HEIMDALL_INCIDENT_OPEN_AFTER"
@@ -81,6 +83,11 @@ const (
 	envRateLimitRPS             = "HEIMDALL_RATE_LIMIT_RPS"
 	envRateLimitBurst           = "HEIMDALL_RATE_LIMIT_BURST"
 	envOTELEndpoint             = "HEIMDALL_OTEL_ENDPOINT"
+	envAgentGRPCAddr            = "HEIMDALL_AGENT_GRPC_ADDR"
+	envAgentCAFile              = "HEIMDALL_AGENT_CA_FILE"
+	envAgentCAKeyFile           = "HEIMDALL_AGENT_CA_KEY_FILE"
+	envAgentServerCertFile      = "HEIMDALL_AGENT_SERVER_CERT_FILE"
+	envAgentServerKeyFile       = "HEIMDALL_AGENT_SERVER_KEY_FILE"
 
 	defaultSchedulerWorkers   = 32
 	defaultSchedulerTick      = time.Second
@@ -127,8 +134,10 @@ type Config struct {
 	DynamoDBAlertEventsTable string
 	// DynamoDBMembershipsTable is the subject→owner grant table (pk/sk).
 	DynamoDBMembershipsTable string
-	DynamoDBAccessKeyID      string
-	DynamoDBSecretAccessKey  string
+	// DynamoDBAgentsTable is the private-agent + remote-job single table.
+	DynamoDBAgentsTable     string
+	DynamoDBAccessKeyID     string
+	DynamoDBSecretAccessKey string
 
 	// WebhookURL is the process-wide alert destination. Empty disables outbox enqueue.
 	WebhookURL string
@@ -193,6 +202,16 @@ type Config struct {
 	DemoLab bool
 	// DemoFixtureAllowlistRaw is a CSV of exact IP:port entries (no CIDR).
 	DemoFixtureAllowlistRaw string
+
+	// AgentGRPCAddr binds the private-agent gRPC listener (empty disables).
+	AgentGRPCAddr string
+	// AgentCAFile / AgentCAKeyFile are the Demo Lab signing CA paths (optional).
+	AgentCAFile    string
+	AgentCAKeyFile string
+	// AgentServerCertFile / AgentServerKeyFile are the gRPC server identity.
+	// When empty, the CA key pair is used only as a lab fallback.
+	AgentServerCertFile string
+	AgentServerKeyFile  string
 
 	// MigrationRequired keeps /health/ready false until a completion signal
 	// exists (env, marker file, or DynamoDB marker item).
@@ -265,6 +284,10 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	membershipsTable := strings.TrimSpace(getenv(envDynamoDBMembershipsTable))
 	if membershipsTable == "" {
 		membershipsTable = defaultMembershipsTable
+	}
+	agentsTable := strings.TrimSpace(getenv(envDynamoDBAgentsTable))
+	if agentsTable == "" {
+		agentsTable = defaultAgentsTable
 	}
 	webhookURL := strings.TrimSpace(getenv(envWebhookURL))
 
@@ -469,6 +492,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		DynamoDBIncidentsTable:   incidentsTable,
 		DynamoDBAlertEventsTable: alertEventsTable,
 		DynamoDBMembershipsTable: membershipsTable,
+		DynamoDBAgentsTable:      agentsTable,
 		DynamoDBAccessKeyID:      accessKey,
 		DynamoDBSecretAccessKey:  secretKey,
 		WebhookURL:               webhookURL,
@@ -500,6 +524,11 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		OTELEndpoint:              strings.TrimSpace(getenv(envOTELEndpoint)),
 		DemoLab:                   demoLab,
 		DemoFixtureAllowlistRaw:   strings.TrimSpace(getenv(envDemoFixtureAllowlist)),
+		AgentGRPCAddr:             strings.TrimSpace(getenv(envAgentGRPCAddr)),
+		AgentCAFile:               strings.TrimSpace(getenv(envAgentCAFile)),
+		AgentCAKeyFile:            strings.TrimSpace(getenv(envAgentCAKeyFile)),
+		AgentServerCertFile:       strings.TrimSpace(getenv(envAgentServerCertFile)),
+		AgentServerKeyFile:        strings.TrimSpace(getenv(envAgentServerKeyFile)),
 		MigrationRequired:         migrationRequired,
 		MigrationCompleted:        migrationCompleted,
 		MigrationMarkerPath:       strings.TrimSpace(getenv(envMigrationMarkerPath)),

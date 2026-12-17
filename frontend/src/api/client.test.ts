@@ -115,4 +115,56 @@ describe("api client", () => {
     expect(err.kind).toBe("not_found");
     expect(path).toBe("/api/v1/incidents/m1%3A2026-12-15T10%3A00%3A00.000000000Z");
   });
+
+  it("lists and enrolls agents without caching enrollment material", async () => {
+    let enrollBody: unknown = null;
+    server.use(
+      http.get(`${API}/agents`, () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: "agent-1",
+              ownerId: "owner-a",
+              name: "Edge",
+              status: "pending_enrollment",
+              capacity: 4,
+              pending: 0,
+              assignedMonitors: 0,
+            },
+          ],
+          nextCursor: "",
+        }),
+      ),
+      http.post(`${API}/agents/agent-1/enrollments`, async ({ request }) => {
+        enrollBody = await request.json();
+        return HttpResponse.json(
+          { token: "one-time-token", expiresAt: "2026-12-16T12:10:00Z" },
+          { status: 201 },
+        );
+      }),
+    );
+    const page = await api.listAgents();
+    expect(page.items).toHaveLength(1);
+    const enrollment = await api.createEnrollment("agent-1");
+    expect(enrollBody).toEqual({});
+    expect(enrollment.token).toBe("one-time-token");
+  });
+
+  it("rejects agent payloads for a different owner", async () => {
+    server.use(
+      http.get(`${API}/agents/agent-1`, () =>
+        HttpResponse.json({
+          id: "agent-1",
+          ownerId: "owner-b",
+          name: "Edge",
+          status: "online",
+          capacity: 4,
+          pending: 0,
+          assignedMonitors: 0,
+        }),
+      ),
+    );
+    const err = await failure(api.getAgent("agent-1"));
+    expect(err.kind).toBe("contract");
+  });
 });

@@ -13,6 +13,7 @@ import { useIdentity } from "@/identity/identity";
 import { useCursorStack } from "@/lib/useCursorStack";
 import { useTimeWindow, withWindow } from "@/lib/timeWindow";
 import { HealthMatrix } from "@/features/shared/HealthMatrix";
+import { useOwnerPermissions } from "@/features/shared/permissions";
 import { useOverviewQuery } from "@/features/shared/queries";
 import { needsAttention, scopeLabel, sortRows, windowLabel } from "@/features/shared/scope";
 import { FleetUptime } from "./FleetUptime";
@@ -42,11 +43,13 @@ function OverviewSkeleton() {
 export default function OverviewPage() {
   const [window] = useTimeWindow();
   const { ownerId } = useIdentity();
+  const permissions = useOwnerPermissions();
   const [params, setParams] = useUrlSearchParams();
   const router = useRouter();
   const { cursors, cursor, goPrev, goNext, canGoNext } = useCursorStack(`${ownerId}:${window}`);
   const query = useOverviewQuery(window, cursor);
   const data = query.data;
+  const canCreate = permissions.canCreatePublicMonitor || permissions.canCreatePrivateMonitor;
 
   const header = (
     <PageHeader
@@ -128,14 +131,16 @@ export default function OverviewPage() {
           <EmptyState
             title="No monitors yet"
             action={
-              <Button asChild>
-                <Link href={withWindow("/monitors", window, { create: "1" })}>
-                  <Plus aria-hidden /> Create a monitor
-                </Link>
-              </Button>
+              canCreate ? (
+                <Button asChild>
+                  <Link href={withWindow("/monitors", window, { create: "1" })}>
+                    <Plus aria-hidden /> Create a monitor
+                  </Link>
+                </Button>
+              ) : undefined
             }
           >
-            Add an HTTP endpoint to start collecting checks. Health, latency and incidents appear here once checks run.
+            Add an HTTP endpoint or private-agent alias to start collecting checks. Health, latency and incidents appear here once checks run.
           </EmptyState>
         </Panel>
       ) : (

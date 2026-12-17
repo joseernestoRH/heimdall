@@ -4,6 +4,9 @@ import type { IncidentStatusFilter, TimeWindow } from "./schemas";
 // different identity, even if the cache were not cleared on switch.
 export const queryKeys = {
   owner: (owner: string) => ["owner", owner] as const,
+  role: (owner: string, subject: string | null) => ["owner", owner, "role", subject] as const,
+  agents: (owner: string) => ["owner", owner, "agents"] as const,
+  agent: (owner: string, id: string) => ["owner", owner, "agents", id] as const,
   overview: (owner: string, window: TimeWindow, cursor: string) =>
     ["owner", owner, "overview", window, cursor] as const,
   monitors: (owner: string) => ["owner", owner, "monitors"] as const,

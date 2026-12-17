@@ -23,6 +23,9 @@ function rangeFor(window: TimeWindow, now = Date.now()): FixedRange {
 }
 
 function Outcome({ c }: { c: Check }) {
+  if (c.outcome === "unknown") {
+    return <span className="text-unknown-fg">Unknown</span>;
+  }
   if (c.failureReason === "canceled") {
     return <span className="text-neutral-fg">Canceled</span>;
   }
@@ -101,7 +104,14 @@ export function ChecksTable({
             </thead>
             <tbody>
               {query.data.items.map((c) => (
-                <tr key={c.id} className={cn("border-b last:border-0", c.outcome === "unhealthy" && c.failureReason !== "canceled" && "bg-unhealthy/[0.04]")}>
+                <tr
+                  key={c.id}
+                  className={cn(
+                    "border-b last:border-0",
+                    c.outcome === "unhealthy" && c.failureReason !== "canceled" && "bg-unhealthy/[0.04]",
+                    c.outcome === "unknown" && "bg-unknown/[0.04]",
+                  )}
+                >
                   <td className="py-2 pr-3 pl-4 font-mono text-xs whitespace-nowrap tabular">{formatUtc(c.scheduledAt)}</td>
                   <td className="px-3 py-2"><Outcome c={c} /></td>
                   <td className="px-3 py-2 font-mono tabular">{c.statusCode ?? "—"}</td>

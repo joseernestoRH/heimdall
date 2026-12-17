@@ -9,15 +9,19 @@
 ```mermaid
 flowchart TD
   WEB[React + TypeScript] --> REST[Inbound REST adapter]
+  AGENT[heimdall-agent] --> GRPC[Inbound gRPC agent adapter]
   SCHED[Inbound scheduler] --> UC[Application use cases]
   REST --> UC
-  UC --> DOM[Domain: Monitors / Checks / Incidents]
+  GRPC --> UC
+  UC --> DOM[Domain: Monitors / Checks / Incidents / Agents]
   UC --> PORTS[Outbound ports]
   PORTS --> DDB[NoSQL adapter: DynamoDB]
   PORTS --> PROBE[HTTP probe adapter]
   PORTS --> ALERT[Webhook adapter]
+  PORTS --> PKI[Certificate issuer]
   DDB --> DB[(DynamoDB)]
-  PROBE --> TARGET[Authorized targets: AWS, OpenShift or elsewhere]
+  PROBE --> TARGET[Authorized public targets]
+  AGENT --> PRIVATE[Local private destinations]
 ```
 
 ## Suggested package structure
@@ -25,17 +29,20 @@ flowchart TD
 ```text
 backend/
   cmd/heimdall/main.go                  # composition root
+  cmd/heimdall-agent/main.go            # outbound private agent (T011)
   internal/
-    domain/{monitor,incident,check}/
+    domain/{monitor,incident,check,agent}/
     application/{ports,usecases}/
     adapters/
-      inbound/{http,scheduler}/
-      outbound/{dynamodb,httpprobe,webhook}/
+      inbound/{http,scheduler,grpcagent}/
+      outbound/{dynamodb,httpprobe,webhook,agentpki,memory}/
+    agent/{identity,policy,probe}/
+    gen/agent/v1/                       # generated protobuf
     platform/config/
 frontend/
 infrastructure/
   aws/                                  # AWS IaC adapter (planned)
-  kubernetes/                           # optional packaging, not an MVP dependency
+  k8s/agent/                            # portable agent manifests (T011)
 docs/
 ```
 
@@ -46,6 +53,8 @@ docs/
 - `IncidentRepository`: conditional incident transition and notification event atomicity.
 - `ProbeClient`: bounded checks against explicitly authorized targets.
 - `NotificationPort`: retriable outbound notifications.
+- `AgentRepository` / enrollment / remote jobs / session registry (T011).
+- `CertificateIssuer`: short-lived agent leaf certificates (Demo Lab or external).
 - `Clock`, `IDGenerator`: deterministic testing.
 
 Keep ports narrow and document consistency guarantees, rather than pretending all NoSQL providers are interchangeable.
@@ -54,7 +63,7 @@ Keep ports narrow and document consistency guarantees, rather than pretending al
 
 The first AWS deployment can host API, scheduler and workers within one Go task on ECS Fargate; run **one scheduler** until distributed coordination is designed. The same core could run as an OCI container elsewhere when compatible production storage and networking are provided.
 
-The current customer's services are hosted on **OpenShift**, but Heimdall **does not depend on OpenShift**. Public endpoints can be monitored remotely if authorized and reachable; internal endpoints require customer-approved network connectivity or a future probe agent running inside the trusted environment. Do not expose internal services solely to enable monitoring.
+The current customer's services are hosted on **OpenShift**, but Heimdall **does not depend on OpenShift**. Public endpoints can be monitored remotely if authorized and reachable; private endpoints use an outbound agent with a local destination policy ([ADR-0011](../adr/0011-private-monitoring-agents.md)). Do not expose internal services solely to enable monitoring.
 
 See [deployment portability](deployment-portability.md) and [AWS blueprint](aws-deployment.md).
 

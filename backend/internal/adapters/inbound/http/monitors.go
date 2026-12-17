@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/netpolicy"
 )
@@ -32,17 +34,26 @@ type MonitorAPI struct {
 	Incident         *usecases.GetIncident
 	MonitorIncidents *usecases.ListMonitorIncidents
 	Overview         *usecases.GetOverview
+	// AuthorizeAgent verifies same-owner non-revoked agents before binding.
+	// Nil fails closed for private create/rebind; provided by the parent.
+	AuthorizeAgent func(ctx context.Context, ownerID, agentID string) error
 }
 
 type createMonitorRequest struct {
-	Name            string `json:"name"`
-	URL             string `json:"url"`
-	IntervalSeconds int64  `json:"intervalSeconds"`
-	TimeoutSeconds  int64  `json:"timeoutSeconds"`
+	Name            string  `json:"name"`
+	Execution       string  `json:"execution"`
+	AgentID         string  `json:"agentId"`
+	Alias           string  `json:"alias"`
+	URL             *string `json:"url"`
+	IntervalSeconds int64   `json:"intervalSeconds"`
+	TimeoutSeconds  int64   `json:"timeoutSeconds"`
 }
 
 type patchMonitorRequest struct {
 	Name            *string `json:"name"`
+	Execution       *string `json:"execution"`
+	AgentID         *string `json:"agentId"`
+	Alias           *string `json:"alias"`
 	URL             *string `json:"url"`
 	IntervalSeconds *int64  `json:"intervalSeconds"`
 	TimeoutSeconds  *int64  `json:"timeoutSeconds"`
@@ -53,7 +64,10 @@ type monitorResponse struct {
 	ID              string  `json:"id"`
 	OwnerID         string  `json:"ownerId"`
 	Name            string  `json:"name"`
-	URL             string  `json:"url"`
+	Execution       string  `json:"execution"`
+	AgentID         string  `json:"agentId,omitempty"`
+	Alias           string  `json:"alias,omitempty"`
+	URL             string  `json:"url,omitempty"`
 	IntervalSeconds int64   `json:"intervalSeconds"`
 	TimeoutSeconds  int64   `json:"timeoutSeconds"`
 	Enabled         bool    `json:"enabled"`
@@ -126,13 +140,34 @@ func (s *Server) handleCreateMonitor(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		return
 	}
 
-	created, err := s.monitors.Create.Execute(r.Context(), usecases.CreateMonitorInput{
-		OwnerID:  owner,
-		Name:     req.Name,
-		URL:      req.URL,
-		Interval: interval,
-		Timeout:  timeout,
-	})
+	execution := strings.TrimSpace(req.Execution)
+	if execution == "" {
+		execution = monitor.ExecutionPublicHTTP
+	}
+	role, _ := roleFromContext(r.Context())
+	if execution == monitor.ExecutionPrivateAgent && (s.auth.Mode == AuthModeDev || role != identity.RoleAdmin) {
+		writeError(w, stdhttp.StatusForbidden, codeUnauthorized, "insufficient permissions", nil)
+		return
+	}
+
+	in := usecases.CreateMonitorInput{
+		OwnerID:   owner,
+		Name:      req.Name,
+		Execution: execution,
+		AgentID:   strings.TrimSpace(req.AgentID),
+		Alias:     req.Alias,
+		Interval:  interval,
+		Timeout:   timeout,
+		PrivateAccess: usecases.PrivateMonitorAccess{
+			Role:           role,
+			AuthorizeAgent: s.monitors.AuthorizeAgent,
+		},
+	}
+	if req.URL != nil {
+		in.URL = *req.URL
+	}
+
+	created, err := s.monitors.Create.Execute(r.Context(), in)
 	if err != nil {
 		writeUseCaseError(w, err)
 		return
@@ -223,14 +258,27 @@ func (s *Server) handlePatchMonitor(w stdhttp.ResponseWriter, r *stdhttp.Request
 		writeBodyDecodeError(w, err)
 		return
 	}
+	if req.Execution != nil {
+		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid monitor input", []fieldDetail{{
+			Field: "execution", Message: "cannot change execution mode",
+		}})
+		return
+	}
 
+	role, _ := roleFromContext(r.Context())
 	in := usecases.UpdateMonitorInput{
 		OwnerID:         owner,
 		MonitorID:       id,
 		ExpectedVersion: version,
 		Name:            req.Name,
+		AgentID:         req.AgentID,
+		Alias:           req.Alias,
 		URL:             req.URL,
 		Enabled:         req.Enabled,
+		PrivateAccess: usecases.PrivateMonitorAccess{
+			Role:           role,
+			AuthorizeAgent: s.monitors.AuthorizeAgent,
+		},
 	}
 	if req.IntervalSeconds != nil {
 		d, err := durationFromSeconds(*req.IntervalSeconds, "intervalSeconds")
@@ -292,6 +340,9 @@ func toMonitorResponse(m monitor.Monitor) monitorResponse {
 		ID:              m.ID,
 		OwnerID:         m.OwnerID,
 		Name:            m.Name,
+		Execution:       m.ExecutionMode(),
+		AgentID:         m.AgentID,
+		Alias:           m.Alias,
 		URL:             m.URL,
 		IntervalSeconds: int64(m.Interval / time.Second),
 		TimeoutSeconds:  int64(m.Timeout / time.Second),
@@ -375,6 +426,8 @@ func writeUseCaseError(w stdhttp.ResponseWriter, err error) {
 		}})
 	case errors.Is(err, ports.ErrNotFound):
 		writeError(w, stdhttp.StatusNotFound, codeNotFound, "monitor not found", nil)
+	case errors.Is(err, ports.ErrForbidden):
+		writeError(w, stdhttp.StatusForbidden, codeUnauthorized, "insufficient permissions", nil)
 	case errors.Is(err, ports.ErrConflict):
 		writeError(w, stdhttp.StatusConflict, codeConflict, "monitor version conflict", nil)
 	case errors.Is(err, ports.ErrQuotaExceeded):
