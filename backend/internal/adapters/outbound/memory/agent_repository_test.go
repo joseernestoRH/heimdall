@@ -12,13 +12,17 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
 )
 
+type agentTestClock struct{ t time.Time }
+
+func (c agentTestClock) Now() time.Time { return c.t }
+
 func TestAgentStoreQuotaLeaseAndIdempotentCommit(t *testing.T) {
 	ctx := context.Background()
 	monitors := NewMonitorRepository()
-	checks := NewCheckRepository()
+	now := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
+	checks := NewCheckRepositoryWithOptions(CheckRepositoryOptions{Clock: agentTestClock{t: now}})
 	counted := &putCounter{CheckRepository: checks}
 	store := NewAgentStore(monitors, counted)
-	now := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
 
 	for i := 0; i < agent.MaxAgents; i++ {
 		st, err := agent.NewState("owner-a", string(rune('a'+i)), "agent", now)

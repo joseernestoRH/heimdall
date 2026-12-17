@@ -96,6 +96,7 @@ export function ChecksTable({
             <thead>
               <tr className="border-b text-left text-xs text-muted-foreground">
                 <th scope="col" className="py-2 pr-3 pl-4 font-medium">Scheduled (UTC)</th>
+                <th scope="col" className="px-3 py-2 font-medium">Location</th>
                 <th scope="col" className="px-3 py-2 font-medium">Outcome</th>
                 <th scope="col" className="px-3 py-2 font-medium">HTTP</th>
                 <th scope="col" className="px-3 py-2 text-right font-medium">Duration</th>
@@ -113,6 +114,7 @@ export function ChecksTable({
                   )}
                 >
                   <td className="py-2 pr-3 pl-4 font-mono text-xs whitespace-nowrap tabular">{formatUtc(c.scheduledAt)}</td>
+                  <td className="px-3 py-2 font-mono text-xs">{c.locationId || "public"}</td>
                   <td className="px-3 py-2"><Outcome c={c} /></td>
                   <td className="px-3 py-2 font-mono tabular">{c.statusCode ?? "—"}</td>
                   <td className="px-3 py-2 text-right font-mono whitespace-nowrap tabular">{formatMs(c.durationMs)}</td>

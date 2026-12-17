@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/netpolicy"
 )
 
@@ -40,6 +42,8 @@ type CreateMonitorInput struct {
 	URL           string
 	Interval      time.Duration
 	Timeout       time.Duration
+	Probe         probe.Spec
+	Locations     []probe.Location
 	PrivateAccess PrivateMonitorAccess
 }
 
@@ -64,8 +68,15 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 	}
 
 	if in.Execution == "" || in.Execution == monitor.ExecutionPublicHTTP {
-		if err := netpolicy.ValidateMonitorURL(in.URL); err != nil {
-			return monitor.Monitor{}, err
+		pt := in.Probe.Type
+		if pt == "" || pt == probe.TypeHTTP {
+			if err := netpolicy.ValidateMonitorURL(in.URL); err != nil {
+				return monitor.Monitor{}, err
+			}
+		} else if strings.TrimSpace(in.URL) != "" {
+			if err := netpolicy.ValidateMonitorURL(in.URL); err != nil {
+				return monitor.Monitor{}, err
+			}
 		}
 	}
 
@@ -90,6 +101,8 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 		CreatedAt:   now,
 		UpdatedAt:   now,
 		Version:     1,
+		Probe:       in.Probe,
+		Locations:   in.Locations,
 	})
 	if err != nil {
 		return monitor.Monitor{}, err

@@ -4,9 +4,11 @@ import {
   aliasSchema,
   isPrivateMonitor,
   monitorExecution,
+  probeTypeSchema,
   type Monitor,
   type MonitorInput,
   type MonitorPatch,
+  type ProbeType,
 } from "@/api/schemas";
 
 // Mirrors the backend domain rules for fast feedback only; the server stays
@@ -34,6 +36,7 @@ export const monitorFormSchema = z
   .object({
     name: z.string().trim().min(1, "Name is required.").max(120, "Name must be at most 120 characters."),
     execution: z.enum(["public_http", "private_agent"]),
+    probeType: probeTypeSchema,
     url: z.string(),
     agentId: z.string(),
     alias: z.string(),
@@ -48,13 +51,18 @@ export const monitorFormSchema = z
       });
     }
     if (v.execution === "public_http") {
+      if (v.probeType !== "http") {
+        // Non-HTTP synthetics still take a host target via the URL field (scheme + host[:port]).
+      }
       const url = v.url.trim();
       if (!url) {
-        ctx.addIssue({ code: "custom", path: ["url"], message: "URL is required." });
+        ctx.addIssue({ code: "custom", path: ["url"], message: "Target URL is required." });
       } else if (url.length > 2048) {
         ctx.addIssue({ code: "custom", path: ["url"], message: "URL is too long." });
-      } else if (!isHttpUrl(url)) {
+      } else if (v.probeType === "http" && !isHttpUrl(url)) {
         ctx.addIssue({ code: "custom", path: ["url"], message: "Use an absolute http:// or https:// URL." });
+      } else if (v.probeType !== "http" && !isHttpUrl(url) && !url.includes("://")) {
+        ctx.addIssue({ code: "custom", path: ["url"], message: "Use an absolute http(s) URL including host." });
       }
       return;
     }
@@ -76,6 +84,7 @@ export type MonitorFormValues = z.infer<typeof monitorFormSchema>;
 export const DEFAULT_FORM: MonitorFormValues = {
   name: "",
   execution: "public_http",
+  probeType: "http",
   url: "",
   agentId: "",
   alias: "",
@@ -88,6 +97,7 @@ export function formFromMonitor(m: Monitor): MonitorFormValues {
   return {
     name: m.name,
     execution: monitorExecution(m),
+    probeType: (m.probeType ?? "http") as ProbeType,
     url: privateMonitor ? "" : (m.url ?? ""),
     agentId: privateMonitor ? (m.agentId ?? "") : "",
     alias: privateMonitor ? (m.alias ?? "") : "",
@@ -116,6 +126,7 @@ export function toCreateInput(v: MonitorFormValues): MonitorInput {
     intervalSeconds,
     timeoutSeconds,
     url: v.url.trim(),
+    probeType: v.probeType,
   };
 }
 
@@ -150,6 +161,8 @@ const FIELD_MAP: Record<string, keyof MonitorFormValues> = {
   agentId: "agentId",
   alias: "alias",
   execution: "execution",
+  probeType: "probeType",
+  probe: "probeType",
   interval: "intervalSeconds",
   intervalSeconds: "intervalSeconds",
   timeout: "timeoutSeconds",
@@ -166,6 +179,7 @@ export function mapServerFields(fields: FieldError[]): { field: keyof MonitorFor
 export const FIELD_LABELS: Record<keyof MonitorFormValues, string> = {
   name: "Name",
   execution: "Execution",
+  probeType: "Probe type",
   url: "URL",
   agentId: "Agent",
   alias: "Alias",

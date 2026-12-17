@@ -1,11 +1,11 @@
 openapi: 3.0.3
 info:
   title: Heimdall API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     Monitor CRUD REST API (T004), check history and summary (T007),
-    owner-scoped incident and overview read models (T009), and private
-    monitoring agents (T011). Production identity is out of scope.
+    owner-scoped incident and overview read models (T009), private
+    monitoring agents (T011), and advanced synthetics (T012). Production identity is out of scope.
     Local/dev owner stub requires header X-Heimdall-Owner-Id, process flag
     HEIMDALL_DEV_OWNER_AUTH=true, and a loopback HEIMDALL_HTTP_ADDR.
     Without the stub, only health endpoints are served.
@@ -537,6 +537,17 @@ components:
           description: Absolute HTTP(S) URL for public_http; omit or empty for private_agent
         intervalSeconds: {type: integer, minimum: 30}
         timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
+        probeType:
+          type: string
+          enum: [http, tcp, dns, tls_expiry, http_assert, multi_step]
+          description: Typed synthetic probe (T012); absent means http
+        locations:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/MonitorLocation'
+          description: Explicit execution places; absent migrates from execution/agentId
     PatchMonitor:
       type: object
       properties:
@@ -585,12 +596,32 @@ components:
         version: {type: integer, minimum: 1}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
+        probeType:
+          type: string
+          enum: [http, tcp, dns, tls_expiry, http_assert, multi_step]
+        locations:
+          type: array
+          items:
+            $ref: '#/components/schemas/MonitorLocation'
+    MonitorLocation:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [public, agent]
+        agentId:
+          type: string
+          description: Required when type=agent
     Check:
       type: object
       required: [id, monitorId, scheduledAt, checkedAt, outcome, statusCode, durationMs, failureReason]
       properties:
         id: {type: string}
         monitorId: {type: string}
+        locationId:
+          type: string
+          description: Execution location key (public or agent:<id>); omitted on legacy rows
         scheduledAt: {type: string, format: date-time}
         checkedAt: {type: string, format: date-time}
         outcome:
@@ -601,7 +632,7 @@ components:
         failureReason:
           type: string
           nullable: true
-          enum: [dns, policy_denied, connect, tls, timeout, redirect_denied, response_too_large, http_4xx, http_5xx, invalid_url, canceled]
+          enum: [dns, policy_denied, connect, tls, timeout, redirect_denied, response_too_large, http_4xx, http_5xx, invalid_url, canceled, tcp_refused, nxdomain, tls_expiry, assert_failed, step_failed, semantic_failed, agent_offline, lease_expired, agent_unavailable, destination_denied, agent_revoked]
     CheckList:
       type: object
       required: [items, nextCursor]

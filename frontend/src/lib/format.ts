@@ -86,6 +86,12 @@ const FAILURE_LABELS: Record<FailureReason, string> = {
   agent_unavailable: "Agent unavailable",
   destination_denied: "Destination denied by agent policy",
   agent_revoked: "Agent revoked",
+  tcp_refused: "TCP refused",
+  nxdomain: "NXDOMAIN",
+  tls_expiry: "TLS certificate expiry",
+  assert_failed: "Assertion failed",
+  step_failed: "Multi-step failed",
+  semantic_failed: "Semantic check failed",
 };
 
 export function failureLabel(reason: FailureReason | null): string {

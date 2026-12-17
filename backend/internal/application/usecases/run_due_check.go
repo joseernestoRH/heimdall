@@ -8,6 +8,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 )
 
 const defaultPersistTimeout = 5 * time.Second
@@ -16,6 +17,7 @@ const defaultPersistTimeout = 5 * time.Second
 type RunDueCheck struct {
 	checks         ports.CheckRepository
 	probe          ports.ProbeClient
+	probes         ports.ProbeRegistry
 	clock          ports.Clock
 	retention      time.Duration
 	persistTimeout time.Duration
@@ -50,11 +52,19 @@ func NewRunDueCheckWithIncidents(checks ports.CheckRepository, probe ports.Probe
 	}
 }
 
+// WithProbeRegistry attaches typed synthetic probes (T012).
+func (uc *RunDueCheck) WithProbeRegistry(reg ports.ProbeRegistry) *RunDueCheck {
+	if uc != nil {
+		uc.probes = reg
+	}
+	return uc
+}
+
 type systemClock struct{}
 
 func (systemClock) Now() time.Time { return time.Now().UTC() }
 
-// Execute runs the probe for the authoritative claimed monitor.
+// Execute runs public-location probes for the authoritative claimed monitor.
 //
 // After a successful ClaimDue, cancellation before or during the probe still
 // persists a classified canceled/timeout result so the claimed slot is recorded.
@@ -68,16 +78,32 @@ func (uc *RunDueCheck) Execute(ctx context.Context, m monitor.Monitor, scheduled
 		return check.Record{}, fmt.Errorf("monitor %s is disabled", m.ID)
 	}
 
+	var last check.Record
+	var ran bool
+	for _, loc := range m.EffectiveLocations() {
+		if loc.Type != probe.LocationPublic {
+			continue
+		}
+		rec, err := uc.executeLocation(ctx, m, loc, scheduledAt)
+		if err != nil {
+			return last, err
+		}
+		last = rec
+		ran = true
+	}
+	if !ran {
+		return check.Record{}, fmt.Errorf("monitor %s has no public location", m.ID)
+	}
+	return last, nil
+}
+
+func (uc *RunDueCheck) executeLocation(ctx context.Context, m monitor.Monitor, loc probe.Location, scheduledAt time.Time) (check.Record, error) {
 	var res check.Result
 	if err := ctx.Err(); err != nil {
-		// Cancelled after claim, before probe — still record the claimed slot.
 		res = check.Unhealthy(classifyCtx(ctx), nil, 0, uc.clock.Now().UTC())
 	} else {
 		var err error
-		res, err = uc.probe.Check(ctx, ports.ProbeRequest{
-			URL:     m.URL,
-			Timeout: m.Timeout,
-		})
+		res, err = uc.runProbe(ctx, m)
 		if err != nil {
 			if ctx.Err() != nil {
 				res = check.Unhealthy(classifyCtx(ctx), nil, 0, uc.clock.Now().UTC())
@@ -87,7 +113,7 @@ func (uc *RunDueCheck) Execute(ctx context.Context, m monitor.Monitor, scheduled
 		}
 	}
 
-	rec, err := check.NewRecord(m.ID, scheduledAt, res, uc.retention)
+	rec, err := check.NewRecordAt(m.ID, loc.ID(), scheduledAt, res, uc.retention)
 	if err != nil {
 		return check.Record{}, err
 	}
@@ -98,14 +124,25 @@ func (uc *RunDueCheck) Execute(ctx context.Context, m monitor.Monitor, scheduled
 		return check.Record{}, fmt.Errorf("persist check: %w", err)
 	}
 	if uc.incidents != nil {
-		// Incident evaluation uses the same persist budget so shutdown can finish.
-		// It resumes from a per-monitor checkpoint, so a failure here is
-		// recovered by the next evaluation of this monitor.
 		if err := uc.incidents.ExecuteForOwner(persistCtx, m.ID, m.OwnerID); err != nil {
 			return rec, fmt.Errorf("evaluate incident: %w", err)
 		}
 	}
 	return rec, nil
+}
+
+func (uc *RunDueCheck) runProbe(ctx context.Context, m monitor.Monitor) (check.Result, error) {
+	spec := m.ProbeSpec()
+	if uc.probes != nil && spec.Type != "" && spec.Type != probe.TypeHTTP {
+		return uc.probes.Run(ctx, spec)
+	}
+	if uc.probes != nil && spec.Type == probe.TypeHTTP && spec.HTTP != nil {
+		return uc.probes.Run(ctx, spec)
+	}
+	return uc.probe.Check(ctx, ports.ProbeRequest{
+		URL:     m.URL,
+		Timeout: m.Timeout,
+	})
 }
 
 func classifyCtx(ctx context.Context) check.FailureReason {

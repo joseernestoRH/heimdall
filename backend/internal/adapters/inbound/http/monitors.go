@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	stdhttp "net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/netpolicy"
 )
 
@@ -40,13 +42,20 @@ type MonitorAPI struct {
 }
 
 type createMonitorRequest struct {
-	Name            string  `json:"name"`
-	Execution       string  `json:"execution"`
-	AgentID         string  `json:"agentId"`
-	Alias           string  `json:"alias"`
-	URL             *string `json:"url"`
-	IntervalSeconds int64   `json:"intervalSeconds"`
-	TimeoutSeconds  int64   `json:"timeoutSeconds"`
+	Name            string            `json:"name"`
+	Execution       string            `json:"execution"`
+	AgentID         string            `json:"agentId"`
+	Alias           string            `json:"alias"`
+	URL             *string           `json:"url"`
+	IntervalSeconds int64             `json:"intervalSeconds"`
+	TimeoutSeconds  int64             `json:"timeoutSeconds"`
+	ProbeType       string            `json:"probeType"`
+	Locations       []locationRequest `json:"locations"`
+}
+
+type locationRequest struct {
+	Type    string `json:"type"`
+	AgentID string `json:"agentId"`
 }
 
 type patchMonitorRequest struct {
@@ -61,20 +70,22 @@ type patchMonitorRequest struct {
 }
 
 type monitorResponse struct {
-	ID              string  `json:"id"`
-	OwnerID         string  `json:"ownerId"`
-	Name            string  `json:"name"`
-	Execution       string  `json:"execution"`
-	AgentID         string  `json:"agentId,omitempty"`
-	Alias           string  `json:"alias,omitempty"`
-	URL             string  `json:"url,omitempty"`
-	IntervalSeconds int64   `json:"intervalSeconds"`
-	TimeoutSeconds  int64   `json:"timeoutSeconds"`
-	Enabled         bool    `json:"enabled"`
-	NextCheckAt     *string `json:"nextCheckAt,omitempty"`
-	Version         int     `json:"version"`
-	CreatedAt       string  `json:"createdAt"`
-	UpdatedAt       string  `json:"updatedAt"`
+	ID              string            `json:"id"`
+	OwnerID         string            `json:"ownerId"`
+	Name            string            `json:"name"`
+	Execution       string            `json:"execution"`
+	AgentID         string            `json:"agentId,omitempty"`
+	Alias           string            `json:"alias,omitempty"`
+	URL             string            `json:"url,omitempty"`
+	IntervalSeconds int64             `json:"intervalSeconds"`
+	TimeoutSeconds  int64             `json:"timeoutSeconds"`
+	Enabled         bool              `json:"enabled"`
+	NextCheckAt     *string           `json:"nextCheckAt,omitempty"`
+	Version         int               `json:"version"`
+	CreatedAt       string            `json:"createdAt"`
+	UpdatedAt       string            `json:"updatedAt"`
+	ProbeType       string            `json:"probeType,omitempty"`
+	Locations       []locationRequest `json:"locations,omitempty"`
 }
 
 type monitorListResponse struct {
@@ -165,6 +176,12 @@ func (s *Server) handleCreateMonitor(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 	if req.URL != nil {
 		in.URL = *req.URL
+	}
+	in.Probe = probeFromCreate(req)
+	for _, loc := range req.Locations {
+		in.Locations = append(in.Locations, probe.Location{
+			Type: probe.LocationType(loc.Type), AgentID: strings.TrimSpace(loc.AgentID),
+		})
 	}
 
 	created, err := s.monitors.Create.Execute(r.Context(), in)
@@ -335,6 +352,56 @@ func (s *Server) handleDeleteMonitor(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	w.WriteHeader(stdhttp.StatusNoContent)
 }
 
+func probeFromCreate(req createMonitorRequest) probe.Spec {
+	pt := probe.Type(strings.TrimSpace(req.ProbeType))
+	if pt == "" || pt == probe.TypeHTTP {
+		return probe.Spec{}
+	}
+	url := ""
+	if req.URL != nil {
+		url = strings.TrimSpace(*req.URL)
+	}
+	timeout := time.Duration(req.TimeoutSeconds) * time.Second
+	switch pt {
+	case probe.TypeTCP:
+		host, port := hostPortFromURL(url)
+		return probe.Spec{Type: pt, Version: 1, TCP: &probe.TCPSpec{Host: host, Port: port, Timeout: timeout}}
+	case probe.TypeDNS:
+		host, _ := hostPortFromURL(url)
+		return probe.Spec{Type: pt, Version: 1, DNS: &probe.DNSSpec{Name: host, QType: "A", Timeout: timeout}}
+	case probe.TypeTLSExpiry:
+		host, port := hostPortFromURL(url)
+		if port == 0 {
+			port = 443
+		}
+		return probe.Spec{Type: pt, Version: 1, TLS: &probe.TLSSpec{Host: host, Port: port, Timeout: timeout, WarnWithin: probe.DefaultTLSWarnDays * 24 * time.Hour}}
+	case probe.TypeHTTPAssert:
+		return probe.Spec{Type: pt, Version: 1, Assert: &probe.AssertSpec{URL: url, Timeout: timeout, ExpectStatus: 200}}
+	default:
+		return probe.Spec{Type: pt, Version: 1}
+	}
+}
+
+func hostPortFromURL(raw string) (string, int) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", 0
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", 0
+	}
+	host := u.Hostname()
+	port := 0
+	if p := u.Port(); p != "" {
+		port, _ = strconv.Atoi(p)
+	}
+	return host, port
+}
+
 func toMonitorResponse(m monitor.Monitor) monitorResponse {
 	resp := monitorResponse{
 		ID:              m.ID,
@@ -354,6 +421,14 @@ func toMonitorResponse(m monitor.Monitor) monitorResponse {
 	if !m.NextCheckAt.IsZero() {
 		s := m.NextCheckAt.UTC().Format(time.RFC3339Nano)
 		resp.NextCheckAt = &s
+	}
+	if pt := string(m.ProbeSpec().Type); pt != "" {
+		resp.ProbeType = pt
+	}
+	for _, loc := range m.EffectiveLocations() {
+		resp.Locations = append(resp.Locations, locationRequest{
+			Type: string(loc.Type), AgentID: loc.AgentID,
+		})
 	}
 	return resp
 }

@@ -26,6 +26,7 @@ import (
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/httpprobe"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/synthprobe"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/webhook"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
@@ -109,6 +110,7 @@ func run() error {
 		Lookback:     retention,
 	})
 	runDue := usecases.NewRunDueCheckWithIncidents(checksRepo, probe, clk, retention, cfg.ShutdownTimeout, evaluate)
+	runDue.WithProbeRegistry(newSynthRegistry(probe, demoAllow))
 
 	var notify ports.NotificationPort
 	if cfg.WebhookURL != "" {
@@ -413,6 +415,18 @@ func newProbeClient(cfg config.Config, allow *netpolicy.Allowlist) (*httpprobe.C
 		return httpprobe.NewDemo(opts, allow)
 	}
 	return httpprobe.New(opts)
+}
+
+func newSynthRegistry(httpClient ports.ProbeClient, allow *netpolicy.Allowlist) *synthprobe.Registry {
+	doer := &synthprobe.PolicyHTTPDoer{Allow: allow}
+	return &synthprobe.Registry{
+		HTTP:   httpClient,
+		TCP:    &synthprobe.TCPRunner{Allow: allow},
+		DNS:    &synthprobe.DNSRunner{},
+		TLS:    &synthprobe.TLSRunner{Allow: allow},
+		Assert: &synthprobe.AssertRunner{Doer: doer},
+		Steps:  &synthprobe.MultiStepRunner{Doer: doer},
+	}
 }
 
 func newWebhookClient(cfg config.Config, allow *netpolicy.Allowlist) (*webhook.Client, error) {
