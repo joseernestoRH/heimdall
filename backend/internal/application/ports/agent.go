@@ -97,13 +97,14 @@ type DispatchPrivateInput struct {
 // DispatchPrivate advances NextCheckAt and inserts a pending job in one
 // transaction when the claim preconditions still hold and outstanding work
 // is under MaxJobs.
-// LeaseJob sets Fence when the job is still pending, the agent matches, is
-// not revoked, and has remaining lease capacity. A leased job is never issued again.
+// LeaseJob sets Fence when the job is still pending, the authenticated principal
+// matches owner/agent with a non-revoked, non-expired certificate fingerprint,
+// and the agent has remaining lease capacity. A leased job is never issued again.
 // ListDeliverable returns pending jobs for an online agent up to capacity.
 // ListExpired returns pending and leased jobs whose deadline has passed.
 type RemoteJobRepository interface {
 	DispatchPrivate(ctx context.Context, in DispatchPrivateInput) (RemoteJob, error)
-	LeaseJob(ctx context.Context, key agent.Key, jobID, fence string, now time.Time) (RemoteJob, error)
+	LeaseJob(ctx context.Context, principal agent.Principal, jobID, fence string, now time.Time) (RemoteJob, error)
 	GetJob(ctx context.Context, jobID string) (RemoteJob, error)
 	ListDeliverable(ctx context.Context, key agent.Key, limit int) ([]RemoteJob, error)
 	ListExpired(ctx context.Context, asOf time.Time, limit int) ([]RemoteJob, error)
@@ -113,12 +114,14 @@ type RemoteJobRepository interface {
 }
 
 // CommitRemoteResultInput confirms a leased job and persists its observation.
+// Principal is required so commit can re-validate certificate identity atomically.
 type CommitRemoteResultInput struct {
-	Job    RemoteJob
-	Report agent.Report
-	Result check.Result
-	Record check.Record
-	Now    time.Time
+	Principal agent.Principal
+	Job       RemoteJob
+	Report    agent.Report
+	Result    check.Result
+	Record    check.Record
+	Now       time.Time
 }
 
 // ExpireRemoteJobInput marks an overdue pending/leased job expired and

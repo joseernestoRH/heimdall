@@ -75,6 +75,8 @@ type agentItem struct {
 	PreviousUntil *string `dynamodbav:"previousUntil,omitempty"`
 	LastBeat      *string `dynamodbav:"lastBeat,omitempty"`
 	Capacity      int     `dynamodbav:"capacity"`
+	OpenCount     int     `dynamodbav:"openCount"`
+	LeasedCount   int     `dynamodbav:"leasedCount"`
 	GSI1PK        string  `dynamodbav:"gsi1pk,omitempty"`
 	GSI1SK        string  `dynamodbav:"gsi1sk,omitempty"`
 }

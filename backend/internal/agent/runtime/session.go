@@ -76,6 +76,7 @@ func ServeSession(connCtx, checkCtx context.Context, stream Stream, checker Chec
 
 	var (
 		busy       atomic.Int32
+		queued     atomic.Int32
 		healthyBit atomic.Bool
 		once       sync.Once
 		sessErr    error
@@ -94,6 +95,24 @@ func ServeSession(connCtx, checkCtx context.Context, stream Stream, checker Chec
 	var overflow atomic.Pointer[agentv1.Job]
 	sessionDone := make(chan struct{})
 
+	advertisedFree := func() int {
+		free := workers - int(busy.Load()) - int(queued.Load())
+		if overflow.Load() != nil {
+			free--
+		}
+		if free < 0 {
+			free = 0
+		}
+		room := MaxPendingResults - pending.Occupancy()
+		if room < free {
+			free = room
+		}
+		if free < 0 {
+			free = 0
+		}
+		return free
+	}
+
 	var hbWG sync.WaitGroup
 	hbWG.Add(1)
 	go func() {
@@ -101,14 +120,7 @@ func ServeSession(connCtx, checkCtx context.Context, stream Stream, checker Chec
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		beat := func() {
-			free := workers - int(busy.Load())
-			if free < 0 {
-				free = 0
-			}
-			if pending.Len() >= MaxPendingResults {
-				free = 0
-			}
-			if err := send(heartbeatFrame(uint32(free))); err != nil {
+			if err := send(heartbeatFrame(uint32(advertisedFree()))); err != nil {
 				fail(err)
 				return
 			}
@@ -136,6 +148,7 @@ func ServeSession(connCtx, checkCtx context.Context, stream Stream, checker Chec
 		go func() {
 			defer workerWG.Done()
 			for job := range jobs {
+				queued.Add(-1)
 				runJob(checkCtx, job, checker, pending, send, &busy, fail)
 			}
 		}()
@@ -149,7 +162,7 @@ func ServeSession(connCtx, checkCtx context.Context, stream Stream, checker Chec
 	}
 
 	for {
-		if err := pumpOverflow(jobs, &overflow); err != nil {
+		if err := pumpOverflow(jobs, &overflow, &queued); err != nil {
 			fail(err)
 			break
 		}
@@ -168,7 +181,12 @@ func ServeSession(connCtx, checkCtx context.Context, stream Stream, checker Chec
 		switch {
 		case frame.GetJob() != nil:
 			healthyBit.Store(true)
-			if err := acceptJob(jobs, &overflow, frame.GetJob()); err != nil {
+			switch err := acceptJob(jobs, &overflow, &queued, pending, frame.GetJob()); {
+			case err == nil:
+			case errors.Is(err, errSaturated):
+				// Buffer full: refuse more work without tearing the session so reconnect can drain.
+				_ = send(heartbeatFrame(0))
+			default:
 				fail(err)
 				stopLoop = true
 			}
@@ -186,6 +204,9 @@ func ServeSession(connCtx, checkCtx context.Context, stream Stream, checker Chec
 
 	close(sessionDone)
 	stop()
+	if leftover := overflow.Swap(nil); leftover != nil {
+		pending.ReleaseReserve()
+	}
 	close(jobs)
 	workerWG.Wait()
 	hbWG.Wait()
@@ -202,29 +223,36 @@ func cleanRecv(err error, ctx context.Context) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled)
 }
 
-func acceptJob(jobs chan *agentv1.Job, overflow *atomic.Pointer[agentv1.Job], job *agentv1.Job) error {
+func acceptJob(jobs chan *agentv1.Job, overflow *atomic.Pointer[agentv1.Job], queued *atomic.Int32, pending *Pending, job *agentv1.Job) error {
 	if job == nil || job.GetId() == "" || job.GetFence() == "" {
 		return errors.New("empty job")
 	}
+	if !pending.TryReserve() {
+		return errSaturated
+	}
 	select {
 	case jobs <- job:
+		queued.Add(1)
 		return nil
 	default:
 	}
 	if overflow.CompareAndSwap(nil, job) {
 		return nil
 	}
+	pending.ReleaseReserve()
 	return errSaturated
 }
 
-func pumpOverflow(jobs chan *agentv1.Job, overflow *atomic.Pointer[agentv1.Job]) error {
+func pumpOverflow(jobs chan *agentv1.Job, overflow *atomic.Pointer[agentv1.Job], queued *atomic.Int32) error {
 	job := overflow.Load()
 	if job == nil {
 		return nil
 	}
 	select {
 	case jobs <- job:
-		overflow.CompareAndSwap(job, nil)
+		if overflow.CompareAndSwap(job, nil) {
+			queued.Add(1)
+		}
 	default:
 	}
 	return nil
@@ -235,6 +263,7 @@ func runJob(ctx context.Context, job *agentv1.Job, checker Checker, pending *Pen
 	defer busy.Add(-1)
 	res := executeJob(ctx, checker, job)
 	if err := pending.Add(ctx, res); err != nil {
+		// Reserve was already held; Add consumes it when present. Drop the result rather than block reconnect.
 		return
 	}
 	if err := send(resultFrame(res)); err != nil {
@@ -250,7 +279,18 @@ func executeJob(ctx context.Context, checker Checker, job *agentv1.Job) *agentv1
 	if timeout < time.Second || timeout > time.Minute {
 		return forcedResult(job, check.ReasonPolicyDenied)
 	}
-	if job.GetDeadlineUnixMs() <= 0 || !time.UnixMilli(job.GetDeadlineUnixMs()).After(time.Now()) {
+	deadlineMS := job.GetDeadlineUnixMs()
+	if deadlineMS <= 0 {
+		return forcedResult(job, check.ReasonCanceled)
+	}
+	deadline := time.UnixMilli(deadlineMS)
+	if !deadline.After(time.Now()) {
+		return forcedResult(job, check.ReasonCanceled)
+	}
+	if remaining := time.Until(deadline); remaining < timeout {
+		timeout = remaining
+	}
+	if timeout < time.Second {
 		return forcedResult(job, check.ReasonCanceled)
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, timeout)

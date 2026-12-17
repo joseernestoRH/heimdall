@@ -48,13 +48,37 @@ Navigable index of engineering lessons from T001–T011 (accepted or in review) 
 
 **Exercise:** `TestSameOwnerTwoAgentsIsolationAndRevoke`.
 
-### Backpressure
+### Backpressure (runtime)
 
-**Problem:** Full unacked-result buffers could block reconnect forever.
+**Problem:** Full unacked-result buffers could block reconnect forever; capacity ignored queued/running work.
 
-**Fix:** `Pending.Add` times out with `ErrPendingFull`; `TryAdd` for reconnect paths. Outbound probe timeout is `min(configured, remaining lease)`.
+**Fix:** `Pending.TryReserve` before accepting a job; heartbeat free slots = workers − busy − queued − pending occupancy. Saturation refuses work without tearing the session. Probe timeout is `min(configured, remaining lease)` on both server outbound frames and agent `executeJob`. Unacked results stay in `Pending` and are replayed on reconnect.
+
+**Exercise:** `TestSessionSaturatedRefusesWithoutTearDown`, `TestExecuteJobHonorsMinTimeoutAndDeadline`.
 
 **Refs:** [gRPC Go](https://grpc.io/docs/languages/go/), [Go context](https://pkg.go.dev/context)
+
+### Never complete without the observation
+
+**Problem:** A `transactComplete(..., withCheck=false)` fallback could mark a job completed after a canceled transaction without proving the check row existed.
+
+**Fix:** Always Put the check and transition the job in one `TransactWriteItems`. On `TransactionCanceledException`, ACK only after consistent read shows terminal status **and** the check item exists. Bounded conflict retries; never treat every cancellation as “check already written.”
+
+**Spring analogy:** refuse to commit the aggregate unless the event store insert and status transition share one transaction; on retry, load both before ACK.
+
+### Transactional certificate authorization
+
+**Problem:** Use-case `Allows` then a later Commit/Lease without fingerprint conditions left a revoke/expiry window.
+
+**Fix:** Pass `agent.Principal` into `LeaseJob` / `Commit`. DynamoDB conditions require matching `currentFp` or unexpired `previousFp`, `revoked=false`, `certExpires`/`previousUntil`, owner/agent, deadline, and monitor version in the same transaction.
+
+**Exercise:** `TestCommitDeniedAfterRevokeAndExpiredCert`, `TestAgentJobIntegration_RevokeBetweenLeaseAndCommit`.
+
+### Counter CAS and underflow
+
+**Problem:** Expire with `(pending OR leased)` plus unconditional `ADD -1` raced with lease and could leak or underflow `leasedCount`/`openCount`.
+
+**Fix:** Expire CAS against the exact observed status (and fence when leased). Decrement only when `openCount >= 1` (and `leasedCount >= 1` if leased). Bounded retries. Integration: `TestAgentJobIntegration_PendingExpireDoesNotLeakLeasedCount`.
 
 ### Demo Lab without mandatory PKI
 

@@ -10,4 +10,6 @@ Remote dispatch atomically advances the schedule and records durable work. A bou
 
 **PR #36 review hardening:** `Commit` and `Expire` use DynamoDB `TransactWriteItems` (check + job terminal + open/leased counters). Pending jobs share the deadline index with leased jobs. Domain jobs carry `AgentID`; lease/commit/replay bind `ownerId`+`agentId`. Durable MaxJobs quotas and terminal TTL apply. Demo Lab base profile does not require agent PKI; agents use an optional compose overlay.
 
+**Second review:** Never complete a job without the observation in the same transaction (no check-less fallback). ACK only after verifying terminal state **and** check existence. Pass `Principal` into Lease/Commit with fingerprint/revoke/deadline/version conditions. Expire CAS on exact status+fence; protect counters from underflow. Agent runtime reserves pending capacity before accepting work and advertises free slots accounting for queued/running/occupancy.
+
 Polling would be simpler but add latency. Groups would require separate local authorizations and failover semantics. A generic proxy would move private destination control outside the approved network. No broker or distributed scheduling is introduced. See [budgets and exercises](../operations/t011-learning-modules.md).

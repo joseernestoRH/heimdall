@@ -281,11 +281,11 @@ func (s *AgentStore) DispatchPrivate(ctx context.Context, in ports.DispatchPriva
 	return job, nil
 }
 
-func (s *AgentStore) LeaseJob(ctx context.Context, key agent.Key, jobID, fence string, now time.Time) (ports.RemoteJob, error) {
+func (s *AgentStore) LeaseJob(ctx context.Context, principal agent.Principal, jobID, fence string, now time.Time) (ports.RemoteJob, error) {
 	if err := ctx.Err(); err != nil {
 		return ports.RemoteJob{}, err
 	}
-	if strings.TrimSpace(fence) == "" {
+	if strings.TrimSpace(fence) == "" || principal.Fingerprint == "" {
 		return ports.RemoteJob{}, agent.ErrInvalid
 	}
 	s.mu.Lock()
@@ -294,11 +294,11 @@ func (s *AgentStore) LeaseJob(ctx context.Context, key agent.Key, jobID, fence s
 	if !ok {
 		return ports.RemoteJob{}, ports.ErrNotFound
 	}
-	if job.OwnerID != key.Owner || s.agentOf[jobID] != key.ID {
+	if job.OwnerID != principal.Owner || s.agentOf[jobID] != principal.ID {
 		return ports.RemoteJob{}, agent.ErrDenied
 	}
-	ag, ok := s.agents[agentMapKey(key)]
-	if !ok || ag.Revoked {
+	ag, ok := s.agents[agentMapKey(principal.Key)]
+	if !ok || !ag.Allows(principal, now) {
 		return ports.RemoteJob{}, agent.ErrDenied
 	}
 	if job.Status != ports.RemoteJobPending || job.Fence != "" {
@@ -312,7 +312,7 @@ func (s *AgentStore) LeaseJob(ctx context.Context, key agent.Key, jobID, fence s
 	}
 	leased := 0
 	for id, j := range s.jobs {
-		if j.Status == ports.RemoteJobLeased && j.OwnerID == key.Owner && s.agentOf[id] == key.ID {
+		if j.Status == ports.RemoteJobLeased && j.OwnerID == principal.Owner && s.agentOf[id] == principal.ID {
 			leased++
 		}
 	}
@@ -416,8 +416,15 @@ func (s *AgentStore) Commit(ctx context.Context, in ports.CommitRemoteResultInpu
 	if s.checks == nil {
 		return errors.New("check repository required")
 	}
+	if in.Principal.Fingerprint == "" || !in.Job.BoundTo(in.Principal) {
+		return agent.ErrDenied
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	ag, ok := s.agents[agentMapKey(in.Principal.Key)]
+	if !ok || !ag.Allows(in.Principal, in.Now) {
+		return agent.ErrDenied
+	}
 	job, ok := s.jobs[in.Job.ID]
 	if !ok {
 		return ports.ErrNotFound
@@ -428,7 +435,10 @@ func (s *AgentStore) Commit(ctx context.Context, in ports.CommitRemoteResultInpu
 	if job.Status != ports.RemoteJobLeased || job.Fence != in.Report.Fence {
 		return agent.ErrDenied
 	}
-	if job.OwnerID != in.Job.OwnerID || job.AgentID != in.Job.AgentID || s.agentOf[job.ID] != in.Job.AgentID {
+	if job.OwnerID != in.Principal.Owner || job.AgentID != in.Principal.ID || s.agentOf[job.ID] != in.Principal.ID {
+		return agent.ErrDenied
+	}
+	if !in.Now.Before(job.Deadline) {
 		return agent.ErrDenied
 	}
 	if err := s.checks.Put(ctx, in.Record); err != nil {
@@ -455,7 +465,17 @@ func (s *AgentStore) Expire(ctx context.Context, in ports.ExpireRemoteJobInput) 
 	if job.Status == ports.RemoteJobExpired {
 		return nil
 	}
+	observed := in.Job
+	if observed.Status != ports.RemoteJobPending && observed.Status != ports.RemoteJobLeased {
+		observed = job
+	}
+	if job.Status != observed.Status {
+		return ports.ErrConflict
+	}
 	if job.Status != ports.RemoteJobPending && job.Status != ports.RemoteJobLeased {
+		return ports.ErrConflict
+	}
+	if job.Status == ports.RemoteJobLeased && job.Fence != observed.Fence {
 		return ports.ErrConflict
 	}
 	if in.Now.Before(job.Deadline) {

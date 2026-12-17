@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -157,6 +158,85 @@ func (c *recordChecker) Check(_ context.Context, alias string, _ time.Duration) 
 	c.calls++
 	c.alias = alias
 	return c.result
+}
+
+func TestPendingReserveBlocksSaturation(t *testing.T) {
+	t.Parallel()
+	p := NewPending()
+	for i := 0; i < MaxPendingResults; i++ {
+		if !p.TryReserve() {
+			t.Fatalf("reserve %d", i)
+		}
+	}
+	if p.TryReserve() {
+		t.Fatal("expected full")
+	}
+	if p.Occupancy() != MaxPendingResults {
+		t.Fatalf("occupancy=%d", p.Occupancy())
+	}
+	p.ReleaseReserve()
+	if !p.TryReserve() {
+		t.Fatal("expected slot after release")
+	}
+}
+
+func TestSessionSaturatedRefusesWithoutTearDown(t *testing.T) {
+	t.Parallel()
+	pending := NewPending()
+	for i := 0; i < MaxPendingResults; i++ {
+		if err := pending.TryAdd(&agentv1.Result{Id: string(rune('a' + i%26)), Fence: "f"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	stream := &scriptStream{
+		ctx:  ctx,
+		done: make(chan struct{}),
+		jobs: []*agentv1.Job{{
+			Id: "overflow", Fence: "f", Alias: "billing_api",
+			TimeoutSeconds: 5, DeadlineUnixMs: time.Now().Add(time.Minute).UnixMilli(),
+		}},
+	}
+	// Close after first heartbeat window so Recv ends.
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		stream.once.Do(func() { close(stream.done) })
+	}()
+	healthy, err := ServeSession(ctx, ctx, stream, &recordChecker{result: check.Healthy(200, time.Millisecond, time.Now())}, pending, Options{Heartbeat: time.Hour, Workers: 1})
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		t.Fatalf("session err=%v", err)
+	}
+	if pending.Len() != MaxPendingResults {
+		t.Fatalf("pending len=%d want %d (unacked preserved)", pending.Len(), MaxPendingResults)
+	}
+	_ = healthy
+}
+
+func TestExecuteJobHonorsMinTimeoutAndDeadline(t *testing.T) {
+	t.Parallel()
+	var got time.Duration
+	checker := checkerFunc(func(_ context.Context, _ string, timeout time.Duration) check.Result {
+		got = timeout
+		return check.Healthy(200, time.Millisecond, time.Now())
+	})
+	deadline := time.Now().Add(3 * time.Second)
+	res := executeJob(context.Background(), checker, &agentv1.Job{
+		Id: "j", Fence: "f", Alias: "billing_api",
+		TimeoutSeconds: 30, DeadlineUnixMs: deadline.UnixMilli(),
+	})
+	if res.GetStatusCode() != 200 {
+		t.Fatalf("result=%+v", res)
+	}
+	if got > 3*time.Second || got < time.Second {
+		t.Fatalf("timeout=%s", got)
+	}
+}
+
+type checkerFunc func(context.Context, string, time.Duration) check.Result
+
+func (f checkerFunc) Check(ctx context.Context, alias string, timeout time.Duration) check.Result {
+	return f(ctx, alias, timeout)
 }
 
 func TestSessionMapsCheckAndSkipsURLAlias(t *testing.T) {

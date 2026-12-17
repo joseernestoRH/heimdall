@@ -55,7 +55,7 @@ func TestExpireLeases_WritesUnknownAndBlocksLateCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	leased, err := store.LeaseJob(ctx, agent.Key{Owner: "o1", ID: "a1"}, job.ID, "fence-1", scheduled)
+	leased, err := store.LeaseJob(ctx, agent.Principal{Key: agent.Key{Owner: "o1", ID: "a1"}, Fingerprint: "fp"}, job.ID, "fence-1", scheduled)
 	if err != nil {
 		t.Fatal(err)
 	}

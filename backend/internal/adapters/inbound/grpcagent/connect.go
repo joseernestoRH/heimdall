@@ -197,7 +197,7 @@ func (s *Server) deliverJobs(ctx context.Context, send func(*agentv1.ServerFrame
 			continue
 		}
 		fence := uuid.NewString()
-		leased, err := s.jobs.LeaseJob(ctx, p.Key, job.ID, fence, now)
+		leased, err := s.jobs.LeaseJob(ctx, p, job.ID, fence, now)
 		if err != nil {
 			continue
 		}

@@ -49,9 +49,12 @@ func TestAgentStoreQuotaLeaseAndIdempotentCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	ag.Capacity = 1
+	ag.Current = "fp-c"
+	ag.Expires = now.Add(time.Hour)
 	if err := store.Create(ctx, ag); err != nil {
 		t.Fatal(err)
 	}
+	principal := agent.Principal{Key: agent.Key{Owner: "owner-c", ID: "agent-1"}, Fingerprint: "fp-c"}
 	m1 := putPrivateMonitor(t, monitors, "m1", "owner-c", "agent-1", now)
 	m2 := putPrivateMonitor(t, monitors, "m2", "owner-c", "agent-1", now)
 	next := now.Add(m1.Interval)
@@ -77,24 +80,23 @@ func TestAgentStoreQuotaLeaseAndIdempotentCommit(t *testing.T) {
 	if _, err := store.DispatchPrivate(ctx, dispatchIn(m2, "job-2", next)); err != nil {
 		t.Fatal(err)
 	}
-	key := agent.Key{Owner: "owner-c", ID: "agent-1"}
-	if _, err := store.LeaseJob(ctx, key, "job-1", "", now); !errors.Is(err, agent.ErrInvalid) {
+	if _, err := store.LeaseJob(ctx, principal, "job-1", "", now); !errors.Is(err, agent.ErrInvalid) {
 		t.Fatalf("empty fence = %v", err)
 	}
-	leased, err := store.LeaseJob(ctx, key, "job-1", "fence-1", now)
+	leased, err := store.LeaseJob(ctx, principal, "job-1", "fence-1", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if leased.Fence != "fence-1" || leased.Status != ports.RemoteJobLeased {
 		t.Fatalf("leased = %+v", leased)
 	}
-	if _, err := store.LeaseJob(ctx, key, "job-1", "fence-2", now); !errors.Is(err, ports.ErrConflict) {
+	if _, err := store.LeaseJob(ctx, principal, "job-1", "fence-2", now); !errors.Is(err, ports.ErrConflict) {
 		t.Fatalf("second lease = %v", err)
 	}
-	if _, err := store.LeaseJob(ctx, key, "job-2", "fence-2", now); !errors.Is(err, agent.ErrBusy) {
+	if _, err := store.LeaseJob(ctx, principal, "job-2", "fence-2", now); !errors.Is(err, agent.ErrBusy) {
 		t.Fatalf("capacity = %v", err)
 	}
-	if _, err := store.LeaseJob(ctx, agent.Key{Owner: "owner-c", ID: "other"}, "job-2", "fence-x", now); !errors.Is(err, agent.ErrDenied) {
+	if _, err := store.LeaseJob(ctx, agent.Principal{Key: agent.Key{Owner: "owner-c", ID: "other"}, Fingerprint: "fp-x"}, "job-2", "fence-x", now); !errors.Is(err, agent.ErrDenied) {
 		t.Fatalf("foreign lease = %v", err)
 	}
 
@@ -106,7 +108,7 @@ func TestAgentStoreQuotaLeaseAndIdempotentCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := ports.CommitRemoteResultInput{Job: leased, Report: agent.Report{ID: leased.ID, Fence: leased.Fence}, Result: res, Record: rec, Now: now}
+	in := ports.CommitRemoteResultInput{Principal: principal, Job: leased, Report: agent.Report{ID: leased.ID, Fence: leased.Fence}, Result: res, Record: rec, Now: now}
 	if err := store.Commit(ctx, in); err != nil {
 		t.Fatal(err)
 	}

@@ -66,14 +66,14 @@ func TestConcurrentCommitVersusExpire(t *testing.T) {
 	ids := &seqID{}
 	st, m, job := seedPrivate(t, store, monitors, ids, now, "m-race", "ready")
 
-	leased, err := store.LeaseJob(ctx, st.Key, job.ID, "fence-race", now)
+	principal := agent.Principal{Key: st.Key, Fingerprint: "fp"}
+	leased, err := store.LeaseJob(ctx, principal, job.ID, "fence-race", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	accept := agents.NewAcceptResult(store, store, store, fixedClock{t: now.Add(time.Second)})
 	expire := agents.NewExpireLeases(store, store, fixedClock{t: leased.Deadline.Add(time.Second)}, time.Hour)
-	principal := agent.Principal{Key: st.Key, Fingerprint: "fp"}
 
 	var wg sync.WaitGroup
 	var acceptOK, expireN int
@@ -150,6 +150,64 @@ func TestSameOwnerTwoAgentsIsolationAndRevoke(t *testing.T) {
 	}
 }
 
+func TestCommitDeniedAfterRevokeAndExpiredCert(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
+	monitors := memory.NewMonitorRepository()
+	checks := memory.NewCheckRepositoryWithOptions(memory.CheckRepositoryOptions{Clock: fixedClock{t: now.Add(time.Minute)}})
+	store := memory.NewAgentStore(monitors, checks)
+	ids := &seqID{}
+	st, _, job := seedPrivate(t, store, monitors, ids, now, "m-authz", "ready")
+	p := agent.Principal{Key: st.Key, Fingerprint: "fp"}
+	leased, err := store.LeaseJob(ctx, p, job.ID, "fence-authz", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agents.NewRevoke(store, store).Execute(ctx, agents.RevokeInput{OwnerID: "o1", AgentID: st.ID, Role: identity.RoleAdmin}); err != nil {
+		t.Fatal(err)
+	}
+	accept := agents.NewAcceptResult(store, store, store, fixedClock{t: now.Add(time.Second)})
+	if _, err := accept.Execute(ctx, agents.AcceptResultInput{
+		Principal: p,
+		Report:    agent.Report{ID: leased.ID, Fence: "fence-authz", Status: 200, Duration: time.Millisecond},
+		Retention: time.Hour,
+	}); !errors.Is(err, agent.ErrDenied) {
+		t.Fatalf("revoked commit = %v", err)
+	}
+
+	st2, _, job2 := seedPrivate(t, store, monitors, ids, now, "m-expired", "ready")
+	p2 := agent.Principal{Key: st2.Key, Fingerprint: "fp"}
+	leased2, err := store.LeaseJob(ctx, p2, job2.ID, "fence-exp", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st2.Expires = now.Add(-time.Minute)
+	st2.Previous, st2.PreviousUntil = "", time.Time{}
+	if err := store.Update(ctx, st2, st2.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := accept.Execute(ctx, agents.AcceptResultInput{
+		Principal: p2,
+		Report:    agent.Report{ID: leased2.ID, Fence: "fence-exp", Status: 200, Duration: time.Millisecond},
+		Retention: time.Hour,
+	}); !errors.Is(err, agent.ErrDenied) {
+		t.Fatalf("expired cert commit = %v", err)
+	}
+
+	st3, _, job3 := seedPrivate(t, store, monitors, ids, now, "m-superseded", "ready")
+	pOld := agent.Principal{Key: st3.Key, Fingerprint: "old-fp"}
+	st3.Current = "new-fp"
+	st3.Previous = "old-fp"
+	st3.PreviousUntil = now.Add(-time.Second)
+	st3.Expires = now.Add(time.Hour)
+	if err := store.Update(ctx, st3, st3.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.LeaseJob(ctx, pOld, job3.ID, "fence-old", now); !errors.Is(err, agent.ErrDenied) {
+		t.Fatalf("superseded cert lease = %v", err)
+	}
+}
+
 func TestAckReplayAfterCommit(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
@@ -158,12 +216,12 @@ func TestAckReplayAfterCommit(t *testing.T) {
 	store := memory.NewAgentStore(monitors, checks)
 	ids := &seqID{}
 	st, m, job := seedPrivate(t, store, monitors, ids, now, "m-ack", "ready")
-	leased, err := store.LeaseJob(ctx, st.Key, job.ID, "fence-ack", now)
+	p := agent.Principal{Key: st.Key, Fingerprint: "fp"}
+	leased, err := store.LeaseJob(ctx, p, job.ID, "fence-ack", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	accept := agents.NewAcceptResult(store, store, store, fixedClock{t: now})
-	p := agent.Principal{Key: st.Key, Fingerprint: "fp"}
 	in := agents.AcceptResultInput{
 		Principal: p,
 		Report:    agent.Report{ID: leased.ID, Fence: "fence-ack", Status: 200, Duration: time.Millisecond},

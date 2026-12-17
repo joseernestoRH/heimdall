@@ -102,23 +102,59 @@ test.describe("private agents UI", () => {
       await expect(page).toHaveURL(/\/agents/);
       await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
 
+      const created = await readJson<AgentItem>(
+        await page.request.post("/api/v1/agents", {
+          headers: { ...ownerHeaders(OWNER_A), "content-type": "application/json" },
+          data: { name: `e2e-agent-${Date.now()}` },
+        }),
+      );
+      expect(created.ownerId).toBe(OWNER_A);
+      expect(created.id).toBeTruthy();
+
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
+      await page.screenshot({
+        path: "../docs/screenshots/t011/ac05-agents-list.png",
+        fullPage: true,
+      });
+
       const list = await readJson<{ items: AgentItem[]; nextCursor: string }>(
         await page.request.get("/api/v1/agents?limit=50", { headers: ownerHeaders(OWNER_A) }),
       );
       expect(Array.isArray(list.items)).toBe(true);
       expect(typeof list.nextCursor).toBe("string");
+      expect(list.items.some((a) => a.id === created.id)).toBe(true);
       for (const agent of list.items) {
         expect(agent.ownerId).toBe(OWNER_A);
       }
 
-      if (list.items[0]) {
-        await page.goto(`http://localhost:3000/agents/${encodeURIComponent(list.items[0].id)}`);
-        await expect(page.getByRole("heading", { name: list.items[0].name })).toBeVisible();
-        await expect(page.getByText(list.items[0].id, { exact: true })).toBeVisible();
-        // Detail chrome without enrollment token material.
-        await expect(page.getByRole("button", { name: /Create enrollment/ })).toBeVisible();
-        await expect(page.locator('[data-testid="enrollment-token"]')).toHaveCount(0);
-      }
+      await page.goto(`http://localhost:3000/agents/${encodeURIComponent(created.id)}`);
+      await expect(page.getByRole("heading", { name: created.name })).toBeVisible();
+      await expect(page.getByText(created.id, { exact: true })).toBeVisible();
+      // Detail chrome without enrollment token material.
+      await expect(page.getByRole("button", { name: /Create enrollment/ })).toBeVisible();
+      await expect(page.locator('[data-testid="enrollment-token"]')).toHaveCount(0);
+      await page.screenshot({
+        path: "../docs/screenshots/t011/ac05-agent-detail.png",
+        fullPage: true,
+      });
+
+      const revoked = await page.request.post(`/api/v1/agents/${encodeURIComponent(created.id)}/revoke`, {
+        headers: ownerHeaders(OWNER_A),
+      });
+      expect(revoked.ok()).toBeTruthy();
+      const after = await readJson<AgentItem>(
+        await page.request.get(`/api/v1/agents/${encodeURIComponent(created.id)}`, {
+          headers: ownerHeaders(OWNER_A),
+        }),
+      );
+      expect(after.status).toBe("revoked");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(page.getByText(/revoked/i).first()).toBeVisible();
+      await page.screenshot({
+        path: "../docs/screenshots/t011/ac04-agent-revoked.png",
+        fullPage: true,
+      });
     });
   });
 
@@ -127,6 +163,10 @@ test.describe("private agents UI", () => {
       await page.getByRole("link", { name: "Agents" }).click();
       await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
       await expect(page.getByRole("button", { name: /New agent/ })).toHaveCount(0);
+      await page.screenshot({
+        path: "../docs/screenshots/t011/ac05-viewer-agents.png",
+        fullPage: true,
+      });
 
       const create = await page.request.post("/api/v1/agents", {
         headers: { ...ownerHeaders(OWNER_A), "content-type": "application/json" },

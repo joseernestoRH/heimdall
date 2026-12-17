@@ -12,10 +12,13 @@ import (
 )
 
 // Pending holds unacknowledged results across reconnects, capped at MaxPendingResults.
+// Reserved slots cover accepted jobs that have not yet produced a result, so capacity
+// accounts for queued and running work before the buffer fills.
 type Pending struct {
-	mu     sync.Mutex
-	items  []*agentv1.Result
-	notify chan struct{}
+	mu       sync.Mutex
+	items    []*agentv1.Result
+	reserved int
+	notify   chan struct{}
 }
 
 // NewPending returns an empty bounded result buffer.
@@ -33,11 +36,47 @@ func (p *Pending) Len() int {
 	return len(p.items)
 }
 
+// Occupancy is results plus reserved in-flight slots.
+func (p *Pending) Occupancy() int {
+	if p == nil {
+		return 0
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.items) + p.reserved
+}
+
 // ErrPendingFull is returned when the unacked result buffer cannot accept more work.
 var ErrPendingFull = errors.New("pending result buffer full")
 
-// Add stores a result until a receipt arrives. When the buffer is full it waits
-// briefly for an ACK; it never blocks indefinitely so reconnect cannot deadlock.
+// TryReserve claims one slot before accepting a job. False means the agent must not take more work.
+func (p *Pending) TryReserve() bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.items)+p.reserved >= MaxPendingResults {
+		return false
+	}
+	p.reserved++
+	return true
+}
+
+// ReleaseReserve drops a reservation when a job is abandoned before producing a result.
+func (p *Pending) ReleaseReserve() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.reserved > 0 {
+		p.reserved--
+	}
+}
+
+// Add stores a result until a receipt arrives, consuming one prior reservation when present.
+// When the buffer is full it waits briefly for an ACK; it never blocks indefinitely.
 func (p *Pending) Add(ctx context.Context, res *agentv1.Result) error {
 	if p == nil || res == nil {
 		return nil
@@ -46,6 +85,12 @@ func (p *Pending) Add(ctx context.Context, res *agentv1.Result) error {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		p.mu.Lock()
+		if p.reserved > 0 {
+			p.reserved--
+			p.items = append(p.items, item)
+			p.mu.Unlock()
+			return nil
+		}
 		if len(p.items) < MaxPendingResults {
 			p.items = append(p.items, item)
 			p.mu.Unlock()
@@ -80,7 +125,7 @@ func (p *Pending) TryAdd(res *agentv1.Result) error {
 	item := proto.Clone(res).(*agentv1.Result)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.items) >= MaxPendingResults {
+	if len(p.items)+p.reserved >= MaxPendingResults {
 		return ErrPendingFull
 	}
 	p.items = append(p.items, item)

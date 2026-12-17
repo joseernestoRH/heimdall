@@ -170,11 +170,11 @@ func TestDispatchAcceptAndExpire(t *testing.T) {
 	if job.Status != ports.RemoteJobPending || job.MonitorID != m.ID {
 		t.Fatalf("job = %+v", job)
 	}
-	leased, err := store.LeaseJob(ctx, created.Key, job.ID, "fence-1", now)
+	principal := agent.Principal{Key: created.Key, Fingerprint: created.Current}
+	leased, err := store.LeaseJob(ctx, principal, job.ID, "fence-1", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	principal := agent.Principal{Key: created.Key, Fingerprint: created.Current}
 	accept := NewAcceptResult(store, store, store, clk)
 	ok, err := accept.Execute(ctx, AcceptResultInput{
 		Principal: principal,
@@ -206,7 +206,7 @@ func TestDispatchAcceptAndExpire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.LeaseJob(ctx, created.Key, job2.ID, "fence-2", now); err != nil {
+	if _, err := store.LeaseJob(ctx, principal, job2.ID, "fence-2", now); err != nil {
 		t.Fatal(err)
 	}
 	n, err := NewExpireLeases(store, store, fakeClock{now.Add(time.Minute)}, time.Hour).Tick(ctx)

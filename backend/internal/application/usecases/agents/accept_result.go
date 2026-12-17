@@ -62,7 +62,7 @@ func (uc *AcceptResult) Execute(ctx context.Context, in AcceptResultInput) (bool
 		return false, err
 	}
 	if err := uc.committer.Commit(ctx, ports.CommitRemoteResultInput{
-		Job: job, Report: in.Report, Result: res, Record: rec, Now: now,
+		Principal: in.Principal, Job: job, Report: in.Report, Result: res, Record: rec, Now: now,
 	}); err != nil {
 		return false, err
 	}
