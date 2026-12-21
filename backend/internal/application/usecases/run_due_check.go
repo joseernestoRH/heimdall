@@ -124,7 +124,7 @@ func (uc *RunDueCheck) executeLocation(ctx context.Context, m monitor.Monitor, l
 		return check.Record{}, fmt.Errorf("persist check: %w", err)
 	}
 	if uc.incidents != nil {
-		if err := uc.incidents.ExecuteForOwner(persistCtx, m.ID, m.OwnerID); err != nil {
+		if err := uc.incidents.ExecuteForOwnerLocation(persistCtx, m.ID, m.OwnerID, loc.ID()); err != nil {
 			return rec, fmt.Errorf("evaluate incident: %w", err)
 		}
 	}
@@ -134,10 +134,10 @@ func (uc *RunDueCheck) executeLocation(ctx context.Context, m monitor.Monitor, l
 func (uc *RunDueCheck) runProbe(ctx context.Context, m monitor.Monitor) (check.Result, error) {
 	spec := m.ProbeSpec()
 	if uc.probes != nil && spec.Type != "" && spec.Type != probe.TypeHTTP {
-		return uc.probes.Run(ctx, spec)
+		return uc.probes.RunForOwner(ctx, m.OwnerID, spec)
 	}
 	if uc.probes != nil && spec.Type == probe.TypeHTTP && spec.HTTP != nil {
-		return uc.probes.Run(ctx, spec)
+		return uc.probes.RunForOwner(ctx, m.OwnerID, spec)
 	}
 	return uc.probe.Check(ctx, ports.ProbeRequest{
 		URL:     m.URL,

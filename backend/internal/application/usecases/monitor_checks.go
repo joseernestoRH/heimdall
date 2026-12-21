@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/checkcursor"
@@ -142,12 +143,13 @@ func (h checkHistory) ownedMonitor(ctx context.Context, ownerID, monitorID strin
 // cursor, omitted From/To are taken from the cursor so later pages keep the
 // original boundaries even as the clock advances; explicit values must match.
 type ListMonitorChecksInput struct {
-	OwnerID   string
-	MonitorID string
-	From      *time.Time
-	To        *time.Time
-	Limit     int
-	Cursor    string
+	OwnerID    string
+	MonitorID  string
+	From       *time.Time
+	To         *time.Time
+	Limit      int
+	Cursor     string
+	LocationID string
 }
 
 // ListMonitorChecks returns paginated, owner-scoped check history.
@@ -191,10 +193,11 @@ func (uc *ListMonitorChecks) Execute(ctx context.Context, in ListMonitorChecksIn
 		return ports.CheckPage{}, ErrInvalidTimeRange
 	}
 	return uc.checks.ListPage(ctx, in.MonitorID, ports.CheckQuery{
-		From:   from,
-		To:     to,
-		Limit:  in.Limit,
-		Cursor: in.Cursor,
+		From:       from,
+		To:         to,
+		Limit:      in.Limit,
+		Cursor:     in.Cursor,
+		LocationID: strings.TrimSpace(in.LocationID),
 	})
 }
 
@@ -234,6 +237,18 @@ type MonitorSummary struct {
 	Summary          check.Summary // computed over Coverage.From..Coverage.To
 	CalculatedAt     time.Time
 	Retention        time.Duration
+	Locations        []LocationSummary
+}
+
+// LocationSummary is an independent per-location view. It is never averaged
+// across locations.
+type LocationSummary struct {
+	LocationID       string
+	Status           check.Status
+	StatusResolution StatusResolution
+	LatestCheck      *check.Record
+	Coverage         Coverage
+	Summary          check.Summary
 }
 
 // Truncated reports whether a processing budget stopped the summary read.
@@ -297,7 +312,7 @@ func (uc *GetMonitorSummary) summarize(ctx context.Context, m monitor.Monitor, w
 		return MonitorSummary{}, nil, err
 	}
 
-	return MonitorSummary{
+	sum := MonitorSummary{
 		MonitorID:        m.ID,
 		Status:           check.ResolveStatus(m.Enabled, latest, resolution == StatusNoEligibleChecks),
 		StatusResolution: resolution,
@@ -308,7 +323,70 @@ func (uc *GetMonitorSummary) summarize(ctx context.Context, m monitor.Monitor, w
 		Summary:          check.Summarize(records, check.Window{From: coverage.From, To: coverage.To}),
 		CalculatedAt:     now,
 		Retention:        uc.retention,
-	}, records, nil
+	}
+	locs := m.EffectiveLocations()
+	if len(locs) > 1 {
+		sum.Locations = make([]LocationSummary, 0, len(locs))
+		statuses := map[check.Status]struct{}{}
+		for _, loc := range locs {
+			part := summarizeLocation(m, loc.ID(), records, coverage, now, uc.retention)
+			sum.Locations = append(sum.Locations, part)
+			statuses[part.Status] = struct{}{}
+		}
+		// Independent locations: never average uptime or percentiles.
+		sum.Summary = check.Summary{}
+		sum.LatestCheck = nil
+		if !m.Enabled {
+			sum.Status = check.StatusPaused
+		} else if len(statuses) == 1 {
+			for st := range statuses {
+				sum.Status = st
+			}
+		} else {
+			sum.Status = check.StatusUnknown
+			sum.StatusResolution = StatusResolved
+		}
+	} else if len(locs) == 1 {
+		sum.Locations = []LocationSummary{summarizeLocation(m, locs[0].ID(), records, coverage, now, uc.retention)}
+	}
+	return sum, records, nil
+}
+
+func locationOf(rec check.Record) string {
+	if rec.LocationID == "" {
+		return "public"
+	}
+	return rec.LocationID
+}
+
+func summarizeLocation(m monitor.Monitor, locationID string, records []check.Record, coverage Coverage, now time.Time, retention time.Duration) LocationSummary {
+	filtered := make([]check.Record, 0, len(records))
+	var latest *check.Record
+	for i := range records {
+		if locationOf(records[i]) != locationID {
+			continue
+		}
+		filtered = append(filtered, records[i])
+		if latest == nil && (check.IsEligible(records[i]) || records[i].Outcome == check.OutcomeUnknown) {
+			latest = &filtered[len(filtered)-1]
+		}
+	}
+	res := StatusNoEligibleChecks
+	if latest != nil {
+		res = StatusResolved
+	} else if coverage.TruncatedReason != "" {
+		res = StatusIncomplete
+	}
+	_ = now
+	_ = retention
+	return LocationSummary{
+		LocationID:       locationID,
+		Status:           check.ResolveStatus(m.Enabled, latest, res == StatusNoEligibleChecks),
+		StatusResolution: res,
+		LatestCheck:      latest,
+		Coverage:         coverage,
+		Summary:          check.Summarize(filtered, check.Window{From: coverage.From, To: coverage.To}),
+	}
 }
 
 // resolveStatus skips canceled probes and empty pages. An explicit gap stops

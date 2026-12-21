@@ -30,7 +30,7 @@
 | Task order | Priority | GitHub issue | Dependencies from the issue |
 | --- | --- | --- | --- |
 | **T011** | P0 | [#24 Private Monitoring Agents](https://github.com/joseernestoRH/heimdall/issues/24) | T010 |
-| **T012** | P0 | [#25 Advanced Synthetic Monitoring](https://github.com/joseernestoRH/heimdall/issues/25) | T011 |
+| **T012** | P0 | [#25 Advanced Synthetic Monitoring](https://github.com/joseernestoRH/heimdall/issues/25) — in review on `feat/t012-synthetics` / PR #37; not accepted | T011 |
 | **T013** | P0 | [#26 OpenTelemetry Ingestion Platform](https://github.com/joseernestoRH/heimdall/issues/26) | T010; T012 accepted in sequence |
 | **T014** | P0 | [#27 Application Performance Monitoring](https://github.com/joseernestoRH/heimdall/issues/27) | T013 |
 | **T015** | P1 | [#28 Infrastructure & Kubernetes Monitoring](https://github.com/joseernestoRH/heimdall/issues/28) | T013; T014 accepted in sequence |

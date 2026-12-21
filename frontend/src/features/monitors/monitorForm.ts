@@ -8,6 +8,7 @@ import {
   type Monitor,
   type MonitorInput,
   type MonitorPatch,
+  type ProbeSpec,
   type ProbeType,
 } from "@/api/schemas";
 
@@ -40,6 +41,20 @@ export const monitorFormSchema = z
     url: z.string(),
     agentId: z.string(),
     alias: z.string(),
+    extraAgentId: z.string(),
+    extraAgentAlias: z.string(),
+    includePublic: z.boolean(),
+    tcpHost: z.string(),
+    tcpPort: z.number().int(),
+    dnsName: z.string(),
+    dnsQType: z.string(),
+    tlsHost: z.string(),
+    tlsPort: z.number().int(),
+    tlsWarnDays: z.number().int(),
+    assertExpectStatus: z.number().int(),
+    assertJsonPath: z.string(),
+    assertJsonEquals: z.string(),
+    stepsJson: z.string(),
     ...timingFields,
   })
   .superRefine((v, ctx) => {
@@ -63,6 +78,26 @@ export const monitorFormSchema = z
         ctx.addIssue({ code: "custom", path: ["url"], message: "Use an absolute http:// or https:// URL." });
       } else if (v.probeType !== "http" && !isHttpUrl(url) && !url.includes("://")) {
         ctx.addIssue({ code: "custom", path: ["url"], message: "Use an absolute http(s) URL including host." });
+      }
+      if (v.probeType === "tcp" && (v.tcpPort < 1 || v.tcpPort > 65535)) {
+        ctx.addIssue({ code: "custom", path: ["tcpPort"], message: "TCP port must be 1–65535." });
+      }
+      if (v.probeType === "multi_step") {
+        try {
+          const steps = JSON.parse(v.stepsJson) as unknown;
+          if (!Array.isArray(steps) || steps.length < 1 || steps.length > 5) {
+            ctx.addIssue({ code: "custom", path: ["stepsJson"], message: "Provide 1–5 static steps." });
+          } else {
+            for (const step of steps) {
+              const url = typeof step === "object" && step && "url" in step ? String((step as { url: unknown }).url) : "";
+              if (url.includes("{{") || url.includes("}}")) {
+                ctx.addIssue({ code: "custom", path: ["stepsJson"], message: "Step destinations must be static; do not interpolate variables." });
+              }
+            }
+          }
+        } catch {
+          ctx.addIssue({ code: "custom", path: ["stepsJson"], message: "Steps must be valid JSON." });
+        }
       }
       return;
     }
@@ -90,6 +125,20 @@ export const DEFAULT_FORM: MonitorFormValues = {
   alias: "",
   intervalSeconds: 60,
   timeoutSeconds: 10,
+  extraAgentId: "",
+  extraAgentAlias: "",
+  includePublic: false,
+  tcpHost: "",
+  tcpPort: 443,
+  dnsName: "",
+  dnsQType: "A",
+  tlsHost: "",
+  tlsPort: 443,
+  tlsWarnDays: 30,
+  assertExpectStatus: 200,
+  assertJsonPath: "",
+  assertJsonEquals: "",
+  stepsJson: '[{"id":"s1","url":"https://","method":"GET","assert":{"expectStatus":200}}]',
 };
 
 export function formFromMonitor(m: Monitor): MonitorFormValues {
@@ -103,7 +152,83 @@ export function formFromMonitor(m: Monitor): MonitorFormValues {
     alias: privateMonitor ? (m.alias ?? "") : "",
     intervalSeconds: m.intervalSeconds,
     timeoutSeconds: m.timeoutSeconds,
+    extraAgentId: (m.locations ?? []).filter((l) => l.type === "agent" && l.agentId !== m.agentId).map((l) => l.agentId ?? "")[0] ?? "",
+    extraAgentAlias: (m.locations ?? []).filter((l) => l.type === "agent" && l.agentId !== m.agentId).map((l) => l.alias ?? "")[0] ?? "",
+    includePublic: (m.locations ?? []).some((l) => l.type === "public"),
+    tcpHost: m.probe?.tcp?.host ?? "",
+    tcpPort: m.probe?.tcp?.port ?? 443,
+    dnsName: m.probe?.dns?.name ?? "",
+    dnsQType: m.probe?.dns?.qtype ?? "A",
+    tlsHost: m.probe?.tls?.host ?? "",
+    tlsPort: m.probe?.tls?.port ?? 443,
+    tlsWarnDays: m.probe?.tls?.warnWithinDays ?? 30,
+    assertExpectStatus: m.probe?.assert?.expectStatus ?? 200,
+    assertJsonPath: m.probe?.assert?.jsonPath ?? "",
+    assertJsonEquals: m.probe?.assert?.jsonEquals ?? "",
+    stepsJson: m.probe?.steps ? JSON.stringify(m.probe.steps) : DEFAULT_FORM.stepsJson,
   };
+}
+
+function hostPort(url: string): { host: string; port: number } {
+  try {
+    const u = new URL(url);
+    const port = u.port ? Number(u.port) : u.protocol === "https:" ? 443 : 80;
+    return { host: u.hostname, port };
+  } catch {
+    return { host: url, port: 443 };
+  }
+}
+
+function probeFromForm(v: MonitorFormValues): ProbeSpec {
+  const timeoutSeconds = v.timeoutSeconds;
+  const url = v.url.trim();
+  switch (v.probeType) {
+    case "tcp": {
+      const hp = hostPort(url);
+      return { type: "tcp", version: 1, tcp: { host: v.tcpHost.trim() || hp.host, port: v.tcpPort || hp.port, timeoutSeconds } };
+    }
+    case "dns":
+      return { type: "dns", version: 1, dns: { name: v.dnsName.trim() || hostPort(url).host, qtype: v.dnsQType || "A", timeoutSeconds } };
+    case "tls_expiry": {
+      const hp = hostPort(url);
+      return {
+        type: "tls_expiry",
+        version: 1,
+        tls: { host: v.tlsHost.trim() || hp.host, port: v.tlsPort || hp.port, warnWithinDays: v.tlsWarnDays || 30, timeoutSeconds },
+      };
+    }
+    case "http_assert":
+      return {
+        type: "http_assert",
+        version: 1,
+        assert: {
+          url,
+          timeoutSeconds,
+          expectStatus: v.assertExpectStatus || 200,
+          jsonPath: v.assertJsonPath.trim() || undefined,
+          jsonEquals: v.assertJsonEquals,
+          jsonMustExist: Boolean(v.assertJsonPath.trim()),
+        },
+      };
+    case "multi_step":
+      return { type: "multi_step", version: 1, steps: JSON.parse(v.stepsJson) as NonNullable<Monitor["probe"]>["steps"] };
+    default:
+      return { type: "http", version: 1, http: { url, timeoutSeconds } };
+  }
+}
+
+function locationsFromForm(v: MonitorFormValues): MonitorInput["locations"] {
+  const locs: NonNullable<MonitorInput["locations"]> = [];
+  if (v.execution === "private_agent") {
+    locs.push({ type: "agent", agentId: v.agentId.trim(), alias: v.alias.trim() });
+  } else {
+    locs.push({ type: "public" });
+    if (v.extraAgentId.trim()) locs.push({ type: "agent", agentId: v.extraAgentId.trim(), alias: v.extraAgentAlias.trim() || "private" });
+  }
+  if (v.execution === "private_agent" && v.extraAgentId.trim() && v.extraAgentId.trim() !== v.agentId.trim()) {
+    locs.push({ type: "agent", agentId: v.extraAgentId.trim(), alias: v.extraAgentAlias.trim() || "private" });
+  }
+  return locs;
 }
 
 export function toCreateInput(v: MonitorFormValues): MonitorInput {
@@ -111,6 +236,7 @@ export function toCreateInput(v: MonitorFormValues): MonitorInput {
   const intervalSeconds = v.intervalSeconds;
   const timeoutSeconds = v.timeoutSeconds;
   if (v.execution === "private_agent") {
+    const locations = locationsFromForm(v);
     return {
       name,
       intervalSeconds,
@@ -118,15 +244,18 @@ export function toCreateInput(v: MonitorFormValues): MonitorInput {
       execution: "private_agent",
       agentId: v.agentId.trim(),
       alias: v.alias.trim(),
+      ...(locations && locations.length > 1 ? { locations } : {}),
     };
   }
   // Absent execution means public_http on the server.
+  const locations = locationsFromForm(v);
   return {
     name,
     intervalSeconds,
     timeoutSeconds,
     url: v.url.trim(),
-    probeType: v.probeType,
+    ...(v.probeType && v.probeType !== "http" ? { probeType: v.probeType, probe: probeFromForm(v) } : {}),
+    ...(locations && locations.length > 1 ? { locations } : {}),
   };
 }
 
@@ -150,7 +279,14 @@ export function toPatchInput(
         alias: v.alias.trim(),
       };
     }
-    return { ...patch, url: v.url.trim() };
+    const locations = locationsFromForm(v);
+    return {
+      ...patch,
+      url: v.url.trim(),
+      probeType: v.probeType,
+      probe: probeFromForm(v),
+      locations,
+    };
   }
   return patch;
 }
@@ -183,6 +319,20 @@ export const FIELD_LABELS: Record<keyof MonitorFormValues, string> = {
   url: "URL",
   agentId: "Agent",
   alias: "Alias",
+  extraAgentId: "Additional agent",
+  extraAgentAlias: "Additional alias",
+  includePublic: "Public location",
+  tcpHost: "TCP host",
+  tcpPort: "TCP port",
+  dnsName: "DNS name",
+  dnsQType: "DNS query type",
+  tlsHost: "TLS host",
+  tlsPort: "TLS port",
+  tlsWarnDays: "TLS warn days",
+  assertExpectStatus: "Expected status",
+  assertJsonPath: "JSON path",
+  assertJsonEquals: "JSON equals",
+  stepsJson: "Steps",
   intervalSeconds: "Interval (s)",
   timeoutSeconds: "Timeout (s)",
 };

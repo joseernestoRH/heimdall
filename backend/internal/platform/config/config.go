@@ -21,6 +21,7 @@ const (
 	defaultAlertEventsTable      = "heimdall-alert-events"
 	defaultMembershipsTable      = "heimdall-memberships"
 	defaultAgentsTable           = "heimdall-agents"
+	defaultSecretsTable          = "heimdall-secrets"
 	defaultDynamoDBLocalEndpoint = "http://127.0.0.1:8000"
 	defaultMonitorStore          = MonitorStoreMemory
 	defaultIncidentOpenAfter     = 2
@@ -55,6 +56,8 @@ const (
 	envDynamoDBAlertEventsTable = "HEIMDALL_DYNAMODB_ALERT_EVENTS_TABLE"
 	envDynamoDBMembershipsTable = "HEIMDALL_DYNAMODB_MEMBERSHIPS_TABLE"
 	envDynamoDBAgentsTable      = "HEIMDALL_DYNAMODB_AGENTS_TABLE"
+	envDynamoDBSecretsTable     = "HEIMDALL_DYNAMODB_SECRETS_TABLE"
+	envSecretSealKeyFile        = "HEIMDALL_SECRET_SEAL_KEY_FILE"
 	envMembershipStore          = "HEIMDALL_MEMBERSHIP_STORE"
 	envWebhookURL               = "HEIMDALL_WEBHOOK_URL"
 	envIncidentOpenAfter        = "HEIMDALL_INCIDENT_OPEN_AFTER"
@@ -136,6 +139,8 @@ type Config struct {
 	DynamoDBMembershipsTable string
 	// DynamoDBAgentsTable is the private-agent + remote-job single table.
 	DynamoDBAgentsTable     string
+	DynamoDBSecretsTable    string
+	SecretSealKeyFile       string
 	DynamoDBAccessKeyID     string
 	DynamoDBSecretAccessKey string
 
@@ -288,6 +293,10 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	agentsTable := strings.TrimSpace(getenv(envDynamoDBAgentsTable))
 	if agentsTable == "" {
 		agentsTable = defaultAgentsTable
+	}
+	secretsTable := strings.TrimSpace(getenv(envDynamoDBSecretsTable))
+	if secretsTable == "" {
+		secretsTable = defaultSecretsTable
 	}
 	webhookURL := strings.TrimSpace(getenv(envWebhookURL))
 
@@ -493,6 +502,8 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		DynamoDBAlertEventsTable: alertEventsTable,
 		DynamoDBMembershipsTable: membershipsTable,
 		DynamoDBAgentsTable:      agentsTable,
+		DynamoDBSecretsTable:     secretsTable,
+		SecretSealKeyFile:        strings.TrimSpace(getenv(envSecretSealKeyFile)),
 		DynamoDBAccessKeyID:      accessKey,
 		DynamoDBSecretAccessKey:  secretKey,
 		WebhookURL:               webhookURL,

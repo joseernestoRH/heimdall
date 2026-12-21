@@ -8,6 +8,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/netpolicy"
 )
 
@@ -18,13 +19,15 @@ type UpdateMonitorInput struct {
 	ExpectedVersion int
 	PrivateAccess   PrivateMonitorAccess
 
-	Name     *string
-	AgentID  *string
-	Alias    *string
-	URL      *string
-	Interval *time.Duration
-	Timeout  *time.Duration
-	Enabled  *bool
+	Name      *string
+	AgentID   *string
+	Alias     *string
+	URL       *string
+	Interval  *time.Duration
+	Timeout   *time.Duration
+	Enabled   *bool
+	Probe     *probe.Spec
+	Locations []probe.Location
 }
 
 // UpdateMonitor partially updates a monitor owned by the caller.
@@ -57,7 +60,7 @@ func (uc *UpdateMonitor) Execute(ctx context.Context, in UpdateMonitorInput) (mo
 	private := current.ExecutionMode() == monitor.ExecutionPrivateAgent
 	if private {
 		role := in.PrivateAccess.Role
-		timingOrPauseOnly := in.Name == nil && in.URL == nil && in.AgentID == nil && in.Alias == nil
+		timingOrPauseOnly := in.Name == nil && in.URL == nil && in.AgentID == nil && in.Alias == nil && in.Probe == nil && in.Locations == nil
 		if role != identity.RoleAdmin && !(role == identity.RoleOperator && timingOrPauseOnly) {
 			return monitor.Monitor{}, ports.ErrForbidden
 		}
@@ -98,6 +101,28 @@ func (uc *UpdateMonitor) Execute(ctx context.Context, in UpdateMonitorInput) (mo
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
+	ps := current.Probe
+	if in.Probe != nil {
+		ps = *in.Probe
+	}
+	locs := current.Locations
+	if in.Locations != nil {
+		locs = in.Locations
+	} else if (in.AgentID != nil || in.Alias != nil) && current.ExecutionMode() == monitor.ExecutionPrivateAgent {
+		rewritten := append([]probe.Location(nil), current.EffectiveLocations()...)
+		for i, loc := range rewritten {
+			if loc.Type != probe.LocationAgent {
+				continue
+			}
+			if in.AgentID != nil {
+				rewritten[i].AgentID = agentID
+			}
+			if in.Alias != nil {
+				rewritten[i].Alias = alias
+			}
+		}
+		locs = rewritten
+	}
 
 	now := uc.clock.Now().UTC()
 	nextCheckAt := current.NextCheckAt
@@ -126,14 +151,15 @@ func (uc *UpdateMonitor) Execute(ctx context.Context, in UpdateMonitorInput) (mo
 		CreatedAt:   current.CreatedAt,
 		UpdatedAt:   now,
 		Version:     current.Version,
-		Probe:       current.Probe,
-		Locations:   current.Locations,
+		Probe:       ps,
+		Locations:   locs,
 	})
 	if err != nil {
 		return monitor.Monitor{}, err
 	}
-	if private && (next.AgentID != current.AgentID || next.Alias != current.Alias) {
-		if err := in.PrivateAccess.authorizeBinding(ctx, next); err != nil {
+	bindingChanged := next.AgentID != current.AgentID || next.Alias != current.Alias || in.Locations != nil
+	if bindingChanged && len(next.AgentLocations()) > 0 {
+		if err := authorizeAgentLocations(ctx, in.PrivateAccess, next); err != nil {
 			return monitor.Monitor{}, err
 		}
 	}

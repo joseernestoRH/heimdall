@@ -93,8 +93,78 @@ export type ProbeType = z.infer<typeof probeTypeSchema>;
 export const monitorLocationSchema = z.object({
   type: z.enum(["public", "agent"]),
   agentId: z.string().optional(),
+  alias: z.string().optional(),
 });
 export type MonitorLocation = z.infer<typeof monitorLocationSchema>;
+
+export const probeSpecSchema = z
+  .object({
+    type: probeTypeSchema,
+    version: z.number().int().optional(),
+    http: z.object({ url: z.string(), timeoutSeconds: z.number().int() }).optional(),
+    tcp: z.object({ host: z.string(), port: z.number().int(), timeoutSeconds: z.number().int() }).optional(),
+    dns: z
+      .object({
+        name: z.string(),
+        qtype: z.string(),
+        timeoutSeconds: z.number().int(),
+        expect: z.string().optional(),
+      })
+      .optional(),
+    tls: z
+      .object({
+        host: z.string(),
+        port: z.number().int(),
+        serverName: z.string().optional(),
+        warnWithinDays: z.number().int(),
+        timeoutSeconds: z.number().int(),
+      })
+      .optional(),
+    assert: z
+      .object({
+        url: z.string().optional(),
+        timeoutSeconds: z.number().int().optional(),
+        expectStatus: z.number().int().optional(),
+        headerName: z.string().optional(),
+        headerValue: z.string().optional(),
+        jsonPath: z.string().optional(),
+        jsonEquals: z.string().optional(),
+        jsonMustExist: z.boolean().optional(),
+      })
+      .optional(),
+    steps: z
+      .array(
+        z.object({
+          id: z.string(),
+          url: z.string(),
+          method: z.string().optional(),
+          timeoutSeconds: z.number().int().optional(),
+          secretHeader: z.string().optional(),
+          assert: z
+            .object({
+              expectStatus: z.number().int().optional(),
+              jsonPath: z.string().optional(),
+              jsonEquals: z.string().optional(),
+            })
+            .optional(),
+          extract: z.array(z.object({ name: z.string(), path: z.string() })).optional(),
+        }),
+      )
+      .optional(),
+  })
+  .optional();
+export type ProbeSpec = NonNullable<z.infer<typeof probeSpecSchema>>;
+
+export const secretSchema = z.object({
+  id: z.string(),
+  ownerId: z.string(),
+  name: z.string(),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+  version: z.number().int().min(1),
+});
+export type SecretMeta = z.infer<typeof secretSchema>;
+export const secretListSchema = z.object({ items: z.array(secretSchema) });
 
 export const monitorSchema = z
   .object({
@@ -113,6 +183,7 @@ export const monitorSchema = z
     agentId: z.string().optional(),
     alias: z.string().optional(),
     probeType: probeTypeSchema.optional(),
+    probe: probeSpecSchema,
     locations: z.array(monitorLocationSchema).optional(),
   })
   .superRefine((m, ctx) => {
@@ -232,6 +303,20 @@ export const monitorSummarySchema = z.object({
   truncated: z.boolean(),
   calculatedAt: timestamp,
   retentionDays: z.number().int(),
+  locations: z
+    .array(
+      z.object({
+        locationId: z.string(),
+        status: monitorStatusSchema,
+        statusResolution: statusResolutionSchema,
+        latestCheck: checkSchema.nullable(),
+        coverage: coverageSchema,
+        samples: sampleCountsSchema,
+        uptimeRatio: ratio.nullable(),
+        latencyMs: latencyStatsSchema.nullable(),
+      }),
+    )
+    .optional(),
 });
 export type MonitorSummary = z.infer<typeof monitorSummarySchema>;
 
@@ -355,9 +440,9 @@ interface MonitorSettings {
 }
 
 export type MonitorInput = MonitorSettings & (
-  | { execution?: "public_http"; url: string; probeType?: ProbeType; locations?: MonitorLocation[] }
+  | { execution?: "public_http"; url: string; probeType?: ProbeType; probe?: ProbeSpec; locations?: MonitorLocation[] }
   | { execution: "private_agent"; agentId: string; alias: string; locations?: MonitorLocation[] }
 );
 export type MonitorPatch =
-  | (Partial<MonitorSettings> & { enabled?: boolean; url?: string })
-  | (Partial<MonitorSettings> & { enabled?: boolean; agentId: string; alias: string });
+  | (Partial<MonitorSettings> & { enabled?: boolean; url?: string; probeType?: ProbeType; probe?: ProbeSpec; locations?: MonitorLocation[] })
+  | (Partial<MonitorSettings> & { enabled?: boolean; agentId: string; alias: string; locations?: MonitorLocation[] });

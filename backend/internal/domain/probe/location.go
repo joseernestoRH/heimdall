@@ -15,8 +15,9 @@ const (
 
 // Location is one explicit execution place for a monitor.
 type Location struct {
-	Type    LocationType
-	AgentID string
+	Type    LocationType `json:"type"`
+	AgentID string       `json:"agentId,omitempty"`
+	Alias   string       `json:"alias,omitempty"`
 }
 
 // ID returns the stable location key used in check identity.

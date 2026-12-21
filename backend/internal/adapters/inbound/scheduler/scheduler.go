@@ -11,6 +11,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 	platformotel "github.com/joseernestoRH/heimdall/backend/internal/platform/otel"
 )
 
@@ -53,6 +54,11 @@ type PrivateDispatcher interface {
 	Execute(ctx context.Context, m monitor.Monitor, scheduledAt time.Time) (ports.RemoteJob, error)
 }
 
+// LocationEnqueuer inserts agent jobs after a public/mixed claim.
+type LocationEnqueuer interface {
+	Execute(ctx context.Context, m monitor.Monitor, loc probe.Location, scheduledAt time.Time) (ports.RemoteJob, error)
+}
+
 // Scheduler polls for due monitors and runs bounded workers.
 //
 // Consistency notes (single instance only):
@@ -67,6 +73,7 @@ type Scheduler struct {
 	monitors  ports.MonitorRepository
 	runner    *usecases.RunDueCheck
 	private   PrivateDispatcher
+	enqueue   LocationEnqueuer
 	clock     ports.Clock
 	tick      time.Duration
 	workers   int
@@ -80,6 +87,14 @@ type Scheduler struct {
 // New constructs a scheduler.
 func New(monitors ports.MonitorRepository, runner *usecases.RunDueCheck, clock ports.Clock, opts Options) *Scheduler {
 	return NewWithPrivate(monitors, runner, nil, clock, opts)
+}
+
+// WithLocationEnqueuer attaches multi-location agent job insertion.
+func (s *Scheduler) WithLocationEnqueuer(enq LocationEnqueuer) *Scheduler {
+	if s != nil {
+		s.enqueue = enq
+	}
+	return s
 }
 
 // NewWithPrivate constructs a scheduler that can dispatch private agent work.
@@ -110,6 +125,7 @@ func NewWithPrivate(monitors ports.MonitorRepository, runner *usecases.RunDueChe
 		monitors:  monitors,
 		runner:    runner,
 		private:   private,
+		enqueue:   nil,
 		clock:     clock,
 		tick:      tick,
 		workers:   workers,
@@ -282,7 +298,8 @@ func (s *Scheduler) dispatch(ctx context.Context, sem chan struct{}, wg *sync.Wa
 		}
 
 		scheduledAt := m.NextCheckAt.UTC()
-		if m.ExecutionMode() == monitor.ExecutionPrivateAgent {
+		legacyPrivate := m.ExecutionMode() == monitor.ExecutionPrivateAgent && len(m.AgentLocations()) <= 1 && !m.HasPublicLocation()
+		if legacyPrivate {
 			if s.private == nil {
 				<-sem
 				s.endMonitor(m.ID)
@@ -329,10 +346,26 @@ func (s *Scheduler) dispatch(ctx context.Context, sem chan struct{}, wg *sync.Wa
 			defer wg.Done()
 			defer func() { <-sem }()
 			defer s.endMonitor(mon.ID)
-			if _, err := s.runner.Execute(ctx, mon, sched); err != nil {
-				if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-					s.logger.Error("run due check failed", "monitorId", mon.ID, "err", err)
+			if mon.HasPublicLocation() {
+				if _, err := s.runner.Execute(ctx, mon, sched); err != nil {
+					if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+						s.logger.Error("run due check failed", "monitorId", mon.ID, "err", err)
+					}
 				}
+			}
+			if s.enqueue != nil {
+				for _, loc := range mon.AgentLocations() {
+					if _, err := s.enqueue.Execute(ctx, mon, loc, sched); err != nil {
+						if errors.Is(err, ports.ErrConflict) || errors.Is(err, ports.ErrNotFound) {
+							continue
+						}
+						if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+							s.logger.Error("enqueue agent location failed", "monitorId", mon.ID, "agentId", loc.AgentID, "err", err)
+						}
+					}
+				}
+			} else if len(mon.AgentLocations()) > 0 {
+				s.logger.Error("agent locations due but enqueuer unset", "monitorId", mon.ID)
 			}
 		}(mon, sched)
 	}

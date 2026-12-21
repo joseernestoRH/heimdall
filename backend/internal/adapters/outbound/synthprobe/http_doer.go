@@ -132,8 +132,18 @@ func (d *PolicyHTTPDoer) client() *http.Client {
 			if len(via) > 3 {
 				return errors.New("redirect cap")
 			}
+			if len(via) > 0 && via[0].Header.Get("Authorization") != "" {
+				return errors.New("redirect denied: credential-bearing request")
+			}
 			if err := netpolicy.ValidateProbeURL(req.URL.String(), allow); err != nil {
 				return err
+			}
+			if len(via) > 0 {
+				orig := via[0].URL
+				if orig != nil && (strings.ToLower(req.URL.Scheme) != strings.ToLower(orig.Scheme) ||
+					!strings.EqualFold(req.URL.Host, orig.Host)) {
+					return errors.New("redirect denied: origin change")
+				}
 			}
 			return nil
 		},

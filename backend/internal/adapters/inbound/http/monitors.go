@@ -50,23 +50,28 @@ type createMonitorRequest struct {
 	IntervalSeconds int64             `json:"intervalSeconds"`
 	TimeoutSeconds  int64             `json:"timeoutSeconds"`
 	ProbeType       string            `json:"probeType"`
+	Probe           *probeRequest     `json:"probe"`
 	Locations       []locationRequest `json:"locations"`
 }
 
 type locationRequest struct {
 	Type    string `json:"type"`
-	AgentID string `json:"agentId"`
+	AgentID string `json:"agentId,omitempty"`
+	Alias   string `json:"alias,omitempty"`
 }
 
 type patchMonitorRequest struct {
-	Name            *string `json:"name"`
-	Execution       *string `json:"execution"`
-	AgentID         *string `json:"agentId"`
-	Alias           *string `json:"alias"`
-	URL             *string `json:"url"`
-	IntervalSeconds *int64  `json:"intervalSeconds"`
-	TimeoutSeconds  *int64  `json:"timeoutSeconds"`
-	Enabled         *bool   `json:"enabled"`
+	Name            *string           `json:"name"`
+	Execution       *string           `json:"execution"`
+	AgentID         *string           `json:"agentId"`
+	Alias           *string           `json:"alias"`
+	URL             *string           `json:"url"`
+	IntervalSeconds *int64            `json:"intervalSeconds"`
+	TimeoutSeconds  *int64            `json:"timeoutSeconds"`
+	Enabled         *bool             `json:"enabled"`
+	ProbeType       *string           `json:"probeType"`
+	Probe           *probeRequest     `json:"probe"`
+	Locations       []locationRequest `json:"locations"`
 }
 
 type monitorResponse struct {
@@ -85,6 +90,7 @@ type monitorResponse struct {
 	CreatedAt       string            `json:"createdAt"`
 	UpdatedAt       string            `json:"updatedAt"`
 	ProbeType       string            `json:"probeType,omitempty"`
+	Probe           *probeRequest     `json:"probe,omitempty"`
 	Locations       []locationRequest `json:"locations,omitempty"`
 }
 
@@ -177,10 +183,14 @@ func (s *Server) handleCreateMonitor(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if req.URL != nil {
 		in.URL = *req.URL
 	}
-	in.Probe = probeFromCreate(req)
+	url := ""
+	if req.URL != nil {
+		url = strings.TrimSpace(*req.URL)
+	}
+	in.Probe = specFromDTO(req.Probe, url, timeout, req.ProbeType)
 	for _, loc := range req.Locations {
 		in.Locations = append(in.Locations, probe.Location{
-			Type: probe.LocationType(loc.Type), AgentID: strings.TrimSpace(loc.AgentID),
+			Type: probe.LocationType(loc.Type), AgentID: strings.TrimSpace(loc.AgentID), Alias: strings.TrimSpace(loc.Alias),
 		})
 	}
 
@@ -296,6 +306,31 @@ func (s *Server) handlePatchMonitor(w stdhttp.ResponseWriter, r *stdhttp.Request
 			Role:           role,
 			AuthorizeAgent: s.monitors.AuthorizeAgent,
 		},
+	}
+	if req.Probe != nil || req.ProbeType != nil {
+		pt := ""
+		if req.ProbeType != nil {
+			pt = *req.ProbeType
+		}
+		timeout := 10 * time.Second
+		if in.Timeout != nil {
+			timeout = *in.Timeout
+		}
+		url := ""
+		if req.URL != nil {
+			url = *req.URL
+		}
+		spec := specFromDTO(req.Probe, url, timeout, pt)
+		in.Probe = &spec
+	}
+	if req.Locations != nil {
+		locs := make([]probe.Location, 0, len(req.Locations))
+		for _, loc := range req.Locations {
+			locs = append(locs, probe.Location{
+				Type: probe.LocationType(loc.Type), AgentID: strings.TrimSpace(loc.AgentID), Alias: strings.TrimSpace(loc.Alias),
+			})
+		}
+		in.Locations = locs
 	}
 	if req.IntervalSeconds != nil {
 		d, err := durationFromSeconds(*req.IntervalSeconds, "intervalSeconds")
@@ -425,9 +460,10 @@ func toMonitorResponse(m monitor.Monitor) monitorResponse {
 	if pt := string(m.ProbeSpec().Type); pt != "" {
 		resp.ProbeType = pt
 	}
+	resp.Probe = specToDTO(m.ProbeSpec())
 	for _, loc := range m.EffectiveLocations() {
 		resp.Locations = append(resp.Locations, locationRequest{
-			Type: string(loc.Type), AgentID: loc.AgentID,
+			Type: string(loc.Type), AgentID: loc.AgentID, Alias: loc.Alias,
 		})
 	}
 	return resp

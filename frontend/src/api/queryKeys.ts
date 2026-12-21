@@ -22,4 +22,5 @@ export const queryKeys = {
   incidents: (owner: string, status: IncidentStatusFilter, cursor: string) =>
     ["owner", owner, "incidents", status, cursor] as const,
   incident: (owner: string, id: string) => ["owner", owner, "incident", id] as const,
+  secrets: (owner: string) => ["owner", owner, "secrets"] as const,
 };

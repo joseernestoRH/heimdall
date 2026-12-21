@@ -34,6 +34,15 @@ func (r *Registry) Run(ctx context.Context, spec probe.Spec) (check.Result, erro
 	if err := spec.Validate(); err != nil {
 		return check.Result{}, err
 	}
+	return r.run(ctx, spec)
+}
+
+// RunForOwner executes a probe with owner-scoped secret resolution.
+func (r *Registry) RunForOwner(ctx context.Context, ownerID string, spec probe.Spec) (check.Result, error) {
+	return r.Run(WithOwner(ctx, ownerID), spec)
+}
+
+func (r *Registry) run(ctx context.Context, spec probe.Spec) (check.Result, error) {
 	switch spec.Type {
 	case probe.TypeHTTP, "":
 		if r.HTTP == nil || spec.HTTP == nil {

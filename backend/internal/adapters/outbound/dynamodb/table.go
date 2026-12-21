@@ -383,6 +383,43 @@ func EnsureAlertEventsTable(ctx context.Context, client *awsdynamodb.Client, tab
 	return waitTableActive(ctx, client, tableName)
 }
 
+// EnsureSecretsTable creates the owner-scoped sealed secrets table (Local/tests only).
+func EnsureSecretsTable(ctx context.Context, client *awsdynamodb.Client, tableName string) error {
+	if tableName == "" {
+		return fmt.Errorf("table name must not be empty")
+	}
+	_, err := client.DescribeTable(ctx, &awsdynamodb.DescribeTableInput{TableName: aws.String(tableName)})
+	if err == nil {
+		return waitTableActive(ctx, client, tableName)
+	}
+	var notFound *types.ResourceNotFoundException
+	if !errors.As(err, &notFound) {
+		return fmt.Errorf("describe secrets table: %w", err)
+	}
+	_, err = client.CreateTable(ctx, &awsdynamodb.CreateTableInput{
+		TableName: aws.String(tableName),
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String("ownerId"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String("secretId"), AttributeType: types.ScalarAttributeTypeS},
+		},
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String("ownerId"), KeyType: types.KeyTypeHash},
+			{AttributeName: aws.String("secretId"), KeyType: types.KeyTypeRange},
+		},
+		BillingMode: types.BillingModeProvisioned,
+		ProvisionedThroughput: &types.ProvisionedThroughput{
+			ReadCapacityUnits: aws.Int64(5), WriteCapacityUnits: aws.Int64(5),
+		},
+	})
+	if err != nil {
+		var inUse *types.ResourceInUseException
+		if !errors.As(err, &inUse) {
+			return fmt.Errorf("create secrets table: %w", err)
+		}
+	}
+	return waitTableActive(ctx, client, tableName)
+}
+
 func waitTableActive(ctx context.Context, client *awsdynamodb.Client, tableName string) error {
 	deadline := time.Now().Add(30 * time.Second)
 	for {

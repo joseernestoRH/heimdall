@@ -185,6 +185,31 @@ export default function MonitorDetailPage() {
 
       {summaryQuery.isError && !summary ? (
         <ErrorState error={summaryQuery.error} onRetry={() => void summaryQuery.refetch()} />
+      ) : summary && (summary.locations?.length ?? 0) > 1 ? (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Each location is reported independently. Heimdall does not average uptime or percentiles across locations.
+          </p>
+          <div className="grid gap-4 xl:grid-cols-2">
+            {(summary.locations ?? []).map((loc) => (
+              <Panel key={loc.locationId} title={loc.locationId} description="Independent location result">
+                <div className="mb-3 flex items-center gap-2">
+                  <StatusBadge status={loc.status} />
+                  <span className="text-xs text-muted-foreground">{loc.statusResolution}</span>
+                </div>
+                <UptimeCoverage
+                  uptimeRatio={loc.uptimeRatio}
+                  samples={loc.samples}
+                  coverage={loc.coverage}
+                  windowFrom={summary.window.from}
+                />
+                <div className="mt-3">
+                  <PercentileStrip latency={loc.latencyMs} healthySamples={loc.samples.healthy} />
+                </div>
+              </Panel>
+            ))}
+          </div>
+        </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-3">
           <Panel title="Availability" description={`${WINDOW_LABELS[window]} (UTC), server-computed`}>

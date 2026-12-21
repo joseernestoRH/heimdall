@@ -2,6 +2,7 @@ package synthprobe_test
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -65,10 +66,6 @@ func TestHTTPAssertAndMultiStep(t *testing.T) {
 			w.Header().Set("X-Env", "lab")
 			_, _ = w.Write([]byte(`{"status":"up","token":"abc"}`))
 		case "/step2":
-			if r.URL.Query().Get("t") != "abc" {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -95,12 +92,46 @@ func TestHTTPAssertAndMultiStep(t *testing.T) {
 		Type: probe.TypeMultiStep, Version: 1,
 		Steps: []probe.StepSpec{
 			{ID: "s1", URL: srv.URL + "/ok", Timeout: time.Second, Extract: []probe.ExtractSpec{{Name: "token", Path: "token"}}},
-			{ID: "s2", URL: srv.URL + "/step2?t={{token}}", Timeout: time.Second, Assert: &probe.AssertSpec{ExpectStatus: 200, JSONPath: "ok", JSONEquals: "true"}},
+			{ID: "s2", URL: srv.URL + "/step2", Timeout: time.Second, Assert: &probe.AssertSpec{ExpectStatus: 200, JSONPath: "ok", JSONEquals: "true"}},
 		},
 	})
 	if err != nil || res.Outcome != check.OutcomeHealthy {
 		t.Fatalf("steps: %+v %v", res, err)
 	}
+
+	res, err = steps.Run(context.Background(), probe.Spec{
+		Type: probe.TypeMultiStep, Version: 1,
+		Steps: []probe.StepSpec{
+			{ID: "s1", URL: srv.URL + "/ok", Timeout: time.Second, Extract: []probe.ExtractSpec{{Name: "token", Path: "token"}}},
+			{ID: "s2", URL: srv.URL + "/step2?t={{token}}", Timeout: time.Second},
+		},
+	})
+	if err == nil {
+		t.Fatalf("interpolated destination must be rejected, got %+v", res)
+	}
+}
+
+func TestTCPDeniedDestinationNeverDials(t *testing.T) {
+	t.Parallel()
+	dialer := &countingDialer{}
+	r := &synthprobe.TCPRunner{Dialer: dialer}
+	res, err := r.Run(context.Background(), probe.Spec{
+		Type: probe.TypeTCP, Version: 1,
+		TCP: &probe.TCPSpec{Host: "127.0.0.1", Port: 9, Timeout: 50 * time.Millisecond},
+	})
+	if err != nil || res.FailureReason != check.ReasonPolicyDenied {
+		t.Fatalf("policy: %+v %v", res, err)
+	}
+	if dialer.n != 0 {
+		t.Fatalf("denied destination dialed %d times", dialer.n)
+	}
+}
+
+type countingDialer struct{ n int }
+
+func (c *countingDialer) DialContext(context.Context, string, string) (net.Conn, error) {
+	c.n++
+	return nil, errors.New("dial should not run")
 }
 
 type passthroughDoer struct{ client *http.Client }

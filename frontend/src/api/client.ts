@@ -14,6 +14,8 @@ import {
   monitorSchema,
   monitorSummarySchema,
   overviewSchema,
+  secretListSchema,
+  secretSchema,
   type IncidentStatusFilter,
   type MonitorInput,
   type MonitorPatch,
@@ -176,6 +178,11 @@ export function createApiClient(ownerId: string, fetchImpl: typeof fetch = (...a
         signal,
       }),
     getIncident: (id: string, signal?: AbortSignal) => request(incidentDetailSchema, `/incidents/${enc(id)}`, { signal }),
+    listSecrets: (signal?: AbortSignal) => request(secretListSchema, "/secrets", { signal }),
+    createSecret: (name: string, value: string) => request(secretSchema, "/secrets", { method: "POST", body: { name, value } }),
+    deleteSecret: async (id: string, version: number) => {
+      await send(`/secrets/${enc(id)}`, { method: "DELETE", ifMatch: version });
+    },
   };
 }
 

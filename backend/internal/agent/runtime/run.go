@@ -44,7 +44,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 					return nil
 				}
 				delay := bo.Next(Jitter())
-				logger.Warn("enrollment failed", "backoff", delay.String())
+				logger.Warn("enrollment failed", "backoff", delay.String(), "err", err)
 				if sleep(ctx, delay) != nil {
 					return nil
 				}

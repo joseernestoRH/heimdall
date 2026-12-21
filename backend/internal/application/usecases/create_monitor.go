@@ -32,6 +32,30 @@ func (a PrivateMonitorAccess) authorizeBinding(ctx context.Context, m monitor.Mo
 	return nil
 }
 
+func authorizeAgentLocations(ctx context.Context, access PrivateMonitorAccess, m monitor.Monitor) error {
+	if access.Role != identity.RoleAdmin || access.AuthorizeAgent == nil {
+		return ports.ErrForbidden
+	}
+	seen := map[string]struct{}{}
+	for _, loc := range m.AgentLocations() {
+		if _, ok := seen[loc.AgentID]; ok {
+			continue
+		}
+		seen[loc.AgentID] = struct{}{}
+		if err := access.AuthorizeAgent(ctx, m.OwnerID, loc.AgentID); err != nil {
+			return ports.ErrForbidden
+		}
+	}
+	if m.AgentID != "" {
+		if _, ok := seen[m.AgentID]; !ok {
+			if err := access.AuthorizeAgent(ctx, m.OwnerID, m.AgentID); err != nil {
+				return ports.ErrForbidden
+			}
+		}
+	}
+	return nil
+}
+
 // CreateMonitorInput is the application command for registering a monitor.
 type CreateMonitorInput struct {
 	OwnerID       string
@@ -107,8 +131,8 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 	if err != nil {
 		return monitor.Monitor{}, err
 	}
-	if created.ExecutionMode() == monitor.ExecutionPrivateAgent {
-		if err := in.PrivateAccess.authorizeBinding(ctx, created); err != nil {
+	if created.ExecutionMode() == monitor.ExecutionPrivateAgent || len(created.AgentLocations()) > 0 {
+		if err := authorizeAgentLocations(ctx, in.PrivateAccess, created); err != nil {
 			return monitor.Monitor{}, err
 		}
 	}

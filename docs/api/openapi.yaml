@@ -351,6 +351,71 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /secrets:
+    get:
+      summary: List owner secret metadata
+      operationId: listSecrets
+      responses:
+        '200':
+          description: Secret metadata without plaintext or ciphertext
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Secret'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Create a sealed secret
+      operationId: createSecret
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, value]
+              properties:
+                name: {type: string}
+                value: {type: string, description: Plaintext sealed immediately; never returned}
+      responses:
+        '201':
+          description: Secret metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Secret'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /secrets/{secretId}:
+    delete:
+      summary: Delete a secret
+      operationId: deleteSecret
+      parameters:
+        - name: secretId
+          in: path
+          required: true
+          schema: {type: string}
+        - name: If-Match
+          in: header
+          required: true
+          schema: {type: string}
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /agents:
     get:
       summary: List private agents for the authenticated owner
@@ -498,6 +563,16 @@ components:
         capacity: {type: integer, minimum: 0}
         pending: {type: integer, minimum: 0}
         assignedMonitors: {type: integer, minimum: 0}
+    Secret:
+      type: object
+      required: [id, ownerId, name, createdAt, updatedAt, version]
+      properties:
+        id: {type: string}
+        ownerId: {type: string}
+        name: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
     AgentList:
       type: object
       required: [items, nextCursor]
@@ -548,6 +623,8 @@ components:
           items:
             $ref: '#/components/schemas/MonitorLocation'
           description: Explicit execution places; absent migrates from execution/agentId
+        probe:
+          $ref: '#/components/schemas/ProbeSpec'
     PatchMonitor:
       type: object
       properties:
@@ -562,6 +639,17 @@ components:
         intervalSeconds: {type: integer, minimum: 30}
         timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
         enabled: {type: boolean}
+        probeType:
+          type: string
+          enum: [http, tcp, dns, tls_expiry, http_assert, multi_step]
+        probe:
+          $ref: '#/components/schemas/ProbeSpec'
+        locations:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/MonitorLocation'
       description: |
         Operators may change timing and pause/resume on private monitors.
         Only admins may change name or rebind agentId/alias. execution is immutable.
@@ -603,6 +691,51 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MonitorLocation'
+        probe:
+          $ref: '#/components/schemas/ProbeSpec'
+    ProbeSpec:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [http, tcp, dns, tls_expiry, http_assert, multi_step]
+        version: {type: integer, minimum: 1}
+        http:
+          type: object
+          properties:
+            url: {type: string}
+            timeoutSeconds: {type: integer}
+        tcp:
+          type: object
+          properties:
+            host: {type: string}
+            port: {type: integer}
+            timeoutSeconds: {type: integer}
+        dns:
+          type: object
+          properties:
+            name: {type: string}
+            qtype: {type: string}
+            timeoutSeconds: {type: integer}
+            expect: {type: string}
+        tls:
+          type: object
+          properties:
+            host: {type: string}
+            port: {type: integer}
+            serverName: {type: string}
+            warnWithinDays: {type: integer}
+            timeoutSeconds: {type: integer}
+        assert:
+          type: object
+          additionalProperties: true
+        steps:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            additionalProperties: true
     MonitorLocation:
       type: object
       required: [type]
@@ -613,6 +746,9 @@ components:
         agentId:
           type: string
           description: Required when type=agent
+        alias:
+          type: string
+          description: Required for agent locations
     Check:
       type: object
       required: [id, monitorId, scheduledAt, checkedAt, outcome, statusCode, durationMs, failureReason]
@@ -626,7 +762,7 @@ components:
         checkedAt: {type: string, format: date-time}
         outcome:
           type: string
-          enum: [healthy, unhealthy]
+          enum: [healthy, unhealthy, unknown]
         statusCode: {type: integer, nullable: true}
         durationMs: {type: integer}
         failureReason:
@@ -733,6 +869,31 @@ components:
           description: True when a processing budget stopped the read (coverage.truncatedReason is set)
         calculatedAt: {type: string, format: date-time}
         retentionDays: {type: integer}
+        locations:
+          type: array
+          description: Independent per-location summaries. Never an average across locations.
+          items:
+            $ref: '#/components/schemas/LocationSummary'
+    LocationSummary:
+      type: object
+      required: [locationId, status, statusResolution, latestCheck, coverage, samples, uptimeRatio, latencyMs]
+      properties:
+        locationId: {type: string}
+        status: {type: string, enum: [pending, paused, healthy, unhealthy, unknown]}
+        statusResolution: {type: string, enum: [resolved, no_eligible_checks, incomplete]}
+        latestCheck:
+          allOf:
+            - $ref: '#/components/schemas/Check'
+          nullable: true
+        coverage:
+          $ref: '#/components/schemas/Coverage'
+        samples:
+          $ref: '#/components/schemas/SampleCounts'
+        uptimeRatio: {type: number, nullable: true, minimum: 0, maximum: 1}
+        latencyMs:
+          allOf:
+            - $ref: '#/components/schemas/LatencyStats'
+          nullable: true
     MonitorList:
       type: object
       required: [items, nextCursor]

@@ -78,6 +78,18 @@ type summaryResponse struct {
 	Truncated        bool                  `json:"truncated"`
 	CalculatedAt     string                `json:"calculatedAt"`
 	RetentionDays    int                   `json:"retentionDays"`
+	Locations        []locationSummaryJSON `json:"locations,omitempty"`
+}
+
+type locationSummaryJSON struct {
+	LocationID       string               `json:"locationId"`
+	Status           string               `json:"status"`
+	StatusResolution string               `json:"statusResolution"`
+	LatestCheck      *checkResponse       `json:"latestCheck"`
+	Coverage         coverageResponse     `json:"coverage"`
+	Samples          sampleCountsResponse `json:"samples"`
+	UptimeRatio      *float64             `json:"uptimeRatio"`
+	LatencyMs        *latencyResponse     `json:"latencyMs"`
 }
 
 func (s *Server) handleMonitorChecks(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -97,7 +109,7 @@ func (s *Server) handleMonitorChecks(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	}
 
 	query := r.URL.Query()
-	in := usecases.ListMonitorChecksInput{OwnerID: owner, MonitorID: id, Cursor: query.Get("cursor")}
+	in := usecases.ListMonitorChecksInput{OwnerID: owner, MonitorID: id, Cursor: query.Get("cursor"), LocationID: strings.TrimSpace(query.Get("locationId"))}
 	if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 {
@@ -240,6 +252,36 @@ func toSummaryResponse(m usecases.MonitorSummary, windowName string) summaryResp
 			Min: durationMs(l.Min), Avg: durationMs(l.Avg), P50: durationMs(l.P50),
 			P95: durationMs(l.P95), P99: durationMs(l.P99), Max: durationMs(l.Max),
 		}
+	}
+	for _, loc := range m.Locations {
+		item := locationSummaryJSON{
+			LocationID: loc.LocationID, Status: string(loc.Status), StatusResolution: string(loc.StatusResolution),
+			Coverage: coverageResponse{
+				From: loc.Coverage.From.UTC().Format(time.RFC3339Nano), To: loc.Coverage.To.UTC().Format(time.RFC3339Nano),
+				Complete: loc.Coverage.Complete, RetentionLimited: loc.Coverage.RetentionLimited,
+				PagesRead: loc.Coverage.PagesRead, RecordsRead: loc.Coverage.RecordsRead,
+			},
+			Samples: sampleCountsResponse{
+				Eligible: loc.Summary.Eligible, Healthy: loc.Summary.Healthy,
+				Unhealthy: loc.Summary.Unhealthy, Excluded: loc.Summary.Excluded,
+			},
+			UptimeRatio: loc.Summary.UptimeRatio,
+		}
+		if loc.Coverage.TruncatedReason != "" {
+			reason := string(loc.Coverage.TruncatedReason)
+			item.Coverage.TruncatedReason = &reason
+		}
+		if loc.LatestCheck != nil {
+			c := toCheckResponse(*loc.LatestCheck)
+			item.LatestCheck = &c
+		}
+		if l := loc.Summary.Latency; l != nil {
+			item.LatencyMs = &latencyResponse{
+				Min: durationMs(l.Min), Avg: durationMs(l.Avg), P50: durationMs(l.P50),
+				P95: durationMs(l.P95), P99: durationMs(l.P99), Max: durationMs(l.Max),
+			}
+		}
+		resp.Locations = append(resp.Locations, item)
 	}
 	return resp
 }

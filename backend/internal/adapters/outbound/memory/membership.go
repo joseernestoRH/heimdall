@@ -11,7 +11,7 @@ import (
 
 // MembershipStore is an in-memory subject→owner role map for local/tests.
 type MembershipStore struct {
-	mu   sync.RWMutex
+	mu    sync.RWMutex
 	bySub map[string]map[string]identity.Role // subject -> owner -> role
 }
 

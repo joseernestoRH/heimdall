@@ -96,44 +96,12 @@ func NewMonitor(in NewMonitorInput) (Monitor, error) {
 	}
 
 	switch in.Execution {
-	case "", ExecutionPublicHTTP:
-		in.Execution = ExecutionPublicHTTP
-		if in.AgentID != "" {
-			return Monitor{}, invalid("agentId", "only allowed for private monitors")
-		}
-		if in.Alias != "" {
-			return Monitor{}, invalid("alias", "only allowed for private monitors")
-		}
-		probeType := in.Probe.Type
-		if probeType == "" {
-			probeType = probe.TypeHTTP
-		}
-		if probeType == probe.TypeHTTP {
-			normalized, err := normalizeURL(in.URL)
-			if err != nil {
-				return Monitor{}, err
-			}
-			in.URL = normalized
-		} else if strings.TrimSpace(in.URL) != "" {
-			// Optional display URL for non-HTTP synthetics; must still be absolute HTTP(S) when set.
-			normalized, err := normalizeURL(in.URL)
-			if err != nil {
-				return Monitor{}, err
-			}
-			in.URL = normalized
-		}
-	case ExecutionPrivateAgent:
-		if in.URL != "" {
-			return Monitor{}, invalid("url", "must be empty for private monitors")
-		}
-		if in.AgentID == "" || strings.TrimSpace(in.AgentID) != in.AgentID {
-			return Monitor{}, invalid("agentId", "a non-empty agent ID without surrounding whitespace is required")
-		}
-		if !aliasPattern.MatchString(in.Alias) {
-			return Monitor{}, invalid("alias", "must be 1-64 ASCII letters, digits, underscores or hyphens")
-		}
+	case "", ExecutionPublicHTTP, ExecutionPrivateAgent:
 	default:
 		return Monitor{}, invalid("execution", "must be public_http or private_agent")
+	}
+	if in.Execution == "" {
+		in.Execution = ExecutionPublicHTTP
 	}
 
 	if in.Interval < minInterval {
@@ -171,18 +139,68 @@ func NewMonitor(in NewMonitorInput) (Monitor, error) {
 	if err := probe.ValidateLocations(locs); err != nil {
 		return Monitor{}, invalid("locations", err.Error())
 	}
-	// T012: agent locations stay single-location (atomic dispatch). Multi-location is public-only.
 	agentLocs := 0
-	for _, l := range locs {
-		if l.Type == probe.LocationAgent {
-			agentLocs++
+	for i, l := range locs {
+		if l.Type != probe.LocationAgent {
+			continue
+		}
+		agentLocs++
+		alias := strings.TrimSpace(l.Alias)
+		if alias == "" {
+			alias = strings.TrimSpace(in.Alias)
+		}
+		if !aliasPattern.MatchString(alias) {
+			return Monitor{}, invalid("alias", "agent location requires a 1-64 character alias")
+		}
+		locs[i].Alias = alias
+	}
+	if in.Execution == ExecutionPrivateAgent && in.AgentID == "" {
+		if loc, ok := firstAgent(locs); ok {
+			in.AgentID = loc.AgentID
+			if in.Alias == "" {
+				in.Alias = loc.Alias
+			}
 		}
 	}
-	if agentLocs > 1 {
-		return Monitor{}, invalid("locations", "at most one agent location")
-	}
-	if agentLocs == 1 && len(locs) > 1 {
-		return Monitor{}, invalid("locations", "agent location cannot mix with other locations in T012")
+
+	switch in.Execution {
+	case ExecutionPublicHTTP:
+		if in.AgentID != "" {
+			return Monitor{}, invalid("agentId", "only allowed for private monitors")
+		}
+		if in.Alias != "" && agentLocs == 0 {
+			return Monitor{}, invalid("alias", "only allowed for private monitors")
+		}
+		if agentLocs > 0 && strings.TrimSpace(in.Alias) == "" {
+			in.Alias = locsAgentAlias(locs)
+		}
+		probeType := in.Probe.Type
+		if probeType == "" {
+			probeType = probe.TypeHTTP
+		}
+		if probeType == probe.TypeHTTP {
+			normalized, err := normalizeURL(in.URL)
+			if err != nil {
+				return Monitor{}, err
+			}
+			in.URL = normalized
+		} else if strings.TrimSpace(in.URL) != "" {
+			normalized, err := normalizeURL(in.URL)
+			if err != nil {
+				return Monitor{}, err
+			}
+			in.URL = normalized
+		}
+	case ExecutionPrivateAgent:
+		if in.URL != "" {
+			return Monitor{}, invalid("url", "must be empty for private monitors")
+		}
+		if in.AgentID == "" || strings.TrimSpace(in.AgentID) != in.AgentID {
+			return Monitor{}, invalid("agentId", "a non-empty agent ID without surrounding whitespace is required")
+		}
+		if !aliasPattern.MatchString(in.Alias) {
+			return Monitor{}, invalid("alias", "must be 1-64 ASCII letters, digits, underscores or hyphens")
+		}
 	}
 
 	ps := in.Probe
@@ -274,14 +292,36 @@ func (m Monitor) HasPublicLocation() bool {
 	return false
 }
 
-// PrimaryAgentLocation returns the single agent location when present.
+// PrimaryAgentLocation returns the first agent location when present.
 func (m Monitor) PrimaryAgentLocation() (probe.Location, bool) {
+	return firstAgent(m.EffectiveLocations())
+}
+
+// AgentLocations returns every distinct agent execution location.
+func (m Monitor) AgentLocations() []probe.Location {
+	var out []probe.Location
 	for _, l := range m.EffectiveLocations() {
+		if l.Type == probe.LocationAgent {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func firstAgent(locs []probe.Location) (probe.Location, bool) {
+	for _, l := range locs {
 		if l.Type == probe.LocationAgent {
 			return l, true
 		}
 	}
 	return probe.Location{}, false
+}
+
+func locsAgentAlias(locs []probe.Location) string {
+	if loc, ok := firstAgent(locs); ok {
+		return loc.Alias
+	}
+	return ""
 }
 
 func normalizeURL(raw string) (string, error) {

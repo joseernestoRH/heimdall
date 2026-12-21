@@ -88,12 +88,7 @@ func toItem(m monitor.Monitor) monitorItem {
 		item.DueBucket = &bucket
 		item.DueSK = &dueSK
 	}
-	if m.Probe.Type != "" && m.Probe.Type != probe.TypeHTTP {
-		if b, err := json.Marshal(m.Probe); err == nil {
-			s := string(b)
-			item.ProbeSpec = &s
-		}
-	} else if m.Probe.Type == probe.TypeHTTP && m.Probe.HTTP != nil && m.Probe.HTTP.URL != m.URL {
+	if m.Probe.Type != "" {
 		if b, err := json.Marshal(m.Probe); err == nil {
 			s := string(b)
 			item.ProbeSpec = &s

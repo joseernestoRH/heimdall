@@ -40,75 +40,75 @@ var (
 
 // Spec is a versioned discriminated probe configuration (no secrets plaintext).
 type Spec struct {
-	Type    Type
-	Version int
+	Type    Type `json:"type"`
+	Version int  `json:"version"`
 
 	// HTTP / http_assert / multi-step share URL or step URLs (public worker).
-	HTTP   *HTTPSpec
-	TCP    *TCPSpec
-	DNS    *DNSSpec
-	TLS    *TLSSpec
-	Assert *AssertSpec
-	Steps  []StepSpec
+	HTTP   *HTTPSpec   `json:"http,omitempty"`
+	TCP    *TCPSpec    `json:"tcp,omitempty"`
+	DNS    *DNSSpec    `json:"dns,omitempty"`
+	TLS    *TLSSpec    `json:"tls,omitempty"`
+	Assert *AssertSpec `json:"assert,omitempty"`
+	Steps  []StepSpec  `json:"steps,omitempty"`
 }
 
 // HTTPSpec is the legacy single-request HTTP probe.
 type HTTPSpec struct {
-	URL     string
-	Timeout time.Duration
+	URL     string        `json:"url"`
+	Timeout time.Duration `json:"timeout"`
 }
 
 // TCPSpec checks that a TCP dial succeeds.
 type TCPSpec struct {
-	Host    string
-	Port    int
-	Timeout time.Duration
+	Host    string        `json:"host"`
+	Port    int           `json:"port"`
+	Timeout time.Duration `json:"timeout"`
 }
 
 // DNSSpec resolves A and/or AAAA and optionally expects an address.
 type DNSSpec struct {
-	Name    string
-	QType   string // A, AAAA, or BOTH
-	Timeout time.Duration
-	Expect  string // optional exact IP
+	Name    string        `json:"name"`
+	QType   string        `json:"qtype"` // A, AAAA, or BOTH
+	Timeout time.Duration `json:"timeout"`
+	Expect  string        `json:"expect,omitempty"` // optional exact IP
 }
 
 // TLSSpec verifies trust/hostname and certificate NotAfter threshold.
 type TLSSpec struct {
-	Host       string
-	Port       int
-	ServerName string
-	WarnWithin time.Duration
-	Timeout    time.Duration
+	Host       string        `json:"host"`
+	Port       int           `json:"port"`
+	ServerName string        `json:"serverName,omitempty"`
+	WarnWithin time.Duration `json:"warnWithin"`
+	Timeout    time.Duration `json:"timeout"`
 }
 
 // AssertSpec adds semantic checks on an HTTP response.
 type AssertSpec struct {
-	URL           string
-	Timeout       time.Duration
-	ExpectStatus  int
-	HeaderName    string
-	HeaderValue   string
-	JSONPath      string // bounded dotted path, e.g. status
-	JSONEquals    string
-	JSONMustExist bool
+	URL           string        `json:"url,omitempty"`
+	Timeout       time.Duration `json:"timeout,omitempty"`
+	ExpectStatus  int           `json:"expectStatus,omitempty"`
+	HeaderName    string        `json:"headerName,omitempty"`
+	HeaderValue   string        `json:"headerValue,omitempty"`
+	JSONPath      string        `json:"jsonPath,omitempty"` // bounded dotted path, e.g. status
+	JSONEquals    string        `json:"jsonEquals,omitempty"`
+	JSONMustExist bool          `json:"jsonMustExist,omitempty"`
 }
 
 // StepSpec is one multi-step transition.
 type StepSpec struct {
-	ID           string
-	URL          string
-	Method       string
-	Timeout      time.Duration
-	SecretHeader string // opaque secret ID for Authorization header value
-	Assert       *AssertSpec
-	Extract      []ExtractSpec
+	ID           string        `json:"id"`
+	URL          string        `json:"url"`
+	Method       string        `json:"method,omitempty"`
+	Timeout      time.Duration `json:"timeout,omitempty"`
+	SecretHeader string        `json:"secretHeader,omitempty"` // opaque secret ID for Authorization header value
+	Assert       *AssertSpec   `json:"assert,omitempty"`
+	Extract      []ExtractSpec `json:"extract,omitempty"`
 }
 
 // ExtractSpec copies a bounded JSON field into a named variable.
 type ExtractSpec struct {
-	Name string
-	Path string
+	Name string `json:"name"`
+	Path string `json:"path"`
 }
 
 // Validate rejects unknown types and budget violations.
@@ -162,9 +162,15 @@ func (s Spec) Validate() error {
 			if st.URL == "" || st.ID == "" {
 				return fmt.Errorf("%w: step %d id/url", ErrInvalidSpec, i)
 			}
+			if strings.Contains(st.URL, "{{") || strings.Contains(st.URL, "}}") {
+				return fmt.Errorf("%w: step %d destination must be static", ErrInvalidSpec, i)
+			}
 			for _, ex := range st.Extract {
 				if len(ex.Name) == 0 || len(ex.Path) == 0 {
 					return fmt.Errorf("%w: extract", ErrInvalidSpec)
+				}
+				if !extractNameOK(ex.Name) {
+					return fmt.Errorf("%w: extract name", ErrInvalidSpec)
 				}
 				total += MaxExtractValue // budget reservation per extract slot
 			}
@@ -176,4 +182,20 @@ func (s Spec) Validate() error {
 		return fmt.Errorf("%w: %q", ErrInvalidType, s.Type)
 	}
 	return nil
+}
+
+func extractNameOK(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for i, r := range name {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_' {
+			continue
+		}
+		if i > 0 && r >= '0' && r <= '9' {
+			continue
+		}
+		return false
+	}
+	return true
 }

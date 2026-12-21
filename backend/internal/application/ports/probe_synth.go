@@ -14,7 +14,9 @@ type SyntheticProbe interface {
 	Run(ctx context.Context, spec probe.Spec) (check.Result, error)
 }
 
-// ProbeRegistry selects a strategy by probe.Type.
+// ProbeRegistry selects a strategy by probe.Type. OwnerID is required so
+// secret references resolve in the authorized execution environment.
 type ProbeRegistry interface {
 	Run(ctx context.Context, spec probe.Spec) (check.Result, error)
+	RunForOwner(ctx context.Context, ownerID string, spec probe.Spec) (check.Result, error)
 }

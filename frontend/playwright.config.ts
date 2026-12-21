@@ -37,7 +37,7 @@ export default defineConfig({
       // localhost matches HEIMDALL_OIDC_REDIRECT_URI. Compose publishes that
       // port on 127.0.0.1 only.
       name: "demo-lab",
-      testMatch: /(?:demo-lab|private-agents)\.spec\.ts/,
+      testMatch: /(?:demo-lab|private-agents|agent-lifecycle)\.spec\.ts/,
       timeout: 600_000,
       retries: 0,
       use: { ...devices["Desktop Chrome"], baseURL: "http://localhost:3000" },

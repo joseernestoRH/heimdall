@@ -13,9 +13,14 @@ import (
 
 // TCPRunner dials TCP after resolving and applying SSRF policy.
 type TCPRunner struct {
-	Dialer  *net.Dialer
+	Dialer  TCPDialer
 	Resolve func(ctx context.Context, host string) ([]net.IPAddr, error)
 	Allow   *netpolicy.Allowlist
+}
+
+// TCPDialer is the outbound TCP dial used after policy.
+type TCPDialer interface {
+	DialContext(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 // Run connects to host:port within the timeout.
