@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Output a Node server (T010 chooses hosting). Not a static S3 export.
   output: "standalone",
+  experimental: {
+    agentUpgrade: "security",
+  },
 };
 
 export default nextConfig;
