@@ -46,7 +46,7 @@ func TestAgentJobIntegration_CommitExpireRaceAndCounters(t *testing.T) {
 	agents := ddbadapter.NewAgentRepository(client, agentsTable)
 	jobs := ddbadapter.NewAgentJobRepository(client, agentsTable, monitorsTable, checksTable, checks)
 
-	now := time.Date(2026, 12, 16, 18, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 	st, err := agent.NewState("owner-it", "agent-it", "edge", now)
 	if err != nil {
 		t.Fatal(err)
@@ -186,7 +186,7 @@ func TestAgentJobIntegration_RevokeBetweenLeaseAndCommit(t *testing.T) {
 	agents := ddbadapter.NewAgentRepository(client, agentsTable)
 	jobs := ddbadapter.NewAgentJobRepository(client, agentsTable, monitorsTable, checksTable, checks)
 
-	now := time.Date(2026, 12, 16, 19, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 	st, err := agent.NewState("owner-rz", "agent-rz", "edge", now)
 	if err != nil {
 		t.Fatal(err)
@@ -310,7 +310,7 @@ func TestAgentJobIntegration_PendingExpireDoesNotLeakLeasedCount(t *testing.T) {
 	agents := ddbadapter.NewAgentRepository(client, agentsTable)
 	jobs := ddbadapter.NewAgentJobRepository(client, agentsTable, monitorsTable, checksTable, checks)
 
-	now := time.Date(2026, 12, 16, 20, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 	st, err := agent.NewState("owner-c", "agent-c", "edge", now)
 	if err != nil {
 		t.Fatal(err)
