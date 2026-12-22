@@ -223,6 +223,7 @@ func NewMonitor(in NewMonitorInput) (Monitor, error) {
 			return Monitor{}, invalid("probe", err.Error())
 		}
 	}
+	ps = ps.WithMonitorBudget(in.Timeout)
 	if ps.Type != probe.TypeHTTP {
 		for _, l := range locs {
 			if l.Type != probe.LocationPublic {

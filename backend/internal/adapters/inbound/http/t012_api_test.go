@@ -87,6 +87,86 @@ func TestTypedProbeCRUDRoundtrip(t *testing.T) {
 	}
 }
 
+func TestTypedProbeRejectsNestedTimeoutAboveMonitorBudget(t *testing.T) {
+	srv := newTestServer(t)
+	body := `{
+		"name":"tcp-budget",
+		"url":"https://example.com/health",
+		"intervalSeconds":30,
+		"timeoutSeconds":5,
+		"probeType":"tcp",
+		"probe":{"type":"tcp","version":1,"tcp":{"host":"example.com","port":443,"timeoutSeconds":6}}
+	}`
+	req := httptest.NewRequest(stdhttp.MethodPost, "/api/v1/monitors", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(ownerHeader, "owner-a")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != stdhttp.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestTypedProbeRejectsNegativeAndOverflowTimeout(t *testing.T) {
+	srv := newTestServer(t)
+	for _, timeout := range []string{"-1", "9223372036854775807"} {
+		body := `{
+			"name":"tcp-bad-timeout",
+			"url":"https://example.com/health",
+			"intervalSeconds":30,
+			"timeoutSeconds":5,
+			"probeType":"dns",
+			"probe":{"type":"dns","version":1,"dns":{"name":"example.com","qtype":"A","timeoutSeconds":` + timeout + `}}
+		}`
+		req := httptest.NewRequest(stdhttp.MethodPost, "/api/v1/monitors", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(ownerHeader, "owner-a")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != stdhttp.StatusBadRequest {
+			t.Fatalf("timeout %s status=%d body=%s", timeout, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestTypedProbeOmittedTimeoutInheritsMonitorTimeout(t *testing.T) {
+	srv := newTestServer(t)
+	body := `{
+		"name":"tcp-default",
+		"url":"https://example.com/health",
+		"intervalSeconds":30,
+		"timeoutSeconds":7,
+		"probeType":"tcp",
+		"probe":{"type":"tcp","version":1,"tcp":{"host":"example.com","port":443}}
+	}`
+	req := httptest.NewRequest(stdhttp.MethodPost, "/api/v1/monitors", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(ownerHeader, "owner-a")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != stdhttp.StatusCreated {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var created monitorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.Probe == nil || created.Probe.TCP == nil || created.Probe.TCP.TimeoutSeconds != 7 {
+		t.Fatalf("inherited timeout=%#v", created.Probe)
+	}
+
+	patch := `{"probe":{"type":"tcp","version":1,"tcp":{"host":"example.com","port":443,"timeoutSeconds":8}}}`
+	req = httptest.NewRequest(stdhttp.MethodPatch, "/api/v1/monitors/"+created.ID, bytes.NewBufferString(patch))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(ownerHeader, "owner-a")
+	req.Header.Set("If-Match", "1")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != stdhttp.StatusBadRequest {
+		t.Fatalf("patch status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestTypedProbeRejectsInterpolatedStepURL(t *testing.T) {
 	srv := newTestServer(t)
 	body := `{
@@ -220,4 +300,74 @@ func TestSummaryIndependentLocationsNoAverage(t *testing.T) {
 	}
 	spec := loadOpenAPISpec(t)
 	spec.assertBody(t, "MonitorSummary", rec.Body.Bytes())
+}
+
+func TestSummaryReduceToOneLocationIgnoresRemoved(t *testing.T) {
+	clk := stubClock{now: historyClockNow}
+	srv, repo, checks := newTestHistoryServer(t, clk)
+	created := historyClockNow.Add(-48 * time.Hour)
+	m, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: "m-rebind", OwnerID: "owner-a", Name: "multi", URL: "https://example.com/health",
+		Interval: 30 * time.Second, Timeout: 2 * time.Second, Enabled: true,
+		NextCheckAt: historyClockNow, CreatedAt: created, UpdatedAt: created, Version: 1,
+		Locations: []probe.Location{
+			{Type: probe.LocationPublic},
+			{Type: probe.LocationAgent, AgentID: "agent-a", Alias: "private-health"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Create(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+	pub, err := check.NewRecordAt(m.ID, "public", historyClockNow.Add(-2*time.Minute), check.Healthy(200, 20*time.Millisecond, historyClockNow), 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentRec, err := check.NewRecordAt(m.ID, "agent:agent-a", historyClockNow.Add(-time.Minute), check.Unhealthy(check.ReasonTimeout, nil, 2*time.Second, historyClockNow), 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checks.Put(context.Background(), pub); err != nil {
+		t.Fatal(err)
+	}
+	if err := checks.Put(context.Background(), agentRec); err != nil {
+		t.Fatal(err)
+	}
+	reduced, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: m.ID, OwnerID: m.OwnerID, Name: m.Name, URL: m.URL,
+		Interval: m.Interval, Timeout: m.Timeout, Enabled: true,
+		NextCheckAt: m.NextCheckAt, CreatedAt: m.CreatedAt, UpdatedAt: historyClockNow, Version: m.Version,
+		Locations: []probe.Location{{Type: probe.LocationPublic}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Update(context.Background(), reduced); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := getAs(t, srv, "owner-a", "/api/v1/monitors/m-rebind/summary?window=1h")
+	if rec.Code != stdhttp.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var body summaryResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Status != "healthy" {
+		t.Fatalf("status=%s want remaining public location", body.Status)
+	}
+	if body.LatestCheck == nil || body.LatestCheck.LocationID != "public" {
+		t.Fatalf("latest=%+v", body.LatestCheck)
+	}
+
+	hist := getAs(t, srv, "owner-a", "/api/v1/monitors/m-rebind/checks")
+	if hist.Code != stdhttp.StatusOK {
+		t.Fatalf("history status=%d body=%s", hist.Code, hist.Body.String())
+	}
+	if !strings.Contains(hist.Body.String(), "agent:agent-a") {
+		t.Fatalf("removed location history missing: %s", hist.Body.String())
+	}
 }

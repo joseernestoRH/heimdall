@@ -26,14 +26,15 @@ Owner-scoped sealed secret items in the control plane. APIs and jobs carry opaqu
 
 ### Locations
 
-Monitors carry an explicit `locations[]` (1–5) of `{type:public}` or `{type:agent, agentId}`. Legacy monitors migrate as a single implied location (public HTTP or the bound private agent). Each location produces an independent check identity and independent incident/history semantics. No fabricated fleet aggregate across locations.
+Monitors carry an explicit `locations[]` (1–5) of `{type:public}` or `{type:agent, agentId}`. Legacy monitors migrate as a single implied location (public HTTP or the bound private agent). Each location produces an independent check identity and independent incident/history semantics. No fabricated fleet aggregate across locations. After a location is removed or rebound, current status, summary, overview and charts use only currently configured locations. Retained checks from a removed location stay labeled history and do not change the remaining location’s current result.
 
 ### Budgets (T012)
 
 | Limit | Value |
 | --- | --- |
 | Multi-step max steps | 5 |
-| Multi-step total deadline | 60s |
+| Multi-step total deadline | `min(60s, monitor timeout)` |
+| Nested probe timeout | `1s .. min(monitor timeout, 60s)`; omitted inherits the monitor timeout |
 | Max response body | 256 KiB |
 | Max extract per value / total | 4 KiB / 16 KiB |
 | Locations per monitor | 5 |

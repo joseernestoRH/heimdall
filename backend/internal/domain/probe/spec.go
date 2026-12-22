@@ -30,6 +30,7 @@ const (
 	MaxLocations       = 5
 	MaxTLSWarnDays     = 3650
 	DefaultTLSWarnDays = 30
+	MinTimeout         = time.Second
 )
 
 var (
@@ -180,6 +181,164 @@ func (s Spec) Validate() error {
 		}
 	default:
 		return fmt.Errorf("%w: %q", ErrInvalidType, s.Type)
+	}
+	return nil
+}
+
+// MonitorBudget is the execution cap for nested probe timeouts.
+func MonitorBudget(monitorTimeout time.Duration) time.Duration {
+	if monitorTimeout <= 0 || monitorTimeout > MaxTotalDeadline {
+		return MaxTotalDeadline
+	}
+	return monitorTimeout
+}
+
+// WithMonitorBudget fills omitted nested timeouts from the monitor budget.
+// Over-budget persisted values are left unchanged so write paths can reject them.
+func (s Spec) WithMonitorBudget(monitorTimeout time.Duration) Spec {
+	budget := MonitorBudget(monitorTimeout)
+	fill := func(d time.Duration) time.Duration {
+		if d <= 0 {
+			return budget
+		}
+		return d
+	}
+	if s.HTTP != nil {
+		cp := *s.HTTP
+		cp.Timeout = fill(cp.Timeout)
+		s.HTTP = &cp
+	}
+	if s.TCP != nil {
+		cp := *s.TCP
+		cp.Timeout = fill(cp.Timeout)
+		s.TCP = &cp
+	}
+	if s.DNS != nil {
+		cp := *s.DNS
+		cp.Timeout = fill(cp.Timeout)
+		s.DNS = &cp
+	}
+	if s.TLS != nil {
+		cp := *s.TLS
+		cp.Timeout = fill(cp.Timeout)
+		s.TLS = &cp
+	}
+	if s.Assert != nil {
+		cp := *s.Assert
+		cp.Timeout = fill(cp.Timeout)
+		s.Assert = &cp
+	}
+	if len(s.Steps) > 0 {
+		steps := make([]StepSpec, len(s.Steps))
+		copy(steps, s.Steps)
+		for i := range steps {
+			steps[i].Timeout = fill(steps[i].Timeout)
+			if steps[i].Assert != nil {
+				ac := *steps[i].Assert
+				ac.Timeout = fill(ac.Timeout)
+				steps[i].Assert = &ac
+			}
+		}
+		s.Steps = steps
+	}
+	return s
+}
+
+// CapForExecution fills omitted timeouts and caps every nested timeout to budget.
+func (s Spec) CapForExecution(monitorTimeout time.Duration) Spec {
+	s = s.WithMonitorBudget(monitorTimeout)
+	budget := MonitorBudget(monitorTimeout)
+	capTo := func(d time.Duration) time.Duration {
+		if d <= 0 || d > budget {
+			return budget
+		}
+		return d
+	}
+	if s.HTTP != nil {
+		cp := *s.HTTP
+		cp.Timeout = capTo(cp.Timeout)
+		s.HTTP = &cp
+	}
+	if s.TCP != nil {
+		cp := *s.TCP
+		cp.Timeout = capTo(cp.Timeout)
+		s.TCP = &cp
+	}
+	if s.DNS != nil {
+		cp := *s.DNS
+		cp.Timeout = capTo(cp.Timeout)
+		s.DNS = &cp
+	}
+	if s.TLS != nil {
+		cp := *s.TLS
+		cp.Timeout = capTo(cp.Timeout)
+		s.TLS = &cp
+	}
+	if s.Assert != nil {
+		cp := *s.Assert
+		cp.Timeout = capTo(cp.Timeout)
+		s.Assert = &cp
+	}
+	if len(s.Steps) > 0 {
+		steps := make([]StepSpec, len(s.Steps))
+		copy(steps, s.Steps)
+		for i := range steps {
+			steps[i].Timeout = capTo(steps[i].Timeout)
+			if steps[i].Assert != nil {
+				ac := *steps[i].Assert
+				ac.Timeout = capTo(ac.Timeout)
+				steps[i].Assert = &ac
+			}
+		}
+		s.Steps = steps
+	}
+	return s
+}
+
+// ValidateBudget rejects nested timeouts outside 1s..min(monitor timeout, 60s).
+func (s Spec) ValidateBudget(monitorTimeout time.Duration) error {
+	budget := MonitorBudget(monitorTimeout)
+	check := func(d time.Duration, field string) error {
+		if d <= 0 {
+			return nil
+		}
+		if d < MinTimeout || d > budget {
+			return fmt.Errorf("%w: %s timeout", ErrInvalidSpec, field)
+		}
+		return nil
+	}
+	switch s.Type {
+	case TypeHTTP, "":
+		if s.HTTP != nil {
+			return check(s.HTTP.Timeout, "http")
+		}
+	case TypeTCP:
+		if s.TCP != nil {
+			return check(s.TCP.Timeout, "tcp")
+		}
+	case TypeDNS:
+		if s.DNS != nil {
+			return check(s.DNS.Timeout, "dns")
+		}
+	case TypeTLSExpiry:
+		if s.TLS != nil {
+			return check(s.TLS.Timeout, "tls")
+		}
+	case TypeHTTPAssert:
+		if s.Assert != nil {
+			return check(s.Assert.Timeout, "http_assert")
+		}
+	case TypeMultiStep:
+		for i, st := range s.Steps {
+			if err := check(st.Timeout, fmt.Sprintf("step %d", i)); err != nil {
+				return err
+			}
+			if st.Assert != nil {
+				if err := check(st.Assert.Timeout, fmt.Sprintf("step %d assert", i)); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }

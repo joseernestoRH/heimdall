@@ -32,10 +32,7 @@ func (a *AssertRunner) Run(ctx context.Context, spec probe.Spec) (check.Result, 
 
 func (a *AssertRunner) eval(ctx context.Context, as *probe.AssertSpec, header http.Header) (check.Result, error) {
 	start := time.Now()
-	timeout := as.Timeout
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
+	timeout := boundTimeout(ctx, as.Timeout, 10*time.Second)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 

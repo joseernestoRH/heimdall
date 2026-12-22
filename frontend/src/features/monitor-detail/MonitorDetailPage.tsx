@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { asApiError } from "@/api/errors";
 import { pathParam } from "@/lib/pathParam";
 import { isPrivateMonitor, monitorDestination, type Monitor, type MonitorSummary, type TimeWindow } from "@/api/schemas";
+import { checksForLocation, currentLocationIds } from "@/components/charts/adapters";
 import { CheckTimeline } from "@/components/charts/CheckTimeline";
 import { IncidentTimeline } from "@/components/charts/IncidentTimeline";
 import { PercentileStrip } from "@/components/charts/PercentileStrip";
@@ -77,11 +78,37 @@ function LatestCheckPanel({ summary }: { summary: MonitorSummary }) {
 }
 
 function RecentTimeline({ monitor, window }: { monitor: Monitor; window: TimeWindow }) {
-  const series = useLatencySeriesQuery(monitor.id, window, DETAIL_SERIES_PAGES);
-  if (series.isPending) return <PanelSkeleton rows={2} label="Loading checks" />;
+  const locationIds = currentLocationIds(monitor);
+  return (
+    <div className="space-y-3">
+      {locationIds.map((locationId) => (
+        <LocationTimeline key={locationId} monitor={monitor} window={window} locationId={locationId} showLabel={locationIds.length > 1} />
+      ))}
+    </div>
+  );
+}
+
+function LocationTimeline({
+  monitor,
+  window,
+  locationId,
+  showLabel,
+}: {
+  monitor: Monitor;
+  window: TimeWindow;
+  locationId: string;
+  showLabel: boolean;
+}) {
+  const series = useLatencySeriesQuery(monitor.id, window, DETAIL_SERIES_PAGES, undefined, locationId);
+  if (series.isPending) return <PanelSkeleton rows={2} label={`Loading checks for ${locationId}`} />;
   if (series.isError) return <ErrorState compact error={series.error} onRetry={() => void series.refetch()} />;
-  const newest = series.data.checks.slice(0, TIMELINE_CHECKS);
-  return <CheckTimeline checks={newest} label={`Newest ${newest.length} check outcomes in the window`} />;
+  const newest = checksForLocation(series.data.checks, locationId).slice(0, TIMELINE_CHECKS);
+  return (
+    <div className="space-y-1">
+      {showLabel && <p className="font-mono text-xs text-muted-foreground">{locationId}</p>}
+      <CheckTimeline checks={newest} label={`Newest ${newest.length} ${locationId} check outcomes in the window`} />
+    </div>
+  );
 }
 
 function WindowIncidents({ monitor, window }: { monitor: Monitor; window: TimeWindow }) {
@@ -139,8 +166,15 @@ export default function MonitorDetailPage() {
 
   const monitor = monitorQuery.data;
   const summary = summaryQuery.data;
-  const status = summary?.status ?? (monitor.enabled ? null : "paused");
-  const note = summary ? resolutionNote(summary) : null;
+  const remainingLocation = summary?.locations?.length === 1 ? summary.locations[0] : undefined;
+  const status = remainingLocation?.status ?? summary?.status ?? (monitor.enabled ? null : "paused");
+  const note = summary
+    ? resolutionNote(
+        remainingLocation
+          ? { ...summary, status: remainingLocation.status, statusResolution: remainingLocation.statusResolution }
+          : summary,
+      )
+    : null;
 
   return (
     <div className="space-y-5">
@@ -215,9 +249,9 @@ export default function MonitorDetailPage() {
           <Panel title="Availability" description={`${WINDOW_LABELS[window]} (UTC), server-computed`}>
             {summary ? (
               <UptimeCoverage
-                uptimeRatio={summary.uptimeRatio}
-                samples={summary.samples}
-                coverage={summary.coverage}
+                uptimeRatio={remainingLocation?.uptimeRatio ?? summary.uptimeRatio}
+                samples={remainingLocation?.samples ?? summary.samples}
+                coverage={remainingLocation?.coverage ?? summary.coverage}
                 windowFrom={summary.window.from}
               />
             ) : (
@@ -226,13 +260,26 @@ export default function MonitorDetailPage() {
           </Panel>
           <Panel title="Latency percentiles" description="Healthy checks in the covered range">
             {summary ? (
-              <PercentileStrip latency={summary.latencyMs} healthySamples={summary.samples.healthy} />
+              <PercentileStrip
+                latency={remainingLocation?.latencyMs ?? summary.latencyMs}
+                healthySamples={(remainingLocation?.samples ?? summary.samples).healthy}
+              />
             ) : (
               <PanelSkeleton rows={3} label="Loading percentiles" />
             )}
           </Panel>
           <Panel title="Latest eligible check">
-            {summary ? <LatestCheckPanel summary={summary} /> : <PanelSkeleton rows={3} label="Loading latest check" />}
+            {summary ? (
+              <LatestCheckPanel
+                summary={
+                  remainingLocation
+                    ? { ...summary, latestCheck: remainingLocation.latestCheck, status: remainingLocation.status }
+                    : summary
+                }
+              />
+            ) : (
+              <PanelSkeleton rows={3} label="Loading latest check" />
+            )}
           </Panel>
         </div>
       )}
@@ -267,7 +314,7 @@ export default function MonitorDetailPage() {
         </Panel>
       </div>
 
-      <Panel title="Check history" description="Newest first. Paging keeps the range fixed; changing the window starts over." bodyClassName="p-0">
+      <Panel title="Check history" description="Newest first, including labeled rows from removed locations. Paging keeps the range fixed; changing the window starts over." bodyClassName="p-0">
         <ChecksTable
           key={`${monitor.id}-${window}-${summary?.window.from ?? ""}`}
           monitorId={monitor.id}

@@ -35,10 +35,7 @@ func (t *TLSRunner) Run(ctx context.Context, spec probe.Spec) (check.Result, err
 	if port <= 0 {
 		port = 443
 	}
-	timeout := spec.TLS.Timeout
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
+	timeout := boundTimeout(ctx, spec.TLS.Timeout, 10*time.Second)
 	warn := spec.TLS.WarnWithin
 	if warn <= 0 {
 		warn = probe.DefaultTLSWarnDays * 24 * time.Hour

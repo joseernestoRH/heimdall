@@ -2,6 +2,7 @@ package usecases
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -107,6 +108,10 @@ func (uc *RunDueCheck) executeLocation(ctx context.Context, m monitor.Monitor, l
 		if err != nil {
 			if ctx.Err() != nil {
 				res = check.Unhealthy(classifyCtx(ctx), nil, 0, uc.clock.Now().UTC())
+			} else if errors.Is(err, context.DeadlineExceeded) {
+				res = check.Unhealthy(check.ReasonTimeout, nil, 0, uc.clock.Now().UTC())
+			} else if errors.Is(err, context.Canceled) {
+				res = check.Unhealthy(check.ReasonCanceled, nil, 0, uc.clock.Now().UTC())
 			} else {
 				return check.Record{}, fmt.Errorf("probe: %w", err)
 			}
@@ -132,14 +137,17 @@ func (uc *RunDueCheck) executeLocation(ctx context.Context, m monitor.Monitor, l
 }
 
 func (uc *RunDueCheck) runProbe(ctx context.Context, m monitor.Monitor) (check.Result, error) {
-	spec := m.ProbeSpec()
+	budget := probe.MonitorBudget(m.Timeout)
+	probeCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	spec := m.ProbeSpec().CapForExecution(budget)
 	if uc.probes != nil && spec.Type != "" && spec.Type != probe.TypeHTTP {
-		return uc.probes.RunForOwner(ctx, m.OwnerID, spec)
+		return uc.probes.RunForOwner(probeCtx, m.OwnerID, spec)
 	}
 	if uc.probes != nil && spec.Type == probe.TypeHTTP && spec.HTTP != nil {
-		return uc.probes.RunForOwner(ctx, m.OwnerID, spec)
+		return uc.probes.RunForOwner(probeCtx, m.OwnerID, spec)
 	}
-	return uc.probe.Check(ctx, ports.ProbeRequest{
+	return uc.probe.Check(probeCtx, ports.ProbeRequest{
 		URL:     m.URL,
 		Timeout: m.Timeout,
 	})

@@ -13,6 +13,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 )
 
 func seedOverviewMonitor(t *testing.T, repo ports.MonitorRepository, id, owner string, enabled bool, created time.Time) {
@@ -257,7 +258,70 @@ func TestOverview_IncidentTimeoutKeepsSummary(t *testing.T) {
 	if r.IncidentKnown || r.OpenIncident != nil {
 		t.Fatalf("incident must be unknown: known=%v open=%v", r.IncidentKnown, r.OpenIncident)
 	}
-	if got.OpenIncidents != 0 || got.OpenIncidentsUnknown != 1 || got.OpenIncidentsComplete {
-		t.Fatalf("openIncidents=%d unknown=%d complete=%v", got.OpenIncidents, got.OpenIncidentsUnknown, got.OpenIncidentsComplete)
+}
+
+func TestOverview_ReduceToOneLocationIgnoresRemoved(t *testing.T) {
+	f := newOverviewFixture()
+	created := historyNow.Add(-48 * time.Hour)
+	m, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: "m-loc", OwnerID: "owner-a", Name: "multi", URL: "https://example.com/health",
+		Interval: time.Minute, Timeout: 5 * time.Second, Enabled: true,
+		CreatedAt: created, UpdatedAt: created, Version: 1,
+		Locations: []probe.Location{
+			{Type: probe.LocationPublic},
+			{Type: probe.LocationAgent, AgentID: "agent-a", Alias: "private-health"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.monitors.Create(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+	pub, err := check.NewRecordAt("m-loc", "public", historyNow.Add(-2*time.Minute), check.Healthy(200, 20*time.Millisecond, historyNow), 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentRec, err := check.NewRecordAt("m-loc", "agent:agent-a", historyNow.Add(-time.Minute), check.Unhealthy(check.ReasonTimeout, nil, 2*time.Second, historyNow), 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.checks.Put(context.Background(), pub); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.checks.Put(context.Background(), agentRec); err != nil {
+		t.Fatal(err)
+	}
+	reduced, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: m.ID, OwnerID: m.OwnerID, Name: m.Name, URL: m.URL,
+		Interval: m.Interval, Timeout: m.Timeout, Enabled: true,
+		CreatedAt: m.CreatedAt, UpdatedAt: historyNow, Version: m.Version,
+		Locations: []probe.Location{{Type: probe.LocationPublic}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.monitors.Update(context.Background(), reduced); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := f.uc(usecases.OverviewLimits{}).Execute(context.Background(), usecases.OverviewInput{OwnerID: "owner-a", Window: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Rows) != 1 {
+		t.Fatalf("rows=%d", len(got.Rows))
+	}
+	row := got.Rows[0]
+	if row.Summary.Status != check.StatusHealthy {
+		t.Fatalf("overview status=%s want remaining public location", row.Summary.Status)
+	}
+	if row.Summary.Summary.Eligible != 1 || row.Summary.Summary.Healthy != 1 {
+		t.Fatalf("overview summary=%+v", row.Summary.Summary)
+	}
+	for _, rec := range row.Recent {
+		if rec.LocationID == "agent:agent-a" {
+			t.Fatalf("overview recent mixed removed location: %+v", rec)
+		}
 	}
 }

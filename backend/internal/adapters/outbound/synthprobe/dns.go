@@ -23,10 +23,7 @@ func (d *DNSRunner) Run(ctx context.Context, spec probe.Spec) (check.Result, err
 		return check.Result{}, probe.ErrInvalidSpec
 	}
 	start := time.Now()
-	timeout := spec.DNS.Timeout
-	if timeout <= 0 {
-		timeout = 5 * time.Second
-	}
+	timeout := boundTimeout(ctx, spec.DNS.Timeout, 5*time.Second)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	r := d.Resolver

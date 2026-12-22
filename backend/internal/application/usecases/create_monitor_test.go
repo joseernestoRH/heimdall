@@ -12,6 +12,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 )
 
 type fakeClock struct {
@@ -375,6 +376,28 @@ type idSeq struct{ next *atomic.Uint64 }
 
 func (s idSeq) NewID() (string, error) {
 	return fmt.Sprintf("id-%d", s.next.Add(1)), nil
+}
+
+func TestCreateMonitorRejectsNestedTimeoutAboveBudget(t *testing.T) {
+	repo := newFakeRepo()
+	uc := NewCreateMonitor(repo, fakeClock{now: time.Now().UTC()}, fakeIDs{id: "tcp-1"}, 0)
+	_, err := uc.Execute(context.Background(), CreateMonitorInput{
+		OwnerID:  "owner-1",
+		Name:     "TCP",
+		URL:      "https://example.com/health",
+		Interval: 30 * time.Second,
+		Timeout:  5 * time.Second,
+		Probe: probe.Spec{
+			Type: probe.TypeTCP, Version: 1,
+			TCP: &probe.TCPSpec{Host: "example.com", Port: 443, Timeout: 9 * time.Second},
+		},
+	})
+	if err == nil {
+		t.Fatal("expected nested timeout rejection")
+	}
+	if repo.creates != 0 {
+		t.Fatal("rejected create must not persist")
+	}
 }
 
 func TestCreateMonitorPrivateRequiresAuthorizedAdmin(t *testing.T) {

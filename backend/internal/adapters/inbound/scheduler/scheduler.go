@@ -347,7 +347,10 @@ func (s *Scheduler) dispatch(ctx context.Context, sem chan struct{}, wg *sync.Wa
 			defer func() { <-sem }()
 			defer s.endMonitor(mon.ID)
 			if mon.HasPublicLocation() {
-				if _, err := s.runner.Execute(ctx, mon, sched); err != nil {
+				runCtx, cancel := context.WithTimeout(ctx, probe.MonitorBudget(mon.Timeout))
+				_, err := s.runner.Execute(runCtx, mon, sched)
+				cancel()
+				if err != nil {
 					if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 						s.logger.Error("run due check failed", "monitorId", mon.ID, "err", err)
 					}

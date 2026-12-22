@@ -47,7 +47,13 @@ func (m *MultiStepRunner) Run(ctx context.Context, spec probe.Spec) (check.Resul
 		return check.Result{}, err
 	}
 	start := time.Now()
-	cctx, cancel := context.WithTimeout(ctx, probe.MaxTotalDeadline)
+	total := probe.MaxTotalDeadline
+	if deadline, ok := ctx.Deadline(); ok {
+		if remain := time.Until(deadline); remain > 0 && remain < total {
+			total = remain
+		}
+	}
+	cctx, cancel := context.WithTimeout(ctx, total)
 	defer cancel()
 
 	ownerID := ownerFrom(cctx)
@@ -90,10 +96,7 @@ func (m *MultiStepRunner) Run(ctx context.Context, spec probe.Spec) (check.Resul
 			}
 			hdr.Set("Authorization", val)
 		}
-		stepTimeout := step.Timeout
-		if stepTimeout <= 0 {
-			stepTimeout = 10 * time.Second
-		}
+		stepTimeout := boundTimeout(cctx, step.Timeout, 10*time.Second)
 		if remain := time.Until(deadlineOf(cctx)); remain > 0 && stepTimeout > remain {
 			stepTimeout = remain
 		}

@@ -109,6 +109,11 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 		return monitor.Monitor{}, fmt.Errorf("generate monitor id: %w", err)
 	}
 
+	in.Probe = in.Probe.WithMonitorBudget(in.Timeout)
+	if err := in.Probe.ValidateBudget(in.Timeout); err != nil {
+		return monitor.Monitor{}, err
+	}
+
 	now := uc.clock.Now().UTC()
 	created, err := monitor.NewMonitor(monitor.NewMonitorInput{
 		ID:          id,

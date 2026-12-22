@@ -1,4 +1,4 @@
-import type { Check, Incident, MonitorStatus, StatusCounts } from "@/api/schemas";
+import type { Check, Incident, Monitor, MonitorStatus, StatusCounts } from "@/api/schemas";
 import { STATUS_ORDER } from "@/lib/status";
 
 // Presentation adapters: they map API payloads to chart-ready data without
@@ -47,6 +47,24 @@ function gapPoint(t: number): LatencyPoint {
 
 function isExcludedCheck(c: Check): boolean {
   return c.outcome === "unknown" || c.failureReason === "canceled";
+}
+
+export function checkLocationId(c: Pick<Check, "locationId">): string {
+  return c.locationId || "public";
+}
+
+export function checksForLocation(checks: readonly Check[], locationId: string): Check[] {
+  return checks.filter((c) => checkLocationId(c) === locationId);
+}
+
+export function currentLocationIds(monitor: Pick<Monitor, "locations" | "execution" | "agentId">): string[] {
+  if (monitor.locations && monitor.locations.length > 0) {
+    return monitor.locations.map((loc) => (loc.type === "agent" ? `agent:${loc.agentId ?? ""}` : "public"));
+  }
+  if (monitor.execution === "private_agent" && monitor.agentId) {
+    return [`agent:${monitor.agentId}`];
+  }
+  return ["public"];
 }
 
 function pointFromCheck(c: Check): LatencyPoint {

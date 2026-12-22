@@ -17,6 +17,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 )
 
 type fakeClock struct {
@@ -158,6 +159,99 @@ func TestScheduler_DispatchesDueOncePerInterval(t *testing.T) {
 	clk.Advance(30 * time.Second)
 	tick.Tick()
 	waitCalls(t, probe, 2)
+}
+
+type hangTypedProbe struct {
+	started chan struct{}
+}
+
+func (h hangTypedProbe) Run(ctx context.Context, spec probe.Spec) (check.Result, error) {
+	return h.RunForOwner(ctx, "", spec)
+}
+
+func (h hangTypedProbe) RunForOwner(ctx context.Context, _ string, spec probe.Spec) (check.Result, error) {
+	if spec.Type == probe.TypeHTTP || spec.Type == "" {
+		return check.Healthy(200, time.Millisecond, time.Now().UTC()), nil
+	}
+	if h.started != nil {
+		select {
+		case <-h.started:
+		default:
+			close(h.started)
+		}
+	}
+	<-ctx.Done()
+	return check.Unhealthy(check.ReasonTimeout, nil, 0, time.Now().UTC()), nil
+}
+
+func TestScheduler_TypedProbeTimeoutReleasesWorker(t *testing.T) {
+	start := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	clk := &fakeClock{now: start}
+	monitors := memory.NewMonitorRepository()
+	checks := memory.NewCheckRepository()
+	hang := hangTypedProbe{started: make(chan struct{})}
+
+	slow, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: "a-slow", OwnerID: "owner", Name: "slow", URL: "https://example.com/health",
+		Interval: 30 * time.Second, Timeout: 1 * time.Second, Enabled: true,
+		NextCheckAt: start, CreatedAt: start, UpdatedAt: start, Version: 1,
+		Probe: probe.Spec{Type: probe.TypeTCP, Version: 1, TCP: &probe.TCPSpec{Host: "example.com", Port: 443, Timeout: 30 * time.Second}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fast := mustMonitor(t, "z-fast", start, 30*time.Second)
+	if err := monitors.Create(context.Background(), slow); err != nil {
+		t.Fatal(err)
+	}
+	if err := monitors.Create(context.Background(), fast); err != nil {
+		t.Fatal(err)
+	}
+
+	probeClient := &fakeProbe{}
+	runner := usecases.NewRunDueCheck(checks, probeClient, clk, 7*24*time.Hour, 5*time.Second).WithProbeRegistry(hang)
+	tick := &manualTicker{ch: make(chan time.Time, 8), stopped: make(chan struct{})}
+	sched := scheduler.New(monitors, runner, clk, scheduler.Options{
+		Tick:    time.Hour,
+		Workers: 1,
+		Logger:  slog.Default(),
+		NewTicker: func(d time.Duration) scheduler.Ticker {
+			_ = d
+			return tick
+		},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = sched.Run(ctx) }()
+
+	tick.Tick()
+	select {
+	case <-hang.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("typed probe did not start")
+	}
+	listed, err := checks.ListByMonitor(context.Background(), "z-fast", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 0 {
+		t.Fatal("second monitor ran while the typed probe still held the only worker")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		tick.Tick()
+		listed, err = checks.ListByMonitor(context.Background(), "z-fast", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(listed) >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("worker was not released after typed probe timeout")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func TestScheduler_SaturatedWorkersDoNotClaim(t *testing.T) {

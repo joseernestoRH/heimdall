@@ -33,6 +33,7 @@ export interface PageParams {
 export interface CheckRange extends PageParams {
   from?: string;
   to?: string;
+  locationId?: string;
 }
 
 const EXPECTED_OWNER_HEADER = "X-Heimdall-Expected-Owner";
@@ -160,7 +161,7 @@ export function createApiClient(ownerId: string, fetchImpl: typeof fetch = (...a
     listChecks: (id: string, r: CheckRange, signal?: AbortSignal) =>
       request(
         checkListSchema,
-        `/monitors/${enc(id)}/checks${query({ limit: r.limit, cursor: r.cursor, from: r.from, to: r.to })}`,
+        `/monitors/${enc(id)}/checks${query({ limit: r.limit, cursor: r.cursor, from: r.from, to: r.to, locationId: r.locationId })}`,
         { signal },
       ),
     getSummary: (id: string, window: TimeWindow, signal?: AbortSignal) =>

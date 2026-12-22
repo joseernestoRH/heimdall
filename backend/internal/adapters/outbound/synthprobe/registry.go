@@ -3,11 +3,29 @@ package synthprobe
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 )
+
+func boundTimeout(ctx context.Context, specTimeout, fallback time.Duration) time.Duration {
+	timeout := specTimeout
+	if timeout <= 0 {
+		timeout = fallback
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		remain := time.Until(deadline)
+		if remain > 0 && (timeout <= 0 || timeout > remain) {
+			timeout = remain
+		}
+	}
+	if timeout <= 0 {
+		return fallback
+	}
+	return timeout
+}
 
 // Registry dispatches typed public synthetic probes.
 type Registry struct {
@@ -33,6 +51,11 @@ func (r *Registry) Run(ctx context.Context, spec probe.Spec) (check.Result, erro
 	}
 	if err := spec.Validate(); err != nil {
 		return check.Result{}, err
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		spec = spec.CapForExecution(time.Until(deadline))
+	} else {
+		spec = spec.CapForExecution(probe.MaxTotalDeadline)
 	}
 	return r.run(ctx, spec)
 }

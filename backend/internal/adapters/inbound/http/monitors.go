@@ -187,7 +187,14 @@ func (s *Server) handleCreateMonitor(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	if req.URL != nil {
 		url = strings.TrimSpace(*req.URL)
 	}
-	in.Probe = specFromDTO(req.Probe, url, timeout, req.ProbeType)
+	parsed, err := specFromDTO(req.Probe, url, timeout, req.ProbeType)
+	if err != nil {
+		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid monitor input", []fieldDetail{{
+			Field: "probe", Message: err.Error(),
+		}})
+		return
+	}
+	in.Probe = parsed
 	for _, loc := range req.Locations {
 		in.Locations = append(in.Locations, probe.Location{
 			Type: probe.LocationType(loc.Type), AgentID: strings.TrimSpace(loc.AgentID), Alias: strings.TrimSpace(loc.Alias),
@@ -312,15 +319,29 @@ func (s *Server) handlePatchMonitor(w stdhttp.ResponseWriter, r *stdhttp.Request
 		if req.ProbeType != nil {
 			pt = *req.ProbeType
 		}
-		timeout := 10 * time.Second
-		if in.Timeout != nil {
-			timeout = *in.Timeout
+		timeout := time.Duration(0)
+		if req.TimeoutSeconds != nil {
+			d, err := durationFromSeconds(*req.TimeoutSeconds, "timeoutSeconds")
+			if err != nil {
+				writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid monitor input", []fieldDetail{{
+					Field: "timeoutSeconds", Message: err.Error(),
+				}})
+				return
+			}
+			timeout = d
+			in.Timeout = &d
 		}
 		url := ""
 		if req.URL != nil {
 			url = *req.URL
 		}
-		spec := specFromDTO(req.Probe, url, timeout, pt)
+		spec, err := specFromDTO(req.Probe, url, timeout, pt)
+		if err != nil {
+			writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid monitor input", []fieldDetail{{
+				Field: "probe", Message: err.Error(),
+			}})
+			return
+		}
 		in.Probe = &spec
 	}
 	if req.Locations != nil {
@@ -546,6 +567,10 @@ func writeUseCaseError(w stdhttp.ResponseWriter, err error) {
 	case errors.Is(err, usecases.ErrInvalidVersion):
 		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid version", []fieldDetail{{
 			Field: "If-Match", Message: "must be the current monitor version",
+		}})
+	case errors.Is(err, probe.ErrInvalidSpec), errors.Is(err, probe.ErrBudgetExceeded), errors.Is(err, probe.ErrInvalidType):
+		writeError(w, stdhttp.StatusBadRequest, codeValidation, "invalid monitor input", []fieldDetail{{
+			Field: "probe", Message: err.Error(),
 		}})
 	default:
 		writeError(w, stdhttp.StatusInternalServerError, codeInternal, "internal server error", nil)

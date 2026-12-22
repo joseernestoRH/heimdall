@@ -287,6 +287,22 @@ func TestOpenAPIContract_RealResponses(t *testing.T) {
 		spec.assertBody(t, "Overview", empty.Body.Bytes())
 	})
 
+	t.Run("nested probe timeouts", func(t *testing.T) {
+		schema := spec.schemas["ProbeSpec"].(map[string]any)
+		props, _ := schema["properties"].(map[string]any)
+		for _, name := range []string{"http", "tcp", "dns", "tls"} {
+			obj, _ := props[name].(map[string]any)
+			fields, _ := obj["properties"].(map[string]any)
+			timeout, _ := fields["timeoutSeconds"].(map[string]any)
+			if timeout["minimum"] != 1 && timeout["minimum"] != float64(1) {
+				t.Fatalf("%s timeoutSeconds minimum=%v", name, timeout["minimum"])
+			}
+			if timeout["maximum"] != 60 && timeout["maximum"] != float64(60) {
+				t.Fatalf("%s timeoutSeconds maximum=%v", name, timeout["maximum"])
+			}
+		}
+	})
+
 	t.Run("detects drift", func(t *testing.T) {
 		schema := spec.schemas["Check"].(map[string]any)
 		errs := spec.validate(map[string]any{"id": "x", "unexpected": true}, schema, "$")

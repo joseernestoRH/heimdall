@@ -105,6 +105,10 @@ func (uc *UpdateMonitor) Execute(ctx context.Context, in UpdateMonitorInput) (mo
 	if in.Probe != nil {
 		ps = *in.Probe
 	}
+	ps = ps.WithMonitorBudget(timeout)
+	if err := ps.ValidateBudget(timeout); err != nil {
+		return monitor.Monitor{}, err
+	}
 	locs := current.Locations
 	if in.Locations != nil {
 		locs = in.Locations

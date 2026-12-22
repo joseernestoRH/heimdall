@@ -161,6 +161,32 @@ func (p *passthroughDoer) Do(ctx context.Context, method, rawURL string, header 
 	return resp.StatusCode, resp.Header.Clone(), body, "", nil
 }
 
+func TestTCPRunnerHonorsParentDeadline(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	r := &synthprobe.TCPRunner{
+		Resolve: func(ctx context.Context, host string) ([]net.IPAddr, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}
+	start := time.Now()
+	res, err := r.Run(ctx, probe.Spec{
+		Type: probe.TypeTCP, Version: 1,
+		TCP: &probe.TCPSpec{Host: "example.test", Port: 443, Timeout: 5 * time.Second},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("runner ignored parent deadline: %s", time.Since(start))
+	}
+	if res.FailureReason != check.ReasonTimeout && res.FailureReason != check.ReasonDNS && res.FailureReason != check.ReasonCanceled {
+		t.Fatalf("reason=%q", res.FailureReason)
+	}
+}
+
 func TestDNSRunnerExpect(t *testing.T) {
 	t.Parallel()
 	r := &synthprobe.DNSRunner{Resolver: stubResolver{addrs: []net.IPAddr{{IP: net.ParseIP("1.2.3.4")}}}}

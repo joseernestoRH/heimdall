@@ -28,3 +28,19 @@ func TestDurationFromSeconds(t *testing.T) {
 		t.Fatalf("max seconds should be accepted: %v", err)
 	}
 }
+
+func TestNestedTimeoutRejectsOverflowAndHonorsBudget(t *testing.T) {
+	if _, err := nestedTimeout(-1, 5*time.Second, "probe.tcp.timeoutSeconds"); err == nil {
+		t.Fatal("expected negative nested timeout rejection")
+	}
+	if _, err := nestedTimeout(maxDurationSeconds+1, 5*time.Second, "probe.tcp.timeoutSeconds"); err == nil {
+		t.Fatal("expected overflow nested timeout rejection")
+	}
+	if _, err := nestedTimeout(6, 5*time.Second, "probe.tcp.timeoutSeconds"); err == nil {
+		t.Fatal("expected nested timeout above monitor budget rejection")
+	}
+	got, err := nestedTimeout(0, 7*time.Second, "probe.tcp.timeoutSeconds")
+	if err != nil || got != 7*time.Second {
+		t.Fatalf("omitted nested timeout=%v err=%v", got, err)
+	}
+}

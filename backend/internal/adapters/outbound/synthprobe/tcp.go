@@ -30,10 +30,7 @@ func (t *TCPRunner) Run(ctx context.Context, spec probe.Spec) (check.Result, err
 	}
 	start := time.Now()
 	host, port := spec.TCP.Host, spec.TCP.Port
-	timeout := spec.TCP.Timeout
-	if timeout <= 0 {
-		timeout = 5 * time.Second
-	}
+	timeout := boundTimeout(ctx, spec.TCP.Timeout, 5*time.Second)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 

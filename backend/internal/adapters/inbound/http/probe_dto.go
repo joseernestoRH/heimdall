@@ -1,6 +1,7 @@
 package http
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -71,14 +72,14 @@ type extractDTO struct {
 	Path string `json:"path"`
 }
 
-func specFromDTO(dto *probeRequest, fallbackURL string, timeout time.Duration, probeType string) probe.Spec {
+func specFromDTO(dto *probeRequest, fallbackURL string, timeout time.Duration, probeType string) (probe.Spec, error) {
 	if dto != nil && strings.TrimSpace(dto.Type) != "" {
 		return dto.toSpec(timeout)
 	}
-	return probeFromType(probe.Type(strings.TrimSpace(probeType)), fallbackURL, timeout)
+	return probeFromType(probe.Type(strings.TrimSpace(probeType)), fallbackURL, timeout), nil
 }
 
-func (d probeRequest) toSpec(defaultTimeout time.Duration) probe.Spec {
+func (d probeRequest) toSpec(defaultTimeout time.Duration) (probe.Spec, error) {
 	pt := probe.Type(strings.TrimSpace(d.Type))
 	ver := d.Version
 	if ver < 1 {
@@ -89,11 +90,19 @@ func (d probeRequest) toSpec(defaultTimeout time.Duration) probe.Spec {
 	case probe.TypeHTTP, "":
 		s.Type = probe.TypeHTTP
 		if d.HTTP != nil {
-			s.HTTP = &probe.HTTPSpec{URL: strings.TrimSpace(d.HTTP.URL), Timeout: secondsOr(d.HTTP.TimeoutSeconds, defaultTimeout)}
+			to, err := nestedTimeout(d.HTTP.TimeoutSeconds, defaultTimeout, "probe.http.timeoutSeconds")
+			if err != nil {
+				return probe.Spec{}, err
+			}
+			s.HTTP = &probe.HTTPSpec{URL: strings.TrimSpace(d.HTTP.URL), Timeout: to}
 		}
 	case probe.TypeTCP:
 		if d.TCP != nil {
-			s.TCP = &probe.TCPSpec{Host: strings.TrimSpace(d.TCP.Host), Port: d.TCP.Port, Timeout: secondsOr(d.TCP.TimeoutSeconds, defaultTimeout)}
+			to, err := nestedTimeout(d.TCP.TimeoutSeconds, defaultTimeout, "probe.tcp.timeoutSeconds")
+			if err != nil {
+				return probe.Spec{}, err
+			}
+			s.TCP = &probe.TCPSpec{Host: strings.TrimSpace(d.TCP.Host), Port: d.TCP.Port, Timeout: to}
 		}
 	case probe.TypeDNS:
 		if d.DNS != nil {
@@ -101,7 +110,11 @@ func (d probeRequest) toSpec(defaultTimeout time.Duration) probe.Spec {
 			if qt == "" {
 				qt = "A"
 			}
-			s.DNS = &probe.DNSSpec{Name: strings.TrimSpace(d.DNS.Name), QType: qt, Timeout: secondsOr(d.DNS.TimeoutSeconds, defaultTimeout), Expect: strings.TrimSpace(d.DNS.Expect)}
+			to, err := nestedTimeout(d.DNS.TimeoutSeconds, defaultTimeout, "probe.dns.timeoutSeconds")
+			if err != nil {
+				return probe.Spec{}, err
+			}
+			s.DNS = &probe.DNSSpec{Name: strings.TrimSpace(d.DNS.Name), QType: qt, Timeout: to, Expect: strings.TrimSpace(d.DNS.Expect)}
 		}
 	case probe.TypeTLSExpiry:
 		if d.TLS != nil {
@@ -113,23 +126,39 @@ func (d probeRequest) toSpec(defaultTimeout time.Duration) probe.Spec {
 			if warn <= 0 {
 				warn = probe.DefaultTLSWarnDays * 24 * time.Hour
 			}
+			to, err := nestedTimeout(d.TLS.TimeoutSeconds, defaultTimeout, "probe.tls.timeoutSeconds")
+			if err != nil {
+				return probe.Spec{}, err
+			}
 			s.TLS = &probe.TLSSpec{
 				Host: strings.TrimSpace(d.TLS.Host), Port: port, ServerName: strings.TrimSpace(d.TLS.ServerName),
-				WarnWithin: warn, Timeout: secondsOr(d.TLS.TimeoutSeconds, defaultTimeout),
+				WarnWithin: warn, Timeout: to,
 			}
 		}
 	case probe.TypeHTTPAssert:
 		if d.Assert != nil {
-			s.Assert = d.Assert.toSpec(defaultTimeout)
+			as, err := d.Assert.toSpec(defaultTimeout)
+			if err != nil {
+				return probe.Spec{}, err
+			}
+			s.Assert = as
 		}
 	case probe.TypeMultiStep:
-		for _, st := range d.Steps {
+		for i, st := range d.Steps {
+			to, err := nestedTimeout(st.TimeoutSeconds, defaultTimeout, fmt.Sprintf("probe.steps[%d].timeoutSeconds", i))
+			if err != nil {
+				return probe.Spec{}, err
+			}
 			step := probe.StepSpec{
 				ID: strings.TrimSpace(st.ID), URL: strings.TrimSpace(st.URL), Method: strings.TrimSpace(st.Method),
-				Timeout: secondsOr(st.TimeoutSeconds, defaultTimeout), SecretHeader: strings.TrimSpace(st.SecretHeader),
+				Timeout: to, SecretHeader: strings.TrimSpace(st.SecretHeader),
 			}
 			if st.Assert != nil {
-				step.Assert = st.Assert.toSpec(defaultTimeout)
+				as, err := st.Assert.toSpec(defaultTimeout)
+				if err != nil {
+					return probe.Spec{}, err
+				}
+				step.Assert = as
 			}
 			for _, ex := range st.Extract {
 				step.Extract = append(step.Extract, probe.ExtractSpec{Name: strings.TrimSpace(ex.Name), Path: strings.TrimSpace(ex.Path)})
@@ -137,18 +166,22 @@ func (d probeRequest) toSpec(defaultTimeout time.Duration) probe.Spec {
 			s.Steps = append(s.Steps, step)
 		}
 	}
-	return s
+	return s, nil
 }
 
-func (a *assertProbeDTO) toSpec(defaultTimeout time.Duration) *probe.AssertSpec {
+func (a *assertProbeDTO) toSpec(defaultTimeout time.Duration) (*probe.AssertSpec, error) {
 	if a == nil {
-		return nil
+		return nil, nil
+	}
+	to, err := nestedTimeout(a.TimeoutSeconds, defaultTimeout, "probe.assert.timeoutSeconds")
+	if err != nil {
+		return nil, err
 	}
 	return &probe.AssertSpec{
-		URL: strings.TrimSpace(a.URL), Timeout: secondsOr(a.TimeoutSeconds, defaultTimeout),
+		URL: strings.TrimSpace(a.URL), Timeout: to,
 		ExpectStatus: a.ExpectStatus, HeaderName: strings.TrimSpace(a.HeaderName), HeaderValue: a.HeaderValue,
 		JSONPath: strings.TrimSpace(a.JSONPath), JSONEquals: a.JSONEquals, JSONMustExist: a.JSONMustExist,
-	}
+	}, nil
 }
 
 func specToDTO(s probe.Spec) *probeRequest {
@@ -196,14 +229,28 @@ func assertToDTO(a *probe.AssertSpec) *assertProbeDTO {
 	}
 }
 
-func secondsOr(sec int64, fallback time.Duration) time.Duration {
-	if sec > 0 {
-		return time.Duration(sec) * time.Second
+func nestedTimeout(sec int64, fallback time.Duration, field string) (time.Duration, error) {
+	if sec == 0 {
+		if fallback > 0 {
+			return fallback, nil
+		}
+		return 0, nil
 	}
-	if fallback > 0 {
-		return fallback
+	d, err := durationFromSeconds(sec, field)
+	if err != nil {
+		return 0, err
 	}
-	return 10 * time.Second
+	if d < probe.MinTimeout {
+		return 0, fmt.Errorf("%s must be at least 1", field)
+	}
+	max := probe.MaxTotalDeadline
+	if fallback > 0 && fallback < max {
+		max = fallback
+	}
+	if d > max {
+		return 0, fmt.Errorf("%s must be at most %d", field, int(max/time.Second))
+	}
+	return d, nil
 }
 
 func probeFromType(pt probe.Type, url string, timeout time.Duration) probe.Spec {

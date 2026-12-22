@@ -705,19 +705,19 @@ components:
           type: object
           properties:
             url: {type: string}
-            timeoutSeconds: {type: integer}
+            timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
         tcp:
           type: object
           properties:
             host: {type: string}
             port: {type: integer}
-            timeoutSeconds: {type: integer}
+            timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
         dns:
           type: object
           properties:
             name: {type: string}
             qtype: {type: string}
-            timeoutSeconds: {type: integer}
+            timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
             expect: {type: string}
         tls:
           type: object
@@ -726,16 +726,20 @@ components:
             port: {type: integer}
             serverName: {type: string}
             warnWithinDays: {type: integer}
-            timeoutSeconds: {type: integer}
+            timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
         assert:
           type: object
           additionalProperties: true
+          properties:
+            timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
         steps:
           type: array
           maxItems: 5
           items:
             type: object
             additionalProperties: true
+            properties:
+              timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
     MonitorLocation:
       type: object
       required: [type]
