@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Check } from "@/api/schemas";
 import { checkFixture, incidentFixture } from "@/test/fixtures";
-import { buildLatencySeries, checkCells, healthDistribution, incidentIntervals, sparklineData } from "./adapters";
+import { buildLatencySeries, checkCells, checksForLocation, healthDistribution, incidentIntervals, sparklineData } from "./adapters";
 
 const BASE = Date.parse("2026-12-15T00:00:00Z");
 
@@ -81,6 +81,21 @@ describe("buildLatencySeries", () => {
     const s = buildLatencySeries([], { intervalSeconds: 60 });
     expect(s.points).toEqual([]);
     expect(s.rawChecks).toBe(0);
+  });
+
+  it("never joins samples from different locations", () => {
+    const publicCheck = checkFixture({ id: "pub", locationId: "public", durationMs: 40 });
+    const agentCheck = checkFixture({
+      id: "agt",
+      locationId: "agent:agent-a",
+      durationMs: 900,
+      scheduledAt: new Date(BASE + 60_000).toISOString(),
+      checkedAt: new Date(BASE + 60_000).toISOString(),
+    });
+    const publicSeries = buildLatencySeries(checksForLocation([publicCheck, agentCheck], "public"), { intervalSeconds: 60 });
+    const agentSeries = buildLatencySeries(checksForLocation([publicCheck, agentCheck], "agent:agent-a"), { intervalSeconds: 60 });
+    expect(publicSeries.points.map((p) => p.latency)).toEqual([40]);
+    expect(agentSeries.points.map((p) => p.latency)).toEqual([900]);
   });
 });
 

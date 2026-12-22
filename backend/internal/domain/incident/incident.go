@@ -42,6 +42,7 @@ type Incident struct {
 	ID         string
 	OwnerID    string
 	MonitorID  string
+	LocationID string
 	OpenedAt   time.Time
 	ResolvedAt *time.Time
 	State      State
@@ -76,9 +77,42 @@ type Payload struct {
 	OccurredAt time.Time `json:"occurredAt"`
 }
 
+const locationScopeSep = "\x1e"
+
+// LocationScope is the incident tracker/open-pointer key. Public/legacy keeps
+// the monitor ID so existing rows remain addressable.
+func LocationScope(monitorID, locationID string) string {
+	monitorID = strings.TrimSpace(monitorID)
+	locationID = strings.TrimSpace(locationID)
+	if locationID == "" || locationID == "public" {
+		return monitorID
+	}
+	return monitorID + locationScopeSep + locationID
+}
+
+// SplitLocationScope reverses LocationScope.
+func SplitLocationScope(scope string) (monitorID, locationID string) {
+	scope = strings.TrimSpace(scope)
+	if i := strings.Index(scope, locationScopeSep); i >= 0 {
+		return scope[:i], scope[i+len(locationScopeSep):]
+	}
+	return scope, "public"
+}
+
 // StableIncidentID ties an open incident to monitor + open instant.
 func StableIncidentID(monitorID string, openedAt time.Time) string {
-	return strings.TrimSpace(monitorID) + ":" + openedAt.UTC().Format(timeLayout)
+	return StableIncidentIDAt(monitorID, "public", openedAt)
+}
+
+// StableIncidentIDAt includes location for non-public observations.
+func StableIncidentIDAt(monitorID, locationID string, openedAt time.Time) string {
+	monitorID = strings.TrimSpace(monitorID)
+	locationID = strings.TrimSpace(locationID)
+	ts := openedAt.UTC().Format(timeLayout)
+	if locationID == "" || locationID == "public" {
+		return monitorID + ":" + ts
+	}
+	return monitorID + ":" + locationID + ":" + ts
 }
 
 // StableEventID is unique per incident transition (opened or resolved).
@@ -102,18 +136,26 @@ func ParseIncidentID(id string) (monitorID string, openedAt time.Time, err error
 	if id[i] != ':' {
 		return "", time.Time{}, fmt.Errorf("invalid incident id")
 	}
-	monitorID = strings.TrimSpace(id[:i])
-	if monitorID == "" {
+	prefix := strings.TrimSpace(id[:i])
+	if prefix == "" {
 		return "", time.Time{}, fmt.Errorf("invalid incident id")
 	}
 	openedAt, err = time.Parse(timeLayout, id[i+1:])
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("invalid incident id")
 	}
-	if StableIncidentID(monitorID, openedAt) != id {
-		return "", time.Time{}, fmt.Errorf("invalid incident id")
+	// Public/legacy IDs keep the full monitor prefix, which itself may contain ':'.
+	if StableIncidentID(prefix, openedAt) == id {
+		return prefix, openedAt.UTC(), nil
 	}
-	return monitorID, openedAt.UTC(), nil
+	if j := strings.LastIndex(prefix, ":agent:"); j > 0 {
+		monitorID = prefix[:j]
+		loc := prefix[j+1:]
+		if monitorID != "" && StableIncidentIDAt(monitorID, loc, openedAt) == id {
+			return monitorID, openedAt.UTC(), nil
+		}
+	}
+	return "", time.Time{}, fmt.Errorf("invalid incident id")
 }
 
 // NewOpen builds a validated open incident.
@@ -126,12 +168,30 @@ func NewOpen(monitorID string, openedAt time.Time) (Incident, error) {
 		return Incident{}, fmt.Errorf("openedAt must be set")
 	}
 	openedAt = openedAt.UTC()
+	return NewOpenAt(monitorID, "public", openedAt)
+}
+
+// NewOpenAt builds an open incident for one location scope.
+func NewOpenAt(monitorID, locationID string, openedAt time.Time) (Incident, error) {
+	monitorID = strings.TrimSpace(monitorID)
+	locationID = strings.TrimSpace(locationID)
+	if locationID == "" {
+		locationID = "public"
+	}
+	if monitorID == "" {
+		return Incident{}, fmt.Errorf("monitor id must not be empty")
+	}
+	if openedAt.IsZero() {
+		return Incident{}, fmt.Errorf("openedAt must be set")
+	}
+	openedAt = openedAt.UTC()
 	return Incident{
-		ID:        StableIncidentID(monitorID, openedAt),
-		MonitorID: monitorID,
-		OpenedAt:  openedAt,
-		State:     StateOpen,
-		Version:   1,
+		ID:         StableIncidentIDAt(monitorID, locationID, openedAt),
+		MonitorID:  monitorID,
+		LocationID: locationID,
+		OpenedAt:   openedAt,
+		State:      StateOpen,
+		Version:    1,
 	}, nil
 }
 

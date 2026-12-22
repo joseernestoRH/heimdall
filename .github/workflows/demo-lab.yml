@@ -14,13 +14,19 @@ concurrency:
 jobs:
   demo-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: frontend
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: backend/go.mod
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -39,10 +45,15 @@ jobs:
           npx playwright install --with-deps chromium \
             || npx playwright install chromium
 
-      - name: Build and start Demo Lab
+      - name: Prepare agent PKI and start Demo Lab with agents overlay
         working-directory: infrastructure/local
+        env:
+          HEIMDALL_AGENT_RENEW_THRESHOLD: "0.001"
         run: |
-          docker compose --profile demo up -d --build
+          chmod +x ./agent/setup-lab.sh
+          ./agent/setup-lab.sh
+          docker compose -f docker-compose.yml -f docker-compose.agents.yml \
+            --profile demo --profile agents up -d --build
           echo "waiting for API, console, and seed..."
           for i in $(seq 1 90); do
             api=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' heimdall-api 2>/dev/null || true)
@@ -54,7 +65,8 @@ jobs:
             fi
             sleep 10
           done
-          docker compose --profile demo ps
+          docker compose -f docker-compose.yml -f docker-compose.agents.yml \
+            --profile demo --profile agents ps
           docker logs heimdall-demo-seed || true
           docker logs heimdall-api --tail 120 || true
           docker logs heimdall-web --tail 120 || true
@@ -64,6 +76,7 @@ jobs:
         run: npm run e2e:demo
         env:
           HEIMDALL_E2E_DEMO: "1"
+          HEIMDALL_E2E_AGENTS: "1"
 
       - name: Upload Playwright report and screenshots
         if: always()
@@ -81,11 +94,13 @@ jobs:
         working-directory: infrastructure/local
         run: |
           mkdir -p "$RUNNER_TEMP/demo-lab-logs"
-          docker compose --profile demo ps > "$RUNNER_TEMP/demo-lab-logs/ps.txt" || true
+          docker compose -f docker-compose.yml -f docker-compose.agents.yml \
+            --profile demo --profile agents ps > "$RUNNER_TEMP/demo-lab-logs/ps.txt" || true
           docker logs heimdall-api > "$RUNNER_TEMP/demo-lab-logs/api.txt" 2>&1 || true
           docker logs heimdall-web > "$RUNNER_TEMP/demo-lab-logs/web.txt" 2>&1 || true
           docker logs heimdall-keycloak > "$RUNNER_TEMP/demo-lab-logs/keycloak.txt" 2>&1 || true
           docker logs heimdall-demo-seed > "$RUNNER_TEMP/demo-lab-logs/seed.txt" 2>&1 || true
+          docker logs heimdall-agent-a > "$RUNNER_TEMP/demo-lab-logs/agent.txt" 2>&1 || true
 
       - name: Upload Demo Lab log files
         if: failure()
@@ -99,4 +114,4 @@ jobs:
       - name: Tear down Demo Lab
         if: always()
         working-directory: infrastructure/local
-        run: docker compose --profile demo down -v
+        run: docker compose -f docker-compose.yml -f docker-compose.agents.yml --profile demo --profile agents down -v

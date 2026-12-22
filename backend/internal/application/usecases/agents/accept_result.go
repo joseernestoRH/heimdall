@@ -57,7 +57,7 @@ func (uc *AcceptResult) Execute(ctx context.Context, in AcceptResultInput) (bool
 	if retention <= 0 {
 		retention = 7 * 24 * time.Hour
 	}
-	rec, err := check.NewRecord(job.MonitorID, job.ScheduledAt, res, retention)
+	rec, err := check.NewRecordAt(job.MonitorID, "agent:"+job.AgentID, job.ScheduledAt, res, retention)
 	if err != nil {
 		return false, err
 	}

@@ -250,6 +250,103 @@ func (r *AgentJobRepository) DispatchPrivate(ctx context.Context, in ports.Dispa
 	return job, nil
 }
 
+// EnqueueLocation inserts a pending job for one agent location after ClaimDue.
+func (r *AgentJobRepository) EnqueueLocation(ctx context.Context, in ports.EnqueueLocationInput) (ports.RemoteJob, error) {
+	if err := r.configured(); err != nil {
+		return ports.RemoteJob{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return ports.RemoteJob{}, err
+	}
+	m := in.Monitor
+	agentID := in.AgentID
+	if agentID == "" {
+		return ports.RemoteJob{}, ports.ErrConflict
+	}
+	alias := in.Alias
+	if alias == "" {
+		alias = m.Alias
+	}
+	job := ports.RemoteJob{
+		Job: agent.Job{
+			ID: in.JobID, AgentID: agentID, MonitorID: m.ID, Alias: alias,
+			Version: in.ExpectedVersion, ScheduledAt: in.ScheduledAt, Deadline: in.Deadline,
+			Timeout: m.Timeout,
+		},
+		OwnerID: m.OwnerID,
+		Status:  ports.RemoteJobPending,
+	}
+	deadline := in.Deadline.UTC()
+	item := jobItem{
+		PK: jobPK(job.ID), SK: jobSK,
+		JobID: job.ID, OwnerID: m.OwnerID, AgentID: agentID,
+		MonitorID: m.ID, Alias: alias, Status: string(ports.RemoteJobPending),
+		Version:        in.ExpectedVersion,
+		ScheduledAt:    in.ScheduledAt.UTC().Format(timeLayout),
+		Deadline:       deadline.Format(timeLayout),
+		TimeoutSeconds: int64(m.Timeout / time.Second),
+		AgentKey:       agentKey(m.OwnerID, agentID),
+		StatusSK:       statusSK(ports.RemoteJobPending, in.ScheduledAt, job.ID),
+		DeadlineBucket: deadlineBucketActive,
+		DeadlineSK:     deadlineSK(deadline, job.ID),
+	}
+	jobMap, err := attributevalue.MarshalMap(item)
+	if err != nil {
+		return ports.RemoteJob{}, err
+	}
+	_, err = r.client.TransactWriteItems(ctx, &awsdynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{
+			{ConditionCheck: &types.ConditionCheck{
+				TableName: aws.String(r.monitorsTable),
+				Key:       map[string]types.AttributeValue{attrMonitorID: &types.AttributeValueMemberS{Value: m.ID}},
+				ConditionExpression: aws.String(
+					"attribute_exists(#id) AND #enabled = :true AND #version = :expectedVersion AND ownerId = :owner",
+				),
+				ExpressionAttributeNames: map[string]string{
+					"#id": attrMonitorID, "#enabled": attrEnabled, "#version": attrVersion,
+				},
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":true":            &types.AttributeValueMemberBOOL{Value: true},
+					":expectedVersion": versionAttr(in.ExpectedVersion),
+					":owner":           &types.AttributeValueMemberS{Value: m.OwnerID},
+				},
+			}},
+			{Update: &types.Update{
+				TableName: aws.String(r.agentsTable),
+				Key: map[string]types.AttributeValue{
+					attrAgentPK: &types.AttributeValueMemberS{Value: agentPK(m.OwnerID)},
+					attrAgentSK: &types.AttributeValueMemberS{Value: agentSK(agentID)},
+				},
+				ConditionExpression: aws.String(
+					"attribute_exists(pk) AND (attribute_not_exists(revoked) OR revoked = :false) AND (attribute_not_exists(#open) OR #open < :max)",
+				),
+				UpdateExpression: aws.String("ADD #open :one"),
+				ExpressionAttributeNames: map[string]string{
+					"#open": attrOpenCount,
+				},
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":false": &types.AttributeValueMemberBOOL{Value: false},
+					":max":   &types.AttributeValueMemberN{Value: strconv.Itoa(agent.MaxJobs)},
+					":one":   &types.AttributeValueMemberN{Value: "1"},
+				},
+			}},
+			{Put: &types.Put{
+				TableName:           aws.String(r.agentsTable),
+				Item:                jobMap,
+				ConditionExpression: aws.String("attribute_not_exists(pk)"),
+			}},
+		},
+	})
+	if err != nil {
+		var tx *types.TransactionCanceledException
+		if errors.As(err, &tx) {
+			return ports.RemoteJob{}, ports.ErrConflict
+		}
+		return ports.RemoteJob{}, fmt.Errorf("enqueue location: %w", err)
+	}
+	return job, nil
+}
+
 // LeaseJob marks a pending job leased with a fencing token under agent authz.
 func (r *AgentJobRepository) LeaseJob(ctx context.Context, principal agent.Principal, jobID, fence string, now time.Time) (ports.RemoteJob, error) {
 	if err := r.configured(); err != nil {

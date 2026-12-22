@@ -378,3 +378,66 @@ func TestAgentJobIntegration_PendingExpireDoesNotLeakLeasedCount(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentPresenceIntegration_RecordBeatAndKeepOnUpdate(t *testing.T) {
+	ctx := context.Background()
+	endpoint, terminate := startDynamoDBLocal(t, ctx)
+	defer terminate()
+
+	client, err := ddbadapter.NewClient(ctx, ddbadapter.ClientConfig{
+		Region: "us-east-1", Endpoint: endpoint, AccessKeyID: "local", SecretAccessKey: "local",
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	table := "heimdall-agents-presence-it"
+	if err := ddbadapter.EnsureAgentsTable(ctx, client, table); err != nil {
+		t.Fatalf("agents table: %v", err)
+	}
+	agents := ddbadapter.NewAgentRepository(client, table)
+	now := time.Now().UTC().Truncate(time.Second)
+	st, err := agent.NewState("owner-it", "agent-presence", "edge", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Current = "fp-it"
+	st.Expires = now.Add(2 * time.Hour)
+	if err := agents.Create(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	got, err := agents.Get(ctx, st.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.LastBeat.IsZero() || got.Status(now) != "offline" {
+		t.Fatalf("pre-beat status=%s lastBeat=%v", got.Status(now), got.LastBeat)
+	}
+	if err := agents.RecordPresence(ctx, st.Key, 3, now); err != nil {
+		t.Fatal(err)
+	}
+	got, err = agents.Get(ctx, st.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LastBeat.IsZero() || got.Capacity != 3 || got.Status(now) != "online" {
+		t.Fatalf("after beat status=%s lastBeat=%v cap=%d", got.Status(now), got.LastBeat, got.Capacity)
+	}
+	got.Name = "edge-renamed"
+	if err := agents.Update(ctx, got, got.Revision); err != nil {
+		t.Fatal(err)
+	}
+	got, err = agents.Get(ctx, st.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LastBeat.IsZero() || got.Status(now) != "online" || got.Name != "edge-renamed" {
+		t.Fatalf("update wiped presence status=%s lastBeat=%v name=%s", got.Status(now), got.LastBeat, got.Name)
+	}
+	got.Revoked = true
+	if err := agents.Update(ctx, got, got.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if err := agents.RecordPresence(ctx, st.Key, 1, now.Add(time.Second)); !errors.Is(err, ports.ErrNotFound) {
+		t.Fatalf("revoked presence err=%v", err)
+	}
+}

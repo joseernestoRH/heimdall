@@ -259,11 +259,25 @@ async function restartDynamoDBContainer() {
 }
 
 async function rerunDemoSeed() {
-  await execFileAsync(
-    "docker",
-    ["compose", "--profile", "demo", "run", "--rm", "demo-seed"],
-    { timeout: 180_000, cwd: path.join(process.cwd(), "../infrastructure/local") },
-  );
+  const agents = process.env.HEIMDALL_E2E_AGENTS === "1";
+  const args = agents
+    ? [
+        "compose",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "docker-compose.agents.yml",
+        "--profile",
+        "demo",
+        "--profile",
+        "agents",
+        "run",
+        "--rm",
+        "--no-deps",
+        "demo-seed",
+      ]
+    : ["compose", "--profile", "demo", "run", "--rm", "demo-seed"];
+  await execFileAsync("docker", args, { timeout: 180_000, cwd: path.join(process.cwd(), "../infrastructure/local") });
 }
 
 test.describe("demo lab", () => {

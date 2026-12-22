@@ -12,4 +12,6 @@ Remote dispatch atomically advances the schedule and records durable work. A bou
 
 **Second review:** Never complete a job without the observation in the same transaction (no check-less fallback). ACK only after verifying terminal state **and** check existence. Pass `Principal` into Lease/Commit with fingerprint/revoke/deadline/version conditions. Expire CAS on exact status+fence; protect counters from underflow. Agent runtime reserves pending capacity before accepting work and advertises free slots accounting for queued/running/occupancy.
 
+**T012 carryover — snapshot binding:** Commit authorizes against the job’s snapshotted `monitorVersion` / agent assignment, not a live ConditionCheck on the current monitor row. Concurrent admin rebind/delete does not invalidate an in-flight leased result; see ADR-0012 and `TestCommitSucceedsAfterMonitorRebindSnapshot`.
+
 Polling would be simpler but add latency. Groups would require separate local authorizations and failover semantics. A generic proxy would move private destination control outside the approved network. No broker or distributed scheduling is introduced. See [budgets and exercises](../operations/t011-learning-modules.md).

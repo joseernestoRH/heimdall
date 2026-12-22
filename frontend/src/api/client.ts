@@ -14,6 +14,8 @@ import {
   monitorSchema,
   monitorSummarySchema,
   overviewSchema,
+  secretListSchema,
+  secretSchema,
   type IncidentStatusFilter,
   type MonitorInput,
   type MonitorPatch,
@@ -31,6 +33,7 @@ export interface PageParams {
 export interface CheckRange extends PageParams {
   from?: string;
   to?: string;
+  locationId?: string;
 }
 
 const EXPECTED_OWNER_HEADER = "X-Heimdall-Expected-Owner";
@@ -158,7 +161,7 @@ export function createApiClient(ownerId: string, fetchImpl: typeof fetch = (...a
     listChecks: (id: string, r: CheckRange, signal?: AbortSignal) =>
       request(
         checkListSchema,
-        `/monitors/${enc(id)}/checks${query({ limit: r.limit, cursor: r.cursor, from: r.from, to: r.to })}`,
+        `/monitors/${enc(id)}/checks${query({ limit: r.limit, cursor: r.cursor, from: r.from, to: r.to, locationId: r.locationId })}`,
         { signal },
       ),
     getSummary: (id: string, window: TimeWindow, signal?: AbortSignal) =>
@@ -176,6 +179,11 @@ export function createApiClient(ownerId: string, fetchImpl: typeof fetch = (...a
         signal,
       }),
     getIncident: (id: string, signal?: AbortSignal) => request(incidentDetailSchema, `/incidents/${enc(id)}`, { signal }),
+    listSecrets: (signal?: AbortSignal) => request(secretListSchema, "/secrets", { signal }),
+    createSecret: (name: string, value: string) => request(secretSchema, "/secrets", { method: "POST", body: { name, value } }),
+    deleteSecret: async (id: string, version: number) => {
+      await send(`/secrets/${enc(id)}`, { method: "DELETE", ifMatch: version });
+    },
   };
 }
 

@@ -9,11 +9,14 @@ BACKEND="$(CDPATH= cd -- "$ROOT/../../backend" && pwd)"
 if [ ! -f "$PKI/ca.crt" ]; then
   echo "generating lab CA into $PKI"
   (cd "$BACKEND" && go run -tags demolab ./cmd/heimdall-lab-ca --dir "$PKI")
-  chmod 700 "$PKI"
-  chmod 600 "$PKI"/*.key
+  chmod 755 "$PKI"
+  # Demo Lab API/agent run as 65532; bind-mounted keys must be readable there.
+  chmod 644 "$PKI"/*.key
   chmod 644 "$PKI"/*.crt
 else
   echo "lab PKI already present: $PKI"
+  chmod 755 "$PKI"
+  chmod 644 "$PKI"/*.key "$PKI"/*.crt
 fi
 
 cat <<EOF

@@ -52,14 +52,14 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 	switch t.Action {
 	case incident.ActionNone:
 	case incident.ActionOpen:
-		if _, ok := r.openByMon[t.Incident.MonitorID]; ok {
+		if _, ok := r.openByMon[monitorID]; ok {
 			return ports.ErrConflict
 		}
 		if _, ok := r.incidents[t.Incident.ID]; ok {
 			return ports.ErrConflict
 		}
 	case incident.ActionResolve:
-		curID, ok := r.openByMon[t.Incident.MonitorID]
+		curID, ok := r.openByMon[monitorID]
 		if !ok || curID != t.Incident.ID {
 			return ports.ErrConflict
 		}
@@ -79,10 +79,10 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 	switch t.Action {
 	case incident.ActionOpen:
 		r.incidents[t.Incident.ID] = t.Incident
-		r.openByMon[t.Incident.MonitorID] = t.Incident.ID
+		r.openByMon[monitorID] = t.Incident.ID
 	case incident.ActionResolve:
 		r.incidents[t.Incident.ID] = t.Incident
-		delete(r.openByMon, t.Incident.MonitorID)
+		delete(r.openByMon, monitorID)
 	}
 	if t.Action != incident.ActionNone && t.Enqueue {
 		r.events[t.Event.ID] = t.Event

@@ -1,0 +1,360 @@
+{
+  "work_units": [
+    {
+      "id": "WU-001",
+      "title": "Bound typed probe timeouts",
+      "module": "backend",
+      "tasks": [
+        "T001",
+        "T002",
+        "T003",
+        "T004",
+        "T005",
+        "T006",
+        "T007",
+        "T008",
+        "T009",
+        "T010",
+        "T011"
+      ],
+      "requirements": [
+        "FR-002",
+        "FR-008",
+        "FR-009",
+        "FR-010",
+        "FR-011",
+        "NFR-001",
+        "NFR-002",
+        "NFR-004"
+      ],
+      "depends_on": [],
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/http/duration.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/duration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/probe_dto.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/monitors.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/t012_api_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/probe/spec.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/probe/spec_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/monitor/monitor.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/create_monitor.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/update_monitor.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/create_monitor_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/run_due_check.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/run_due_check_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/scheduler/scheduler.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/scheduler/scheduler_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/synthprobe/tcp.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/synthprobe/dns.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/synthprobe/tls.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/synthprobe/http_assert.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/synthprobe/multi_step.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/synthprobe/registry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/synthprobe/probes_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing timeout regression tests first",
+        "Reject negative, overflow and over-budget nested timeouts on create and PATCH",
+        "Default omitted nested timeouts to the monitor timeout",
+        "Cap typed execution, cancellation and scheduler worker release",
+        "Publish nested timeout bounds in OpenAPI"
+      ],
+      "acceptance": [
+        "Create or PATCH with a nested timeout above the monitor timeout is rejected",
+        "Negative or overflowing nested timeoutSeconds are rejected before conversion",
+        "Omitted nested timeouts inherit the monitor timeout",
+        "A canceled or expired typed probe releases the scheduler worker"
+      ],
+      "tests": [
+        "backend/internal/domain/probe/spec_test.go",
+        "backend/internal/adapters/inbound/http/t012_api_test.go",
+        "backend/internal/adapters/inbound/http/duration_test.go",
+        "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+        "backend/internal/application/usecases/create_monitor_test.go",
+        "backend/internal/application/usecases/run_due_check_test.go",
+        "backend/internal/adapters/inbound/scheduler/scheduler_test.go",
+        "backend/internal/adapters/outbound/synthprobe/probes_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-002",
+      "title": "Isolate location summaries after rebind",
+      "module": "backend",
+      "tasks": [
+        "T012",
+        "T013",
+        "T014"
+      ],
+      "requirements": [
+        "FR-012",
+        "FR-013",
+        "FR-015",
+        "FR-016",
+        "NFR-002"
+      ],
+      "depends_on": [],
+      "files": [
+        {
+          "path": "backend/internal/application/usecases/monitor_checks.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/monitor_checks_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/overview.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/overview_test.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing rebind and removal summary tests first",
+        "Resolve current status per currently configured location, independent of the statistics window",
+        "Keep overview rows on the same isolated summary path",
+        "Preserve owner checks and bounded reads"
+      ],
+      "acceptance": [
+        "After reducing to one location, current status and statistics ignore retained checks from removed locations",
+        "Current status does not change when only the statistics window changes",
+        "A missing observation at the remaining location does not inherit another location's older result",
+        "Summary and overview reads remain owner-scoped and bounded"
+      ],
+      "tests": [
+        "backend/internal/application/usecases/monitor_checks_test.go",
+        "backend/internal/application/usecases/overview_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-003",
+      "title": "Isolate location charts and history UI",
+      "module": "frontend",
+      "tasks": [
+        "T015",
+        "T016",
+        "T017"
+      ],
+      "requirements": [
+        "FR-012",
+        "FR-014",
+        "FR-015"
+      ],
+      "depends_on": [
+        "WU-002"
+      ],
+      "files": [
+        {
+          "path": "frontend/src/api/client.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/queryKeys.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/shared/queries.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/shared/SeriesPanel.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/components/charts/adapters.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/components/charts/adapters.test.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/monitor-detail/MonitorDetailPage.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/monitor-detail/MonitorDetailPage.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/monitor-detail/ChecksTable.tsx",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Request check series per currently configured location",
+        "Render one chart or timeline series per current location",
+        "Keep labeled history rows from removed locations out of current charts",
+        "After reduce-to-one, show the remaining location summary rather than mixed top-level stats"
+      ],
+      "acceptance": [
+        "Latency and outcome charts never join samples from different locations",
+        "A remaining single location shows that location's isolated summary",
+        "History can still show labeled rows from a removed location"
+      ],
+      "tests": [
+        "frontend/src/features/monitor-detail/MonitorDetailPage.test.tsx",
+        "frontend/src/components/charts/adapters.test.ts"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-004",
+      "title": "Document and regress T012 corrections",
+      "module": "backend",
+      "tasks": [
+        "T018",
+        "T019",
+        "T020",
+        "T021"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-003",
+        "FR-004",
+        "FR-005",
+        "FR-006",
+        "FR-007",
+        "FR-016",
+        "FR-017",
+        "NFR-001",
+        "NFR-003"
+      ],
+      "depends_on": [
+        "WU-001",
+        "WU-003"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/outbound/synthprobe/probes_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/t012_api_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t012-ac-evidence.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0012-advanced-synthetics.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "specs/012-advanced-synthetics/spec.md",
+          "action": "modify"
+        },
+        {
+          "path": "specs/012-advanced-synthetics/plan.md",
+          "action": "modify"
+        },
+        {
+          "path": "specs/012-advanced-synthetics/security.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Re-run original T012 protocol, secret, SSRF and location regression",
+        "Update evidence with measured results only",
+        "Update ADR, handbook and security notes for timeout and location isolation"
+      ],
+      "acceptance": [
+        "Original AC-01 through AC-05 remain evidenced",
+        "T011 carryover evidence remains recorded",
+        "Handbook and evidence describe bounded timeouts and location isolation after rebind"
+      ],
+      "tests": [
+        "backend/internal/adapters/outbound/synthprobe/probes_test.go",
+        "backend/internal/adapters/inbound/http/t012_api_test.go"
+      ],
+      "status": "done"
+    }
+  ],
+  "approval": {
+    "at": "2026-12-22T21:45:18+00:00",
+    "digest": "a9904c1fc3fb269dde45cc6eed198eae39f4e6f04b9bdf4a7eeb07636af694de"
+  }
+}

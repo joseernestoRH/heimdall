@@ -76,6 +76,7 @@ export async function loadSeries(
   maxPages: number,
   signal: AbortSignal,
   rangeUtc?: UtcRange,
+  locationId?: string,
 ): Promise<LoadedSeries> {
   const to = rangeUtc?.toMs ?? Date.now();
   const from = rangeUtc?.fromMs ?? to - WINDOW_MS[window];
@@ -84,7 +85,11 @@ export async function loadSeries(
   let cursor = "";
   let pages = 0;
   do {
-    const page = await api.listChecks(monitorId, { ...range, limit: CHECK_PAGE_SIZE, cursor: cursor || undefined }, signal);
+    const page = await api.listChecks(
+      monitorId,
+      { ...range, limit: CHECK_PAGE_SIZE, cursor: cursor || undefined, locationId },
+      signal,
+    );
     checks.push(...page.items);
     cursor = page.nextCursor;
     pages++;
@@ -106,12 +111,13 @@ export function useLatencySeriesQuery(
   window: TimeWindow,
   maxPages: number,
   rangeUtc?: UtcRange,
+  locationId?: string,
 ) {
   const { ownerId, api, switching } = useIdentity();
   const rangeKey = rangeUtc ? `${rangeUtc.fromMs}:${rangeUtc.toMs}` : "live";
   return useQuery({
-    queryKey: [...queryKeys.series(ownerId, monitorId ?? "", window, maxPages), rangeKey],
-    queryFn: ({ signal }) => loadSeries(api, monitorId ?? "", window, maxPages, signal, rangeUtc),
+    queryKey: [...queryKeys.series(ownerId, monitorId ?? "", window, maxPages, locationId ?? ""), rangeKey],
+    queryFn: ({ signal }) => loadSeries(api, monitorId ?? "", window, maxPages, signal, rangeUtc, locationId),
     enabled: Boolean(monitorId) && !switching,
     ...pollingOptions,
   });

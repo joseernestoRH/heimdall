@@ -1,0 +1,69 @@
+version: 1
+
+project:
+  name: Heimdall
+  description: Infrastructure-agnostic monitoring and observability platform.
+
+architecture:
+  style: hexagonal
+  rules:
+    - Domain and application layers must remain independent of infrastructure.
+    - Infrastructure adapters must depend on application ports.
+    - AWS and DynamoDB must not be dependencies of the domain.
+    - Preserve deployment portability.
+
+paths:
+  specs: specs
+  docs: docs
+
+modules:
+  - name: backend
+    path: backend
+    profiles: [go]
+    commands:
+      build: go build ./...
+      lint: go vet ./...
+      test:
+        - go test ./...
+        - go test -race ./...
+
+  - name: frontend
+    path: frontend
+    profiles: [nextjs, typescript]
+    commands:
+      build: npm run build
+      lint: npm run lint
+      typecheck: npm run typecheck
+      test: npm test
+      e2e: npm run e2e
+
+adaptive:
+  preference: auto
+  sensitive_paths:
+    - infrastructure
+    - .github/workflows
+    - docs/api/openapi.yaml
+
+quality:
+  require_tests: true
+  require_code_review: true
+  require_acceptance_criteria: true
+
+git:
+  base_branch: main
+  create_branch: false
+  commit_convention: conventional
+  pull_request: true
+
+context:
+  max_tokens: 4000
+  max_bytes: 65536
+  max_files: 20
+  snippet_lines: 40
+
+metrics:
+  enabled: true
+
+integrations:
+  cursor:
+    enabled: true

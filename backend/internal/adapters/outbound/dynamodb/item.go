@@ -1,6 +1,7 @@
 package dynamodb
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 )
 
 const (
@@ -29,6 +31,8 @@ const (
 	attrNextCheckAt     = "nextCheckAt"
 	attrDueBucket       = "dueBucket"
 	attrDueSK           = "dueSk"
+	attrProbeSpec       = "probeSpec"
+	attrLocations       = "locations"
 
 	ownerCreatedAtIndex = "ownerId-createdAt-index"
 	dueNextCheckAtIndex = "due-nextCheckAt-index"
@@ -54,6 +58,8 @@ type monitorItem struct {
 	NextCheckAt     *string `dynamodbav:"nextCheckAt,omitempty"`
 	DueBucket       *string `dynamodbav:"dueBucket,omitempty"`
 	DueSK           *string `dynamodbav:"dueSk,omitempty"`
+	ProbeSpec       *string `dynamodbav:"probeSpec,omitempty"`
+	Locations       *string `dynamodbav:"locations,omitempty"`
 }
 
 func toItem(m monitor.Monitor) monitorItem {
@@ -82,6 +88,18 @@ func toItem(m monitor.Monitor) monitorItem {
 		item.DueBucket = &bucket
 		item.DueSK = &dueSK
 	}
+	if m.Probe.Type != "" {
+		if b, err := json.Marshal(m.Probe); err == nil {
+			s := string(b)
+			item.ProbeSpec = &s
+		}
+	}
+	if len(m.Locations) > 0 {
+		if b, err := json.Marshal(m.Locations); err == nil {
+			s := string(b)
+			item.Locations = &s
+		}
+	}
 	return item
 }
 
@@ -102,6 +120,19 @@ func fromItem(item monitorItem) (monitor.Monitor, error) {
 		}
 	}
 
+	var ps probe.Spec
+	if item.ProbeSpec != nil && *item.ProbeSpec != "" {
+		if err := json.Unmarshal([]byte(*item.ProbeSpec), &ps); err != nil {
+			return monitor.Monitor{}, fmt.Errorf("parse probeSpec: %w", err)
+		}
+	}
+	var locs []probe.Location
+	if item.Locations != nil && *item.Locations != "" {
+		if err := json.Unmarshal([]byte(*item.Locations), &locs); err != nil {
+			return monitor.Monitor{}, fmt.Errorf("parse locations: %w", err)
+		}
+	}
+
 	return monitor.NewMonitor(monitor.NewMonitorInput{
 		ID:          item.MonitorID,
 		OwnerID:     item.OwnerID,
@@ -117,6 +148,8 @@ func fromItem(item monitorItem) (monitor.Monitor, error) {
 		CreatedAt:   createdAt,
 		UpdatedAt:   updatedAt,
 		Version:     item.Version,
+		Probe:       ps,
+		Locations:   locs,
 	})
 }
 

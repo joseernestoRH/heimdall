@@ -42,7 +42,8 @@ func EvaluateFor(monitorID string, open *Incident, streak Streak, th Thresholds,
 		if streak.Failures < th.OpenAfter {
 			return Decision{Action: ActionNone}, nil
 		}
-		inc, err := NewOpen(monitorID, now)
+		realID, loc := SplitLocationScope(monitorID)
+		inc, err := NewOpenAt(realID, loc, now)
 		if err != nil {
 			return Decision{}, err
 		}

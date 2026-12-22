@@ -270,7 +270,7 @@ func (uc *GetOverview) row(ctx context.Context, m monitor.Monitor, window time.D
 	if err != nil {
 		return OverviewRow{}, err
 	}
-	recent := records
+	recent := currentLocationRecords(m, records)
 	if len(recent) > uc.limits.RecentChecks {
 		recent = recent[:uc.limits.RecentChecks]
 	}
@@ -296,6 +296,24 @@ func (uc *GetOverview) row(ctx context.Context, m monitor.Monitor, window time.D
 		return OverviewRow{}, err
 	}
 	return row, nil
+}
+
+func currentLocationRecords(m monitor.Monitor, records []check.Record) []check.Record {
+	allowed := map[string]struct{}{}
+	for _, loc := range m.EffectiveLocations() {
+		allowed[loc.ID()] = struct{}{}
+	}
+	out := make([]check.Record, 0, len(records))
+	for _, rec := range records {
+		loc := rec.LocationID
+		if loc == "" {
+			loc = "public"
+		}
+		if _, ok := allowed[loc]; ok {
+			out = append(out, rec)
+		}
+	}
+	return out
 }
 
 // deadlineRow reports a monitor the request budget could not reach for summary.
