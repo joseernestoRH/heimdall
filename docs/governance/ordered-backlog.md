@@ -23,15 +23,15 @@
 | **T009** | [#10](https://github.com/joseernestoRH/heimdall/issues/10) | React dashboard and monitor management | T004, T007; T008 for incident UI |
 | **T010** | [#11](https://github.com/joseernestoRH/heimdall/issues/11) | Production readiness, security and AWS deployment planning | T001–T009 and explicit review |
 
-## Post-MVP — T011–T021 (planned)
+## Post-MVP — T011–T021
 
-[Epic #18](https://github.com/joseernestoRH/heimdall/issues/18) requires review of this backlog and the [roadmap](../roadmap.md) before T011 implementation. Local MVP acceptance is complete. Before coding, refine the selected issue's quantitative limits and learning material where needed, resolve open decisions and obtain approval for its implementation plan.
+[Epic #18](https://github.com/joseernestoRH/heimdall/issues/18) tracks delivery of this backlog and the [roadmap](../roadmap.md). Local MVP acceptance is complete. T011 and T012 have been accepted; T013 is the next authorized task for Sindri discovery and planning. Before coding, refine the selected issue's quantitative limits and learning material where needed, resolve open decisions and obtain approval for its implementation plan.
 
 | Task order | Priority | GitHub issue | Dependencies from the issue |
 | --- | --- | --- | --- |
-| **T011** | P0 | [#24 Private Monitoring Agents](https://github.com/joseernestoRH/heimdall/issues/24) | T010 |
-| **T012** | P0 | [#25 Advanced Synthetic Monitoring](https://github.com/joseernestoRH/heimdall/issues/25) — in review on `feat/t012-synthetics` / PR #37; not accepted | T011 |
-| **T013** | P0 | [#26 OpenTelemetry Ingestion Platform](https://github.com/joseernestoRH/heimdall/issues/26) | T010; T012 accepted in sequence |
+| **T011** | P0 | [#24 Private Monitoring Agents](https://github.com/joseernestoRH/heimdall/issues/24) — accepted, [PR #36 merged](https://github.com/joseernestoRH/heimdall/pull/36) | T010 |
+| **T012** | P0 | [#25 Advanced Synthetic Monitoring](https://github.com/joseernestoRH/heimdall/issues/25) — accepted 2026-12-26, [PR #37 merged](https://github.com/joseernestoRH/heimdall/pull/37) | T011 |
+| **T013** | P0 | [#26 OpenTelemetry Ingestion Platform](https://github.com/joseernestoRH/heimdall/issues/26) — next; authorized for discovery/plan | T010; T012 accepted in sequence |
 | **T014** | P0 | [#27 Application Performance Monitoring](https://github.com/joseernestoRH/heimdall/issues/27) | T013 |
 | **T015** | P1 | [#28 Infrastructure & Kubernetes Monitoring](https://github.com/joseernestoRH/heimdall/issues/28) | T013; T014 accepted in sequence |
 | **T016** | P1 | [#29 Distributed Tracing & Service Maps](https://github.com/joseernestoRH/heimdall/issues/29) | T013, T014 |
