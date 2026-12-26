@@ -16,6 +16,7 @@ type incidentResponse struct {
 	ID          string  `json:"id"`
 	MonitorID   string  `json:"monitorId"`
 	MonitorName *string `json:"monitorName"`
+	LocationID  string  `json:"locationId"`
 	State       string  `json:"state"`
 	OpenedAt    string  `json:"openedAt"`
 	ResolvedAt  *string `json:"resolvedAt"`
@@ -169,10 +170,11 @@ func (s *Server) handleMonitorIncidents(w stdhttp.ResponseWriter, r *stdhttp.Req
 
 func toIncidentResponse(inc incident.Incident, monitorName string) incidentResponse {
 	resp := incidentResponse{
-		ID:        inc.ID,
-		MonitorID: inc.MonitorID,
-		State:     string(inc.State),
-		OpenedAt:  inc.OpenedAt.UTC().Format(time.RFC3339Nano),
+		ID:         inc.ID,
+		MonitorID:  inc.MonitorID,
+		LocationID: incidentLocationID(inc.LocationID),
+		State:      string(inc.State),
+		OpenedAt:   inc.OpenedAt.UTC().Format(time.RFC3339Nano),
 	}
 	if monitorName != "" {
 		resp.MonitorName = &monitorName
@@ -184,6 +186,14 @@ func toIncidentResponse(inc incident.Incident, monitorName string) incidentRespo
 		resp.DurationSeconds = &d
 	}
 	return resp
+}
+
+func incidentLocationID(locationID string) string {
+	locationID = strings.TrimSpace(locationID)
+	if locationID == "" {
+		return "public"
+	}
+	return locationID
 }
 
 func writeIncidentError(w stdhttp.ResponseWriter, err error) {

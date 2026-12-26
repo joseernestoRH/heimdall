@@ -114,6 +114,29 @@ describe("OverviewPage", () => {
     expect(screen.getAllByText("3 monitors in this page · more exist").length).toBeGreaterThan(0);
   });
 
+  it("shows an unknown incident state on the health matrix when the lookup is incomplete", async () => {
+    stubBackground();
+    server.use(
+      http.get(`${API}/overview`, () =>
+        HttpResponse.json(
+          overviewFixture([
+            rowFixture({
+              monitor: monitorFixture({ id: "unk-inc", name: "Checkout" }),
+              openIncident: null,
+              openIncidentKnown: false,
+            }),
+          ]),
+        ),
+      ),
+    );
+    renderWithProviders(<OverviewPage />);
+    const table = await screen.findByRole("table", { name: /Service health/ });
+    const row = within(table).getByRole("link", { name: "Checkout" }).closest("tr");
+    expect(row).not.toBeNull();
+    expect(within(row as HTMLElement).getByText("Incident status unknown")).toBeInTheDocument();
+    expect(within(row as HTMLElement).queryByRole("link", { name: /Open incident on Checkout/ })).not.toBeInTheDocument();
+  });
+
   it("shows unknown and unmeasured rows truthfully", async () => {
     stubBackground();
     server.use(http.get(`${API}/overview`, () => HttpResponse.json(overviewFixture(rows))));

@@ -974,6 +974,9 @@ components:
           properties:
             id: {type: string}
             openedAt: {type: string, format: date-time}
+            locationId:
+              type: string
+              description: Location that opened the incident. Empty or omitted means public.
         openIncidentKnown:
           type: boolean
           description: False when the open-incident lookup did not complete; null openIncident then must not be read as "no incident"
@@ -1054,6 +1057,9 @@ components:
           type: string
           nullable: true
           description: Null when the monitor was deleted (incidents outlive monitors)
+        locationId:
+          type: string
+          description: Location that opened the incident. Empty or omitted on legacy reads means public.
         state: {type: string, enum: [open, resolved]}
         openedAt: {type: string, format: date-time}
         resolvedAt: {type: string, format: date-time, nullable: true}
@@ -1090,6 +1096,9 @@ components:
         id: {type: string}
         monitorId: {type: string}
         monitorName: {type: string, nullable: true}
+        locationId:
+          type: string
+          description: Location that opened the incident. Empty or omitted on legacy reads means public.
         state: {type: string, enum: [open, resolved]}
         openedAt: {type: string, format: date-time}
         resolvedAt: {type: string, format: date-time, nullable: true}

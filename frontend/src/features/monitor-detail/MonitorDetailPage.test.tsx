@@ -33,7 +33,7 @@ interface ChecksCall {
 }
 
 /** Serves every detail endpoint; the checks table gets two pages. */
-function serveDetail(summary: MonitorSummary, opts: { checks?: Check[]; monitor?: ReturnType<typeof monitorFixture> } = {}) {
+function serveDetail(summary: MonitorSummary, opts: { checks?: Check[]; monitor?: ReturnType<typeof monitorFixture>; incidents?: ReturnType<typeof incidentFixture>[] } = {}) {
   const calls: ChecksCall[] = [];
   const seriesCalls: Array<string | null> = [];
   server.use(
@@ -46,7 +46,7 @@ function serveDetail(summary: MonitorSummary, opts: { checks?: Check[]; monitor?
       return HttpResponse.json({
         monitorId: "m1",
         window: { duration: window, from: "2026-12-14T12:00:00Z", to: T0 },
-        items: [incidentFixture()],
+        items: opts.incidents ?? [incidentFixture()],
         complete: true,
         nextCursor: "",
       });
@@ -222,5 +222,69 @@ describe("MonitorDetailPage", () => {
     await waitFor(() => expect(seriesCalls).toContain("public"));
     expect(seriesCalls.every((id) => id === "public")).toBe(true);
     expect(await screen.findByText(/retained checks in the window for public/)).toBeInTheDocument();
+  });
+
+  it("overlays only the chart location's incidents and labels retained incident history", async () => {
+    serveDetail(
+      summaryFixture({
+        locations: [
+          {
+            locationId: "public",
+            status: "healthy",
+            statusResolution: "resolved",
+            latestCheck: checkFixture({ locationId: "public" }),
+            coverage: coverageFixture(),
+            samples: { eligible: 1, healthy: 1, unhealthy: 0, excluded: 0 },
+            uptimeRatio: 1,
+            latencyMs: latencyFixture,
+          },
+          {
+            locationId: "agent:agent-a",
+            status: "unhealthy",
+            statusResolution: "resolved",
+            latestCheck: checkFixture({ locationId: "agent:agent-a", outcome: "unhealthy", failureReason: "timeout", statusCode: null }),
+            coverage: coverageFixture(),
+            samples: { eligible: 1, healthy: 0, unhealthy: 1, excluded: 0 },
+            uptimeRatio: 0,
+            latencyMs: null,
+          },
+        ],
+      }),
+      {
+        monitor: monitorFixture({
+          locations: [
+            { type: "public" },
+            { type: "agent", agentId: "agent-a", alias: "private-health" },
+          ],
+        }),
+        checks: [
+          checkFixture({ id: "pub", locationId: "public" }),
+          checkFixture({ id: "agent", locationId: "agent:agent-a", outcome: "unhealthy", failureReason: "timeout", statusCode: null }),
+        ],
+        incidents: [
+          incidentFixture({ id: "pub-inc", locationId: "public", openedAt: "2026-12-15T10:00:00Z" }),
+          incidentFixture({ id: "agent-inc", locationId: "agent:agent-a", openedAt: "2026-12-15T11:00:00Z", state: "open", resolvedAt: null, durationSeconds: null }),
+        ],
+      },
+    );
+    render();
+    expect(await screen.findByText(/retained checks in the window for public/)).toBeInTheDocument();
+    expect(screen.getByText("Dec 15, 10:00 UTC")).toBeInTheDocument();
+    expect(screen.getByText("Dec 15, 11:00 UTC")).toBeInTheDocument();
+    const latency = (await screen.findByText("Latency")).closest("section")!;
+    const publicChart = within(latency).getByText("public").closest("div")!;
+    expect(within(publicChart).getByText("Dec 15, 10:00 UTC")).toBeInTheDocument();
+    expect(within(publicChart).queryByText("Dec 15, 11:00 UTC")).not.toBeInTheDocument();
+    const incidents = (await screen.findByText("Incidents in window")).closest("section")!;
+    expect(within(incidents).getAllByText(/agent:agent-a/).length).toBeGreaterThan(0);
+    expect(within(incidents).getByText("pub-inc · public")).toBeInTheDocument();
+    expect(within(incidents).getByText("agent-inc · agent:agent-a")).toBeInTheDocument();
+  });
+
+  it("labels a legacy window incident without location as public", async () => {
+    const { locationId: _omit, ...legacy } = incidentFixture({ id: "legacy-inc" });
+    serveDetail(summaryFixture(), { incidents: [legacy as ReturnType<typeof incidentFixture>] });
+    render();
+    expect(await screen.findByText("legacy-inc · public")).toBeInTheDocument();
   });
 });

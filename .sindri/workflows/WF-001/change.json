@@ -51,7 +51,7 @@
     "hash": "88926308b606bdd2b203929b231fc1810e0bcd7144d8c2131e74870a2f96b48a",
     "source": "builtin"
   },
-  "stage": "validate",
+  "stage": "review",
   "objective": "Resume Heimdall T012 on feat/t012-synthetics and correct the two remaining P1 review findings on PR 37: bounded typed-probe timeouts and location isolation after location removal or reassignment. Reuse specs/012-advanced-synthetics. Do not merge, deploy, or start T013.",
   "acceptance": [],
   "paths": [

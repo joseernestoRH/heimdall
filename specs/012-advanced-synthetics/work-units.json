@@ -351,10 +351,402 @@
         "backend/internal/adapters/inbound/http/t012_api_test.go"
       ],
       "status": "done"
+    },
+    {
+      "id": "WU-005",
+      "title": "Attribute incident reads to locations",
+      "module": "backend",
+      "tasks": [
+        "T022",
+        "T023",
+        "T024",
+        "T025",
+        "T026"
+      ],
+      "requirements": [
+        "FR-018",
+        "FR-021",
+        "FR-022",
+        "FR-023",
+        "FR-024",
+        "NFR-002",
+        "NFR-005"
+      ],
+      "depends_on": [],
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/http/incidents.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/incidents_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/overview.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/overview.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/overview_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing incident locationId and overview attribution tests first",
+        "Include location identity on incident and overview read DTOs",
+        "Query open incidents for currently configured locations only",
+        "Keep one overview openIncident field and return the oldest current incident",
+        "Mark incomplete current-location reads unknown instead of none"
+      ],
+      "acceptance": [
+        "Incident reads include locationId; empty or omitted location means public",
+        "Public healthy plus agent incident reports the agent incident on overview",
+        "A removed location's open incident is not the remaining location's current incident",
+        "A legacy single public monitor keeps previous open-incident behavior",
+        "An incomplete current-location read is not reported as no open incident"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/http/incidents_test.go",
+        "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+        "backend/internal/application/usecases/overview_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-006",
+      "title": "Filter and label location incidents in UI",
+      "module": "frontend",
+      "tasks": [
+        "T027",
+        "T028",
+        "T029",
+        "T030"
+      ],
+      "requirements": [
+        "FR-018",
+        "FR-019",
+        "FR-020",
+        "NFR-005"
+      ],
+      "depends_on": [
+        "WU-005"
+      ],
+      "files": [
+        {
+          "path": "frontend/src/api/schemas.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/test/fixtures.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/components/charts/adapters.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/components/charts/adapters.test.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/shared/SeriesPanel.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/monitor-detail/MonitorDetailPage.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/monitor-detail/MonitorDetailPage.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/components/charts/IncidentTimeline.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/incidents/IncidentsPage.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/incidents/IncidentDetailPage.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/incidents/IncidentsPage.test.tsx",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing per-location marker and labeled-history tests first",
+        "Accept incident locationId and treat missing values as public",
+        "Overlay only the chart location's incidents",
+        "Label retained incident history, including removed locations"
+      ],
+      "acceptance": [
+        "A public chart does not show an agent incident marker",
+        "Retained incidents from a removed location stay labeled in history",
+        "Legacy incident payloads without locationId still parse as public"
+      ],
+      "tests": [
+        "frontend/src/features/monitor-detail/MonitorDetailPage.test.tsx",
+        "frontend/src/components/charts/adapters.test.ts",
+        "frontend/src/features/incidents/IncidentsPage.test.tsx"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-007",
+      "title": "Document and regress incident attribution",
+      "module": "backend",
+      "tasks": [
+        "T031",
+        "T032"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-007",
+        "FR-016",
+        "FR-024",
+        "NFR-001",
+        "NFR-003"
+      ],
+      "depends_on": [
+        "WU-005",
+        "WU-006"
+      ],
+      "files": [
+        {
+          "path": "docs/operations/t012-ac-evidence.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0012-advanced-synthetics.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "specs/012-advanced-synthetics/spec.md",
+          "action": "modify"
+        },
+        {
+          "path": "specs/012-advanced-synthetics/plan.md",
+          "action": "modify"
+        },
+        {
+          "path": "specs/012-advanced-synthetics/security.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Update ADR, handbook, security notes and this specification",
+        "Record measured incident-attribution evidence only",
+        "Re-run original T012, timeout and check-summary regression"
+      ],
+      "acceptance": [
+        "Original AC-01 through AC-05 remain evidenced",
+        "Timeout and check-summary corrections remain evidenced",
+        "Handbook and evidence describe location-attributed incidents"
+      ],
+      "tests": [
+        "backend/internal/application/usecases/overview_test.go",
+        "backend/internal/adapters/inbound/http/incidents_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-008",
+      "title": "Prove protocol, deadline and denied-dial fixtures",
+      "module": "backend",
+      "tasks": [
+        "T033",
+        "T034",
+        "T035",
+        "T036"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-005",
+        "NFR-003"
+      ],
+      "depends_on": [
+        "WU-001",
+        "WU-004"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/outbound/synthprobe/probes_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/synthprobe/tls.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Add valid and invalid TLS-expiry fixtures",
+        "Classify a verified expired certificate handshake as tls_expiry",
+        "Add invalid HTTP-assert status, header and JSON fixtures",
+        "Add a multi-step total-deadline regression including a monitor timeout below 60 seconds",
+        "Add multi-step denied-destination counting-dialer tests including a later step"
+      ],
+      "acceptance": [
+        "TLS-expiry fixtures classify valid, expired and soon-to-expire certificates accurately",
+        "HTTP 200 with a mismatched assertion is a semantic failure",
+        "A multi-step check stops at the lesser of 60 seconds and the monitor timeout",
+        "A denied multi-step destination produces zero dials"
+      ],
+      "tests": [
+        "backend/internal/adapters/outbound/synthprobe/probes_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-009",
+      "title": "Assert location identity on monitor-window incident reads",
+      "module": "backend",
+      "tasks": [
+        "T037"
+      ],
+      "requirements": [
+        "FR-018",
+        "NFR-005"
+      ],
+      "depends_on": [
+        "WU-005"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/http/incidents_test.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Assert locationId on monitor-window incident items",
+        "Assert a legacy empty window location reads as public"
+      ],
+      "acceptance": [
+        "Monitor-window incident reads include locationId",
+        "An empty stored window location is returned as public"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/http/incidents_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-010",
+      "title": "Show unknown overview incidents and identity labels",
+      "module": "frontend",
+      "tasks": [
+        "T038",
+        "T039",
+        "T040"
+      ],
+      "requirements": [
+        "FR-020",
+        "FR-022"
+      ],
+      "depends_on": [
+        "WU-006"
+      ],
+      "files": [
+        {
+          "path": "frontend/src/features/shared/HealthMatrix.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/overview/OverviewPage.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/monitor-detail/MonitorDetailPage.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/monitor-detail/MonitorDetailPage.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/incidents/IncidentsPage.test.tsx",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Show an explicit unknown incident state on overview matrix rows",
+        "Label each monitor-window incident with identity and location",
+        "Assert incident-detail location labels for public, agent and legacy payloads"
+      ],
+      "acceptance": [
+        "An incomplete overview incident lookup is not shown as no open incident on the health matrix",
+        "Each retained window incident is labeled with its identity and location",
+        "Incident detail shows public, agent and legacy location labels"
+      ],
+      "tests": [
+        "frontend/src/features/overview/OverviewPage.test.tsx",
+        "frontend/src/features/monitor-detail/MonitorDetailPage.test.tsx",
+        "frontend/src/features/incidents/IncidentsPage.test.tsx"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-011",
+      "title": "Record measured review-correction evidence",
+      "module": "backend",
+      "tasks": [
+        "T041"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-005",
+        "FR-024"
+      ],
+      "depends_on": [
+        "WU-008",
+        "WU-009",
+        "WU-010"
+      ],
+      "files": [
+        {
+          "path": "docs/operations/t012-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Record AC-01, AC-02 and AC-05 only from the new fixture results",
+        "Record the current Next.js version and validate build result",
+        "Keep unrun gates listed as unrun"
+      ],
+      "acceptance": [
+        "Evidence cites the TLS, HTTP-assert, deadline and denied-dial tests that actually ran",
+        "Evidence matches the measured frontend build and Next.js version",
+        "Exact-head CI remains unclaimed until it is run"
+      ],
+      "tests": [
+        "backend/internal/adapters/outbound/synthprobe/probes_test.go"
+      ],
+      "status": "done"
     }
   ],
   "approval": {
-    "at": "2026-12-22T21:45:18+00:00",
-    "digest": "a9904c1fc3fb269dde45cc6eed198eae39f4e6f04b9bdf4a7eeb07636af694de"
+    "at": "2026-12-26T21:02:05+00:00",
+    "digest": "3405afb7bf37b7a9b3b51765afab63edff3481e87bcc0791d542a1dedd17e87f"
   }
 }

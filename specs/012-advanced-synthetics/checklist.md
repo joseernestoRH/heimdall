@@ -12,4 +12,4 @@
 - [x] Assumptions and dependencies are documented
 - [x] No NEEDS CLARIFICATION markers remain
 
-Notes: FR-011 and FR-017 name the published monitor contract because this correction must update that public contract. Scenario text stays in operator language.
+Notes: FR-011, FR-017 and FR-024 name the published contract because this correction must update that public contract. Scenario text stays in operator language. Incident `locationId` is additive; empty means public.

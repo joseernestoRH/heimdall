@@ -266,6 +266,16 @@ func TestOpenAPIContract_RealResponses(t *testing.T) {
 			t.Fatalf("cross-owner status=%d", rec.Code)
 		}
 		spec.assertBody(t, "Error", rec.Body.Bytes())
+		schema := spec.schemas["Incident"].(map[string]any)
+		props, _ := schema["properties"].(map[string]any)
+		if _, ok := props["locationId"]; !ok {
+			t.Fatal("Incident schema must declare locationId")
+		}
+		list := decode(t, getAs(t, srv, "owner-a", "/api/v1/incidents").Body.Bytes())
+		item := list["items"].([]any)[0].(map[string]any)
+		if item["locationId"] != "public" {
+			t.Fatalf("legacy/public incident locationId=%v", item["locationId"])
+		}
 	})
 
 	t.Run("overview", func(t *testing.T) {

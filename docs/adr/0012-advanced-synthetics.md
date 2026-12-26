@@ -26,7 +26,7 @@ Owner-scoped sealed secret items in the control plane. APIs and jobs carry opaqu
 
 ### Locations
 
-Monitors carry an explicit `locations[]` (1–5) of `{type:public}` or `{type:agent, agentId}`. Legacy monitors migrate as a single implied location (public HTTP or the bound private agent). Each location produces an independent check identity and independent incident/history semantics. No fabricated fleet aggregate across locations. After a location is removed or rebound, current status, summary, overview and charts use only currently configured locations. Retained checks from a removed location stay labeled history and do not change the remaining location’s current result.
+Monitors carry an explicit `locations[]` (1–5) of `{type:public}` or `{type:agent, agentId}`. Legacy monitors migrate as a single implied location (public HTTP or the bound private agent). Each location produces an independent check identity and independent incident/history semantics. No fabricated fleet aggregate across locations. After a location is removed or rebound, current status, summary, overview and charts use only currently configured locations. Retained checks from a removed location stay labeled history and do not change the remaining location’s current result. Incident reads include `locationId`; an empty or omitted value means `public`. Location charts overlay only that location’s incidents. Overview looks up open incidents for currently configured locations only (at most five reads) and keeps one `openIncident` field, returning the oldest current incident. An incomplete current-location incident read is unknown and must not be reported as none. Retained incidents from a removed location stay labeled history.
 
 ### Budgets (T012)
 

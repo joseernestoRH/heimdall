@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Check } from "@/api/schemas";
 import { checkFixture, incidentFixture } from "@/test/fixtures";
-import { buildLatencySeries, checkCells, checksForLocation, healthDistribution, incidentIntervals, sparklineData } from "./adapters";
+import { buildLatencySeries, checkCells, checksForLocation, healthDistribution, incidentIntervals, incidentsForLocation, sparklineData } from "./adapters";
 
 const BASE = Date.parse("2026-12-15T00:00:00Z");
 
@@ -151,5 +151,20 @@ describe("incidentIntervals", () => {
       now,
     );
     expect(i).toMatchObject({ open: true, left: 0.5, width: 0.25 });
+  });
+});
+
+describe("incidentsForLocation", () => {
+  it("keeps only the requested location and treats a missing location as public", () => {
+    const items = incidentsForLocation(
+      [
+        incidentFixture({ id: "pub", locationId: "public" }),
+        incidentFixture({ id: "legacy" }),
+        incidentFixture({ id: "agent", locationId: "agent:agent-a" }),
+      ],
+      "public",
+    );
+    expect(items.map((i) => i.id)).toEqual(["pub", "legacy"]);
+    expect(incidentsForLocation(items, "agent:agent-a")).toEqual([]);
   });
 });

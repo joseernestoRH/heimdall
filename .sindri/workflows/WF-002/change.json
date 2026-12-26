@@ -1,0 +1,337 @@
+{
+  "schema_version": 1,
+  "id": "WF-002",
+  "strategy": "sdd",
+  "state": "approved",
+  "preset": {
+    "id": "structured",
+    "version": 1,
+    "description": "The existing Spec-Driven flow, from specification to delivery.",
+    "strategy": "sdd",
+    "request_types": [
+      "bugfix",
+      "feature",
+      "refactor",
+      "docs",
+      "test",
+      "dependency",
+      "chore",
+      "migration",
+      "greenfield",
+      "unknown"
+    ],
+    "stages": [
+      "intake",
+      "clarify",
+      "specify",
+      "plan",
+      "tasks",
+      "implement",
+      "validate",
+      "review",
+      "deliver"
+    ],
+    "artifacts": [
+      "spec.md",
+      "plan.md",
+      "tasks.md",
+      "work-units.json",
+      "review.md",
+      "delivery.md"
+    ],
+    "approvals": [
+      "work_units"
+    ],
+    "gates": [
+      "approval",
+      "tests",
+      "code_review",
+      "security"
+    ],
+    "hash": "88926308b606bdd2b203929b231fc1810e0bcd7144d8c2131e74870a2f96b48a",
+    "source": "builtin"
+  },
+  "stage": "review",
+  "objective": "Resume Heimdall T012 on feat/t012-synthetics and correct the remaining P1 review finding on PR 37: incident attribution in read models for AC-04 and ADR-0012 location semantics. Include locationId in incident read DTOs, filter chart markers per location, label retained incident history, and query open incidents for currently configured locations under a bounded policy. Reuse specs/012-advanced-synthetics. Do not merge, deploy, or start T013.",
+  "acceptance": [],
+  "paths": [
+    "backend/internal/adapters/inbound/http/incidents.go",
+    "backend/internal/adapters/inbound/http/incidents_test.go",
+    "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+    "backend/internal/adapters/inbound/http/overview.go",
+    "backend/internal/adapters/outbound/dynamodb/incident_repository.go",
+    "backend/internal/application/usecases/overview.go",
+    "backend/internal/application/usecases/overview_test.go",
+    "backend/internal/domain/incident/incident.go",
+    "docs/adr/0012-advanced-synthetics.md",
+    "docs/api/openapi.yaml",
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+    "docs/operations/t012-ac-evidence.md",
+    "frontend/src/api/schemas.ts",
+    "frontend/src/components/charts/IncidentTimeline.tsx",
+    "frontend/src/components/charts/adapters.test.ts",
+    "frontend/src/components/charts/adapters.ts",
+    "frontend/src/features/incidents/IncidentDetailPage.tsx",
+    "frontend/src/features/incidents/IncidentsPage.tsx",
+    "frontend/src/features/monitor-detail/MonitorDetailPage.test.tsx",
+    "frontend/src/features/monitor-detail/MonitorDetailPage.tsx",
+    "frontend/src/features/shared/SeriesPanel.tsx",
+    "frontend/src/features/shared/queries.ts",
+    "frontend/src/test/fixtures.ts",
+    "specs/012-advanced-synthetics/plan.md",
+    "specs/012-advanced-synthetics/security.md",
+    "specs/012-advanced-synthetics/spec.md"
+  ],
+  "modules": [
+    "backend",
+    "frontend"
+  ],
+  "assessment": {
+    "request": "Resume Heimdall T012 on feat/t012-synthetics and correct the remaining P1 review finding on PR 37: incident attribution in read models for AC-04 and ADR-0012 location semantics. Include locationId in incident read DTOs, filter chart markers per location, label retained incident history, and query open incidents for currently configured locations under a bounded policy. Reuse specs/012-advanced-synthetics. Do not merge, deploy, or start T013.",
+    "type": "bugfix",
+    "complexity": "medium",
+    "scope": "cross_module",
+    "ambiguity": "medium",
+    "paths": [
+      "backend/internal/adapters/inbound/http/incidents.go",
+      "backend/internal/adapters/inbound/http/incidents_test.go",
+      "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+      "backend/internal/adapters/inbound/http/overview.go",
+      "backend/internal/adapters/outbound/dynamodb/incident_repository.go",
+      "backend/internal/application/usecases/overview.go",
+      "backend/internal/application/usecases/overview_test.go",
+      "backend/internal/domain/incident/incident.go",
+      "docs/adr/0012-advanced-synthetics.md",
+      "docs/api/openapi.yaml",
+      "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+      "docs/operations/t012-ac-evidence.md",
+      "frontend/src/api/schemas.ts",
+      "frontend/src/components/charts/IncidentTimeline.tsx",
+      "frontend/src/components/charts/adapters.test.ts",
+      "frontend/src/components/charts/adapters.ts",
+      "frontend/src/features/incidents/IncidentDetailPage.tsx",
+      "frontend/src/features/incidents/IncidentsPage.tsx",
+      "frontend/src/features/monitor-detail/MonitorDetailPage.test.tsx",
+      "frontend/src/features/monitor-detail/MonitorDetailPage.tsx",
+      "frontend/src/features/shared/SeriesPanel.tsx",
+      "frontend/src/features/shared/queries.ts",
+      "frontend/src/test/fixtures.ts",
+      "specs/012-advanced-synthetics/plan.md",
+      "specs/012-advanced-synthetics/security.md",
+      "specs/012-advanced-synthetics/spec.md"
+    ],
+    "modules": [
+      "backend",
+      "frontend"
+    ],
+    "risks": {
+      "authentication": "no",
+      "authorization": "yes",
+      "secrets": "no",
+      "payments": "no",
+      "critical_data": "no",
+      "migrations": "no",
+      "public_contract": "yes",
+      "infrastructure": "no"
+    },
+    "evidence": [
+      {
+        "source": "code",
+        "detail": "backend/internal/adapters/inbound/http/incidents.go incidentResponse and toIncidentResponse omit stored incident.LocationID, so clients cannot filter or label incidents by location. frontend/src/api/schemas.ts incidentSchema and docs/api/openapi.yaml Incident also omit locationId."
+      },
+      {
+        "source": "code",
+        "detail": "backend/internal/application/usecases/overview.go row reads incidents.GetOpenByMonitor(ctx, m.ID) with a bare monitor ID. backend/internal/adapters/outbound/dynamodb/incident_repository.go GetOpenByMonitor splits that ID as a location scope, so a bare ID resolves the public/legacy OPEN pointer only."
+      },
+      {
+        "source": "code",
+        "detail": "backend/internal/domain/incident/incident.go LocationScope keeps public/legacy on the monitor ID and stores agent locations under a separate open-pointer key. Agent-only open incidents therefore miss the overview lookup, and a removed public location's open pointer can still be returned."
+      },
+      {
+        "source": "code",
+        "detail": "frontend/src/features/monitor-detail/MonitorDetailPage.tsx WindowIncidents and frontend/src/features/incidents/IncidentsPage.tsx list incidents without a location label, so retained history from removed locations is unlabeled."
+      },
+      {
+        "source": "code",
+        "detail": "frontend/src/features/shared/SeriesPanel.tsx LocationLatencySeries loads useMonitorIncidentsQuery(monitor.id, window) with no location filter and overlays incidentIntervals of every monitor incident on each location chart."
+      },
+      {
+        "source": "docs",
+        "detail": "Issue #25 AC-04 requires independent location results without fabricated aggregation. ADR-0012 says each location produces independent incident and history semantics. specs/012-advanced-synthetics currently covers timeout and check-summary isolation, not incident attribution."
+      },
+      {
+        "source": "history",
+        "detail": "PR 37 re-review on head 84c719540df0d36cf5ebbe73f64344437efa2813 records both previous P1 findings resolved and one remaining P1: incident attribution in read models. Current branch HEAD 5f0eafee6dba84ccddd2e680b886697668bafc4c still contains the same incident DTO, chart overlay and overview lookup."
+      },
+      {
+        "source": "tests",
+        "detail": "Overview tests and incident HTTP tests currently assert monitor-wide open incidents. Location-scoped incident DTO, chart filtering and configured-location overview lookup are not covered by the existing T012 regression files."
+      },
+      {
+        "source": "user",
+        "detail": "Keep the fix narrow on T012: add locationId to incident read DTO/OpenAPI/TS (legacy empty = public), filter markers per chart, label retained incident history, query open incidents for currently configured locations under an explicit bounded policy, do not infer no incident when a read is incomplete, add regression coverage, preserve API compatibility and tenant isolation, do not reopen timeout/summary work, no merge or T013."
+      }
+    ]
+  },
+  "decision": {
+    "schema_version": 1,
+    "policy_version": 1,
+    "executed": false,
+    "strategy": "sdd",
+    "recommended": "sdd",
+    "override": null,
+    "needs_clarification": false,
+    "confidence": "medium",
+    "reasons": [
+      {
+        "code": "sensitive_authorization",
+        "message": "Affects authorization: stated in the assessment."
+      },
+      {
+        "code": "sensitive_public_contract",
+        "message": "Affects public contract: stated in the assessment."
+      },
+      {
+        "code": "sensitive_infrastructure",
+        "message": "Affects infrastructure: the request mentions 'deploy', although the assessment says no."
+      },
+      {
+        "code": "sensitive_project",
+        "message": "docs/api/openapi.yaml is covered by adaptive.sensitive_paths."
+      },
+      {
+        "code": "ambiguous",
+        "message": "The ambiguity of the request is medium."
+      },
+      {
+        "code": "unbounded_scope",
+        "message": "The scope is cross_module."
+      }
+    ],
+    "evidence": [
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/adapters/inbound/http/incidents.go incidentResponse and toIncidentResponse omit stored incident.LocationID, so clients cannot filter or label incidents by location. frontend/src/api/schemas.ts incidentSchema and docs/api/openapi.yaml Incident also omit locationId."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/application/usecases/overview.go row reads incidents.GetOpenByMonitor(ctx, m.ID) with a bare monitor ID. backend/internal/adapters/outbound/dynamodb/incident_repository.go GetOpenByMonitor splits that ID as a location scope, so a bare ID resolves the public/legacy OPEN pointer only."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/domain/incident/incident.go LocationScope keeps public/legacy on the monitor ID and stores agent locations under a separate open-pointer key. Agent-only open incidents therefore miss the overview lookup, and a removed public location's open pointer can still be returned."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "frontend/src/features/monitor-detail/MonitorDetailPage.tsx WindowIncidents and frontend/src/features/incidents/IncidentsPage.tsx list incidents without a location label, so retained history from removed locations is unlabeled."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "frontend/src/features/shared/SeriesPanel.tsx LocationLatencySeries loads useMonitorIncidentsQuery(monitor.id, window) with no location filter and overlays incidentIntervals of every monitor incident on each location chart."
+      },
+      {
+        "origin": "stated",
+        "source": "docs",
+        "detail": "Issue #25 AC-04 requires independent location results without fabricated aggregation. ADR-0012 says each location produces independent incident and history semantics. specs/012-advanced-synthetics currently covers timeout and check-summary isolation, not incident attribution."
+      },
+      {
+        "origin": "stated",
+        "source": "history",
+        "detail": "PR 37 re-review on head 84c719540df0d36cf5ebbe73f64344437efa2813 records both previous P1 findings resolved and one remaining P1: incident attribution in read models. Current branch HEAD 5f0eafee6dba84ccddd2e680b886697668bafc4c still contains the same incident DTO, chart overlay and overview lookup."
+      },
+      {
+        "origin": "stated",
+        "source": "tests",
+        "detail": "Overview tests and incident HTTP tests currently assert monitor-wide open incidents. Location-scoped incident DTO, chart filtering and configured-location overview lookup are not covered by the existing T012 regression files."
+      },
+      {
+        "origin": "stated",
+        "source": "user",
+        "detail": "Keep the fix narrow on T012: add locationId to incident read DTO/OpenAPI/TS (legacy empty = public), filter markers per chart, label retained incident history, query open incidents for currently configured locations under an explicit bounded policy, do not infer no incident when a read is incomplete, add regression coverage, preserve API compatibility and tenant isolation, do not reopen timeout/summary work, no merge or T013."
+      },
+      {
+        "origin": "observed",
+        "source": "repository",
+        "detail": "26 of 26 affected paths exist."
+      },
+      {
+        "origin": "observed",
+        "source": "configuration",
+        "detail": "Modules involved: backend, frontend."
+      }
+    ],
+    "uncertainty": [
+      {
+        "field": "ambiguity",
+        "message": "The request has medium ambiguity."
+      }
+    ],
+    "required_controls": [
+      {
+        "code": "specification",
+        "message": "Write the specification and the plan."
+      },
+      {
+        "code": "acceptance_criteria",
+        "message": "Every requirement has acceptance criteria."
+      },
+      {
+        "code": "work_unit_approval",
+        "message": "A person approves the Work Units."
+      },
+      {
+        "code": "traceability",
+        "message": "`sindri check` passes."
+      },
+      {
+        "code": "tests",
+        "message": "The project's checks run and pass."
+      },
+      {
+        "code": "code_review",
+        "message": "The change has an approved review."
+      },
+      {
+        "code": "security_review",
+        "message": "Review the change against the project's security rules."
+      },
+      {
+        "code": "contract_compatibility",
+        "message": "Check compatibility for every consumer of the contract."
+      },
+      {
+        "code": "rollback_plan",
+        "message": "Write and review how to undo the change without losing data."
+      }
+    ],
+    "next_step": "Use /sindri.specify.",
+    "input_hash": "5337af0a11c7c10b490bc8426e66cc55a1ae2ef11d929696c0d3151b0d8a7be4",
+    "settings": {
+      "preference": "auto",
+      "sensitive_paths": [
+        ".github/workflows",
+        "docs/api/openapi.yaml",
+        "infrastructure"
+      ]
+    },
+    "decision_hash": "740113ffc81bd82ed4daf138f37eef166395aab3b16c7e25a0cd38eaab053264"
+  },
+  "approval": {
+    "at": "2026-12-22T23:46:03+00:00",
+    "digest": "b0d7935d2fe32b6451a28e2eb90b131f85d2a2453efd9033752ab5e25c37cbf7"
+  },
+  "baseline": null,
+  "tests_waived": null,
+  "validation": null,
+  "review": null,
+  "delivery": null,
+  "failures": 0,
+  "pause": null,
+  "escalation": null,
+  "feature": "012-advanced-synthetics"
+}

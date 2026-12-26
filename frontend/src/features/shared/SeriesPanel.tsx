@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import type { Monitor, TimeWindow } from "@/api/schemas";
-import { buildLatencySeries, checksForLocation, currentLocationIds, incidentIntervals } from "@/components/charts/adapters";
+import { buildLatencySeries, checksForLocation, currentLocationIds, incidentIntervals, incidentsForLocation } from "@/components/charts/adapters";
 import { LatencyChart } from "@/components/charts/LatencyChart";
 import { ChartSkeleton, ErrorState } from "@/components/states/States";
 import { formatCount, formatUtcCompact } from "@/lib/format";
@@ -67,7 +67,9 @@ function LocationLatencySeries({
 
   const loaded = seriesQuery.data;
   const incidentList = incidentsQuery.data;
-  const intervals = incidentList ? incidentIntervals(incidentList.items, loaded.from, loaded.to, loaded.to) : [];
+  const intervals = incidentList
+    ? incidentIntervals(incidentsForLocation(incidentList.items, locationId), loaded.from, loaded.to, loaded.to)
+    : [];
   const sourceNote = loaded.complete
     ? `All ${formatCount(loaded.checks.length)} retained checks in the window for ${locationId}.`
     : `Newest ${formatCount(loaded.checks.length)} checks (${loaded.pages} pages of ${CHECK_PAGE_SIZE}) for ${locationId}, reaching back to ${formatUtcCompact(

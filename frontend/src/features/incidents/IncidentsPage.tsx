@@ -91,6 +91,7 @@ function IncidentList({ status, window }: { status: IncidentStatusFilter; window
                 <tr className="border-b text-left text-xs text-muted-foreground">
                   <th scope="col" className="py-2 pr-3 pl-4 font-medium">State</th>
                   <th scope="col" className="px-3 py-2 font-medium">Monitor</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Location</th>
                   <th scope="col" className="px-3 py-2 font-medium">Opened (UTC)</th>
                   <th scope="col" className="px-3 py-2 font-medium">Resolved (UTC)</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Duration</th>
@@ -108,6 +109,7 @@ function IncidentList({ status, window }: { status: IncidentStatusFilter; window
                         <span className="text-muted-foreground italic">Deleted monitor</span>
                       )}
                     </td>
+                    <td className="px-3 py-2.5 font-mono text-xs">{inc.locationId || "public"}</td>
                     <td className="px-3 py-2.5 font-mono text-xs whitespace-nowrap tabular">{formatUtc(inc.openedAt)}</td>
                     <td className="px-3 py-2.5 font-mono text-xs whitespace-nowrap tabular">
                       {inc.resolvedAt ? formatUtc(inc.resolvedAt) : <span className="text-unhealthy-fg">Still open</span>}
@@ -139,7 +141,7 @@ function IncidentList({ status, window }: { status: IncidentStatusFilter; window
                     <IncidentStateBadge state={inc.state} />
                   </div>
                   <div className="font-mono text-xs text-muted-foreground tabular">
-                    {formatUtc(inc.openedAt)} ·{" "}
+                    {inc.locationId || "public"} · {formatUtc(inc.openedAt)} ·{" "}
                     {inc.durationSeconds !== null
                       ? formatDuration(inc.durationSeconds)
                       : `${formatDuration((now - Date.parse(inc.openedAt)) / 1000)} so far`}

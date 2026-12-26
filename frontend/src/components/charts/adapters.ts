@@ -57,6 +57,14 @@ export function checksForLocation(checks: readonly Check[], locationId: string):
   return checks.filter((c) => checkLocationId(c) === locationId);
 }
 
+export function incidentLocationId(incident: Pick<Incident, "locationId">): string {
+  return incident.locationId || "public";
+}
+
+export function incidentsForLocation(incidents: readonly Incident[], locationId: string): Incident[] {
+  return incidents.filter((incident) => incidentLocationId(incident) === locationId);
+}
+
 export function currentLocationIds(monitor: Pick<Monitor, "locations" | "execution" | "agentId">): string[] {
   if (monitor.locations && monitor.locations.length > 0) {
     return monitor.locations.map((loc) => (loc.type === "agent" ? `agent:${loc.agentId ?? ""}` : "public"));

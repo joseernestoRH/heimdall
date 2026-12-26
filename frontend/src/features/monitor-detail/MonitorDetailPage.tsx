@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { asApiError } from "@/api/errors";
 import { pathParam } from "@/lib/pathParam";
 import { isPrivateMonitor, monitorDestination, type Monitor, type MonitorSummary, type TimeWindow } from "@/api/schemas";
-import { checksForLocation, currentLocationIds } from "@/components/charts/adapters";
+import { checksForLocation, currentLocationIds, incidentLocationId } from "@/components/charts/adapters";
 import { CheckTimeline } from "@/components/charts/CheckTimeline";
 import { IncidentTimeline } from "@/components/charts/IncidentTimeline";
 import { PercentileStrip } from "@/components/charts/PercentileStrip";
@@ -125,6 +125,15 @@ function WindowIncidents({ monitor, window }: { monitor: Monitor; window: TimeWi
         now={Date.parse(range.to)}
         incidentHref={(id) => withWindow(`/incidents/${encodeURIComponent(id)}`, window)}
       />
+      {items.length > 0 && (
+        <ul className="space-y-1 text-xs text-muted-foreground">
+          {items.map((inc) => (
+            <li key={inc.id} className="font-mono">
+              {`${inc.id} · ${incidentLocationId(inc)}`}
+            </li>
+          ))}
+        </ul>
+      )}
       {!complete && (
         <p className="text-xs text-muted-foreground" data-testid="monitor-incident-truncation">
           Showing the newest {items.length} overlapping incidents; older ones in this window were truncated at the page limit.

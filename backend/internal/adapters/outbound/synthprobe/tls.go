@@ -3,6 +3,8 @@ package synthprobe
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"time"
@@ -72,7 +74,7 @@ func (t *TLSRunner) Run(ctx context.Context, spec probe.Spec) (check.Result, err
 		if cctx.Err() != nil {
 			reason = check.ReasonTimeout
 		} else if dialErr != nil {
-			reason = check.ReasonTLS
+			reason = tlsHandshakeReason(dialErr, now())
 		}
 		return check.Unhealthy(reason, nil, dur, now()), nil
 	}
@@ -90,6 +92,17 @@ func (t *TLSRunner) Run(ctx context.Context, spec probe.Spec) (check.Result, err
 		return check.Unhealthy(check.ReasonTLSExpiry, nil, dur, now()), nil
 	}
 	return check.Healthy(0, dur, now()), nil
+}
+
+// tlsHandshakeReason keeps certificate verification enabled. An expired leaf
+// fails the handshake before NotAfter can be inspected, so expiry is taken
+// from the verified x509 error rather than by skipping trust checks.
+func tlsHandshakeReason(err error, now time.Time) check.FailureReason {
+	var invalid x509.CertificateInvalidError
+	if errors.As(err, &invalid) && invalid.Reason == x509.Expired && invalid.Cert != nil && invalid.Cert.NotAfter.Before(now) {
+		return check.ReasonTLSExpiry
+	}
+	return check.ReasonTLS
 }
 
 func (t *TLSRunner) resolve(ctx context.Context, host string) ([]net.IPAddr, error) {

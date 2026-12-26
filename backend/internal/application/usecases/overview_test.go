@@ -325,3 +325,163 @@ func TestOverview_ReduceToOneLocationIgnoresRemoved(t *testing.T) {
 		}
 	}
 }
+
+func seedOverviewLocations(t *testing.T, repo ports.MonitorRepository, id string, locations []probe.Location) monitor.Monitor {
+	t.Helper()
+	created := historyNow.Add(-48 * time.Hour)
+	m, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: id, OwnerID: "owner-a", Name: id, URL: "https://example.com/health",
+		Interval: time.Minute, Timeout: 5 * time.Second, Enabled: true,
+		CreatedAt: created, UpdatedAt: created, Version: 1, Locations: locations,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Create(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func openOverviewIncident(t *testing.T, repo *memory.IncidentRepository, owner, monitorID, locationID string, at time.Time) incident.Incident {
+	t.Helper()
+	inc, err := incident.NewOpenAt(monitorID, locationID, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inc.OwnerID = owner
+	scope := incident.LocationScope(monitorID, locationID)
+	if err := repo.ApplyTransition(context.Background(), ports.IncidentTransition{
+		Action: incident.ActionOpen, Incident: inc, Tracker: incident.Tracker{MonitorID: scope, LastCheckSK: "x"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return inc
+}
+
+func TestOverview_PublicHealthyAgentIncidentReportsAgent(t *testing.T) {
+	f := newOverviewFixture()
+	seedOverviewLocations(t, f.monitors, "m-mix", []probe.Location{
+		{Type: probe.LocationPublic},
+		{Type: probe.LocationAgent, AgentID: "agent-a", Alias: "private-health"},
+	})
+	pub, err := check.NewRecordAt("m-mix", "public", historyNow.Add(-time.Minute), check.Healthy(200, 20*time.Millisecond, historyNow), 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.checks.Put(context.Background(), pub); err != nil {
+		t.Fatal(err)
+	}
+	agentInc := openOverviewIncident(t, f.incidents, "owner-a", "m-mix", "agent:agent-a", historyNow.Add(-2*time.Minute))
+
+	got, err := f.uc(usecases.OverviewLimits{}).Execute(context.Background(), usecases.OverviewInput{OwnerID: "owner-a", Window: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Rows) != 1 {
+		t.Fatalf("rows=%d", len(got.Rows))
+	}
+	row := got.Rows[0]
+	if !row.IncidentKnown || row.OpenIncident == nil || row.OpenIncident.ID != agentInc.ID {
+		t.Fatalf("want agent incident, known=%v open=%v", row.IncidentKnown, row.OpenIncident)
+	}
+}
+
+func TestOverview_RemovedLocationOpenIncidentIgnored(t *testing.T) {
+	f := newOverviewFixture()
+	m := seedOverviewLocations(t, f.monitors, "m-rm", []probe.Location{
+		{Type: probe.LocationPublic},
+		{Type: probe.LocationAgent, AgentID: "agent-a", Alias: "private-health"},
+	})
+	openOverviewIncident(t, f.incidents, "owner-a", "m-rm", "public", historyNow.Add(-3*time.Minute))
+	reduced, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: m.ID, OwnerID: m.OwnerID, Name: m.Name, URL: m.URL,
+		Interval: m.Interval, Timeout: m.Timeout, Enabled: true,
+		CreatedAt: m.CreatedAt, UpdatedAt: historyNow, Version: m.Version,
+		Locations: []probe.Location{{Type: probe.LocationAgent, AgentID: "agent-a", Alias: "private-health"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.monitors.Update(context.Background(), reduced); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := f.uc(usecases.OverviewLimits{}).Execute(context.Background(), usecases.OverviewInput{OwnerID: "owner-a", Window: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := got.Rows[0]
+	if !row.IncidentKnown {
+		t.Fatal("remaining location incident lookup must complete")
+	}
+	if row.OpenIncident != nil {
+		t.Fatalf("removed public incident still shown: %+v", row.OpenIncident)
+	}
+}
+
+func TestOverview_LegacyPublicMonitorOpenIncident(t *testing.T) {
+	f := newOverviewFixture()
+	seedOverviewMonitor(t, f.monitors, "legacy", "owner-a", true, historyNow.Add(-48*time.Hour))
+	inc := openOverviewIncident(t, f.incidents, "owner-a", "legacy", "public", historyNow.Add(-time.Minute))
+
+	got, err := f.uc(usecases.OverviewLimits{}).Execute(context.Background(), usecases.OverviewInput{OwnerID: "owner-a", Window: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := got.Rows[0]
+	if !row.IncidentKnown || row.OpenIncident == nil || row.OpenIncident.ID != inc.ID {
+		t.Fatalf("legacy public incident=%v known=%v", row.OpenIncident, row.IncidentKnown)
+	}
+}
+
+func TestOverview_TwoCurrentOpenIncidentsReturnsOldest(t *testing.T) {
+	f := newOverviewFixture()
+	seedOverviewLocations(t, f.monitors, "m-two", []probe.Location{
+		{Type: probe.LocationPublic},
+		{Type: probe.LocationAgent, AgentID: "agent-a", Alias: "private-health"},
+	})
+	oldest := openOverviewIncident(t, f.incidents, "owner-a", "m-two", "agent:agent-a", historyNow.Add(-5*time.Minute))
+	openOverviewIncident(t, f.incidents, "owner-a", "m-two", "public", historyNow.Add(-time.Minute))
+
+	got, err := f.uc(usecases.OverviewLimits{}).Execute(context.Background(), usecases.OverviewInput{OwnerID: "owner-a", Window: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := got.Rows[0]
+	if !row.IncidentKnown || row.OpenIncident == nil || row.OpenIncident.ID != oldest.ID {
+		t.Fatalf("want oldest current incident %s, got %+v", oldest.ID, row.OpenIncident)
+	}
+}
+
+type failAgentOpenIncidents struct {
+	ports.IncidentRepository
+}
+
+func (f failAgentOpenIncidents) GetOpenByMonitor(ctx context.Context, monitorID string) (incident.Incident, error) {
+	_, loc := incident.SplitLocationScope(monitorID)
+	if loc != "public" {
+		return incident.Incident{}, errors.New("agent open pointer unavailable")
+	}
+	return f.IncidentRepository.GetOpenByMonitor(ctx, monitorID)
+}
+
+func TestOverview_IncompleteLocationReadDoesNotReportNone(t *testing.T) {
+	f := newOverviewFixture()
+	seedOverviewLocations(t, f.monitors, "m-inc", []probe.Location{
+		{Type: probe.LocationPublic},
+		{Type: probe.LocationAgent, AgentID: "agent-a", Alias: "private-health"},
+	})
+	uc := usecases.NewGetOverview(f.monitors, f.checks, failAgentOpenIncidents{IncidentRepository: f.incidents}, fixedClock{now: historyNow}, 7*24*time.Hour, usecases.OverviewLimits{})
+	got, err := uc.Execute(context.Background(), usecases.OverviewInput{OwnerID: "owner-a", Window: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := got.Rows[0]
+	if row.IncidentKnown {
+		t.Fatal("incomplete agent read must not be known none")
+	}
+	if got.OpenIncidentsComplete || got.OpenIncidentsUnknown != 1 {
+		t.Fatalf("complete=%v unknown=%d", got.OpenIncidentsComplete, got.OpenIncidentsUnknown)
+	}
+}

@@ -383,6 +383,10 @@ export const incidentSchema = z.object({
   id: z.string(),
   monitorId: z.string(),
   monitorName: z.string().nullable(),
+  locationId: z
+    .string()
+    .optional()
+    .transform((value) => (value && value.trim() !== "" ? value : "public")),
   state: incidentStateSchema,
   openedAt: timestamp,
   resolvedAt: timestamp.nullable(),
