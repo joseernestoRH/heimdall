@@ -23,6 +23,7 @@ import { formatUtc } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAgentsQuery } from "@/features/agents/queries";
 import { useOwnerPermissions } from "@/features/shared/permissions";
+import { MultiStepEditor } from "./MultiStepEditor";
 import { useCreateMonitor, useUpdateMonitor } from "./mutations";
 import {
   changedFields,
@@ -185,6 +186,9 @@ export function MonitorFormDialog({ open, onOpenChange, mode, onSaved }: Monitor
   const { register, handleSubmit, formState, reset, setError, getValues, control, setValue } = form;
   const errors = formState.errors;
   const execution = useWatch({ control, name: "execution" });
+  const probeType = useWatch({ control, name: "probeType" });
+  const stepsJson = useWatch({ control, name: "stepsJson" });
+  const timeoutSeconds = useWatch({ control, name: "timeoutSeconds" });
 
   const visibleFields = useMemo(() => {
     if (operatorTimingOnly) return ["intervalSeconds", "timeoutSeconds"] as (keyof MonitorFormValues)[];
@@ -322,6 +326,96 @@ export function MonitorFormDialog({ open, onOpenChange, mode, onSaved }: Monitor
             <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
               Execution: {privateEdit ? "private agent" : "public HTTP"} (immutable)
             </p>
+          )}
+
+          {execution === "public_http" && !operatorTimingOnly && (
+            <Field id="mf-probeType" label="Probe type" error={errors.probeType?.message} help="Non-HTTP probes run on the public worker only.">
+              <select
+                id="mf-probeType"
+                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs"
+                aria-invalid={errors.probeType ? true : undefined}
+                disabled={conflict !== null}
+                {...register("probeType")}
+              >
+                <option value="http">HTTP</option>
+                <option value="tcp">TCP</option>
+                <option value="dns">DNS</option>
+                <option value="tls_expiry">TLS expiry</option>
+                <option value="http_assert">HTTP assert</option>
+                <option value="multi_step">Multi-step</option>
+              </select>
+            </Field>
+          )}
+
+          {!operatorTimingOnly && execution === "public_http" && probeType === "tcp" && (
+            <div className="grid grid-cols-2 gap-3">
+              <Field id="mf-tcpHost" label="TCP host" error={errors.tcpHost?.message} help="Leave blank to use the URL host.">
+                <Input id="mf-tcpHost" className="font-mono" disabled={conflict !== null} {...register("tcpHost")} />
+              </Field>
+              <Field id="mf-tcpPort" label="TCP port" error={errors.tcpPort?.message}>
+                <Input id="mf-tcpPort" type="number" min={1} max={65535} className="font-mono" disabled={conflict !== null} {...register("tcpPort", { valueAsNumber: true })} />
+              </Field>
+            </div>
+          )}
+          {!operatorTimingOnly && execution === "public_http" && probeType === "dns" && (
+            <div className="grid grid-cols-2 gap-3">
+              <Field id="mf-dnsName" label="DNS name" error={errors.dnsName?.message}>
+                <Input id="mf-dnsName" className="font-mono" disabled={conflict !== null} {...register("dnsName")} />
+              </Field>
+              <Field id="mf-dnsQType" label="Query type" error={errors.dnsQType?.message}>
+                <select id="mf-dnsQType" className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm" disabled={conflict !== null} {...register("dnsQType")}>
+                  <option value="A">A</option>
+                  <option value="AAAA">AAAA</option>
+                  <option value="BOTH">BOTH</option>
+                </select>
+              </Field>
+            </div>
+          )}
+          {!operatorTimingOnly && execution === "public_http" && probeType === "tls_expiry" && (
+            <div className="grid grid-cols-3 gap-3">
+              <Field id="mf-tlsHost" label="TLS host" error={errors.tlsHost?.message}>
+                <Input id="mf-tlsHost" className="font-mono" disabled={conflict !== null} {...register("tlsHost")} />
+              </Field>
+              <Field id="mf-tlsPort" label="Port" error={errors.tlsPort?.message}>
+                <Input id="mf-tlsPort" type="number" className="font-mono" disabled={conflict !== null} {...register("tlsPort", { valueAsNumber: true })} />
+              </Field>
+              <Field id="mf-tlsWarnDays" label="Warn within (days)" error={errors.tlsWarnDays?.message}>
+                <Input id="mf-tlsWarnDays" type="number" className="font-mono" disabled={conflict !== null} {...register("tlsWarnDays", { valueAsNumber: true })} />
+              </Field>
+            </div>
+          )}
+          {!operatorTimingOnly && execution === "public_http" && probeType === "http_assert" && (
+            <div className="grid gap-3">
+              <Field id="mf-assertExpectStatus" label="Expected status" error={errors.assertExpectStatus?.message}>
+                <Input id="mf-assertExpectStatus" type="number" className="font-mono" disabled={conflict !== null} {...register("assertExpectStatus", { valueAsNumber: true })} />
+              </Field>
+              <Field id="mf-assertJsonPath" label="JSON path" error={errors.assertJsonPath?.message} help="Bounded dotted path, for example status.">
+                <Input id="mf-assertJsonPath" className="font-mono" disabled={conflict !== null} {...register("assertJsonPath")} />
+              </Field>
+              <Field id="mf-assertJsonEquals" label="JSON equals" error={errors.assertJsonEquals?.message}>
+                <Input id="mf-assertJsonEquals" className="font-mono" disabled={conflict !== null} {...register("assertJsonEquals")} />
+              </Field>
+            </div>
+          )}
+          {!operatorTimingOnly && execution === "public_http" && probeType === "multi_step" && (
+            <MultiStepEditor
+              value={stepsJson}
+              timeoutSeconds={timeoutSeconds || 10}
+              disabled={conflict !== null}
+              error={errors.stepsJson?.message}
+              onChange={(next) => setValue("stepsJson", next, { shouldDirty: true, shouldValidate: true })}
+            />
+          )}
+          {!operatorTimingOnly && (execution === "public_http" ? probeType === "http" : true) && (
+            <div className="grid gap-3 rounded-md border p-3">
+              <p className="text-xs text-muted-foreground">Optional extra location. Results stay independent; the console never averages them.</p>
+              <Field id="mf-extraAgentId" label="Additional agent ID" error={errors.extraAgentId?.message}>
+                <Input id="mf-extraAgentId" className="font-mono" disabled={conflict !== null} {...register("extraAgentId")} />
+              </Field>
+              <Field id="mf-extraAgentAlias" label="Additional agent alias" error={errors.extraAgentAlias?.message}>
+                <Input id="mf-extraAgentAlias" className="font-mono" disabled={conflict !== null} {...register("extraAgentAlias")} />
+              </Field>
+            </div>
           )}
 
           {!operatorTimingOnly && execution === "public_http" && (

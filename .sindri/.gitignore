@@ -1,0 +1,6 @@
+# Local state. Everything else in this directory should be committed.
+/current
+/current-workflow
+/backups/
+/discovery/*.json
+/metrics/

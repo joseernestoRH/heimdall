@@ -13,6 +13,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 )
 
 type fixedClock struct{ now time.Time }
@@ -641,5 +642,133 @@ func TestGetMonitorSummary_StatusUsesConsistentRead(t *testing.T) {
 	summarize(t, summaryWith(t, checks, usecases.HistoryLimits{}), time.Hour)
 	if len(consistent) != 2 || !consistent[0] || consistent[1] {
 		t.Fatalf("consistent=%v want status strongly consistent, summary eventual", consistent)
+	}
+}
+
+func seedLocatedMonitor(t *testing.T, repo *memory.MonitorRepository, id string, locs []probe.Location) monitor.Monitor {
+	t.Helper()
+	m, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: id, OwnerID: "owner-a", Name: id, URL: "https://example.com/",
+		Interval: 30 * time.Second, Timeout: 2 * time.Second, Enabled: true,
+		CreatedAt: historyNow.Add(-48 * time.Hour), UpdatedAt: historyNow.Add(-48 * time.Hour), Version: 1,
+		Locations: locs,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Create(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func putLocationCheck(t *testing.T, repo ports.CheckRepository, monitorID, locationID string, at time.Time, res check.Result) {
+	t.Helper()
+	r, err := check.NewRecordAt(monitorID, locationID, at, res, 30*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Put(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func replaceLocations(t *testing.T, repo *memory.MonitorRepository, current monitor.Monitor, locs []probe.Location) {
+	t.Helper()
+	next, err := monitor.NewMonitor(monitor.NewMonitorInput{
+		ID: current.ID, OwnerID: current.OwnerID, Name: current.Name, URL: current.URL,
+		Interval: current.Interval, Timeout: current.Timeout, Enabled: current.Enabled,
+		NextCheckAt: current.NextCheckAt, CreatedAt: current.CreatedAt, UpdatedAt: historyNow, Version: current.Version,
+		Probe: current.Probe, Locations: locs,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Update(context.Background(), next); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGetMonitorSummary_ReduceToOneLocationIgnoresRemoved(t *testing.T) {
+	monitors, checks, clk := newHistoryFixture(t)
+	m := seedLocatedMonitor(t, monitors, "m1", []probe.Location{
+		{Type: probe.LocationPublic},
+		{Type: probe.LocationAgent, AgentID: "agent-a", Alias: "private-health"},
+	})
+	putLocationCheck(t, checks, "m1", "public", historyNow.Add(-2*time.Minute), check.Healthy(200, 20*time.Millisecond, historyNow))
+	putLocationCheck(t, checks, "m1", "agent:agent-a", historyNow.Add(-time.Minute), check.Unhealthy(check.ReasonTimeout, nil, 2*time.Second, historyNow))
+	replaceLocations(t, monitors, m, []probe.Location{{Type: probe.LocationPublic}})
+
+	got := summarize(t, usecases.NewGetMonitorSummary(monitors, checks, clk, week), time.Hour)
+	if got.Status != check.StatusHealthy {
+		t.Fatalf("status=%s want healthy from remaining public location", got.Status)
+	}
+	if got.LatestCheck == nil || got.LatestCheck.LocationID != "public" {
+		t.Fatalf("latest=%+v", got.LatestCheck)
+	}
+	if got.Summary.Eligible != 1 || got.Summary.Healthy != 1 {
+		t.Fatalf("summary=%+v", got.Summary)
+	}
+}
+
+func TestGetMonitorSummary_StatusIndependentOfWindowAfterRebind(t *testing.T) {
+	monitors, checks, clk := newHistoryFixture(t)
+	m := seedLocatedMonitor(t, monitors, "m1", []probe.Location{
+		{Type: probe.LocationPublic},
+		{Type: probe.LocationAgent, AgentID: "agent-a", Alias: "private-health"},
+	})
+	putLocationCheck(t, checks, "m1", "public", historyNow.Add(-2*time.Hour), check.Healthy(200, 20*time.Millisecond, historyNow))
+	putLocationCheck(t, checks, "m1", "agent:agent-a", historyNow.Add(-30*time.Minute), check.Unhealthy(check.ReasonTimeout, nil, 2*time.Second, historyNow))
+	replaceLocations(t, monitors, m, []probe.Location{{Type: probe.LocationPublic}})
+
+	uc := usecases.NewGetMonitorSummary(monitors, checks, clk, week)
+	hour := summarize(t, uc, time.Hour)
+	day := summarize(t, uc, 24*time.Hour)
+	if hour.Status != check.StatusHealthy || day.Status != check.StatusHealthy {
+		t.Fatalf("status hour=%s day=%s want healthy independent of window", hour.Status, day.Status)
+	}
+}
+
+func TestGetMonitorSummary_MissingRemainingLocationDoesNotInherit(t *testing.T) {
+	monitors, checks, clk := newHistoryFixture(t)
+	m := seedLocatedMonitor(t, monitors, "m1", []probe.Location{
+		{Type: probe.LocationPublic},
+		{Type: probe.LocationAgent, AgentID: "agent-a", Alias: "private-health"},
+	})
+	putLocationCheck(t, checks, "m1", "agent:agent-a", historyNow.Add(-time.Minute), check.Healthy(200, 20*time.Millisecond, historyNow))
+	replaceLocations(t, monitors, m, []probe.Location{{Type: probe.LocationPublic}})
+
+	got := summarize(t, usecases.NewGetMonitorSummary(monitors, checks, clk, week), time.Hour)
+	if got.Status == check.StatusHealthy {
+		t.Fatalf("remaining location inherited removed location status: %+v", got)
+	}
+	if got.LatestCheck != nil {
+		t.Fatalf("latest=%+v want none for remaining location", got.LatestCheck)
+	}
+}
+
+func TestGetMonitorSummary_RebindDoesNotUsePreviousAgent(t *testing.T) {
+	monitors, checks, clk := newHistoryFixture(t)
+	m := seedLocatedMonitor(t, monitors, "m1", []probe.Location{
+		{Type: probe.LocationPublic},
+		{Type: probe.LocationAgent, AgentID: "agent-a", Alias: "private-health"},
+	})
+	putLocationCheck(t, checks, "m1", "public", historyNow.Add(-2*time.Minute), check.Healthy(200, 20*time.Millisecond, historyNow))
+	putLocationCheck(t, checks, "m1", "agent:agent-a", historyNow.Add(-time.Minute), check.Unhealthy(check.ReasonTimeout, nil, 2*time.Second, historyNow))
+	replaceLocations(t, monitors, m, []probe.Location{
+		{Type: probe.LocationPublic},
+		{Type: probe.LocationAgent, AgentID: "agent-b", Alias: "private-health"},
+	})
+
+	got := summarize(t, usecases.NewGetMonitorSummary(monitors, checks, clk, week), time.Hour)
+	byID := map[string]usecases.LocationSummary{}
+	for _, loc := range got.Locations {
+		byID[loc.LocationID] = loc
+	}
+	if byID["agent:agent-b"].Status == check.StatusUnhealthy {
+		t.Fatalf("rebound agent inherited previous agent status: %+v", byID["agent:agent-b"])
+	}
+	if byID["public"].Status != check.StatusHealthy {
+		t.Fatalf("public=%s", byID["public"].Status)
 	}
 }

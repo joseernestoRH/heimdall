@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { Incident } from "@/api/schemas";
 import { formatDuration, formatUtc, formatUtcAxis } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { incidentIntervals } from "./adapters";
+import { incidentIntervals, incidentLocationId } from "./adapters";
 
 interface IncidentTimelineProps {
   incidents: Incident[];
@@ -56,7 +56,7 @@ export function IncidentTimeline({ incidents, from, to, now, incidentHref, monit
               {lane.items.map((i) => {
                 const label = `${lane.name}: incident ${i.open ? "open since" : "opened"} ${formatUtc(i.incident.openedAt)}${
                   i.incident.resolvedAt ? `, resolved ${formatUtc(i.incident.resolvedAt)}` : ""
-                }, duration ${i.open ? `${formatDuration((now - Date.parse(i.incident.openedAt)) / 1000)} so far` : formatDuration(i.incident.durationSeconds)}`;
+                }, duration ${i.open ? `${formatDuration((now - Date.parse(i.incident.openedAt)) / 1000)} so far` : formatDuration(i.incident.durationSeconds)}, location ${incidentLocationId(i.incident)}`;
                 return (
                   <Link
                     key={i.incident.id}

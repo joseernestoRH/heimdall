@@ -102,8 +102,20 @@ type DispatchPrivateInput struct {
 // and the agent has remaining lease capacity. A leased job is never issued again.
 // ListDeliverable returns pending jobs for an online agent up to capacity.
 // ListExpired returns pending and leased jobs whose deadline has passed.
+// EnqueueLocationInput inserts a pending agent job after the schedule was claimed.
+type EnqueueLocationInput struct {
+	Monitor         monitor.Monitor
+	AgentID         string
+	Alias           string
+	ScheduledAt     time.Time
+	JobID           string
+	Deadline        time.Time
+	ExpectedVersion int
+}
+
 type RemoteJobRepository interface {
 	DispatchPrivate(ctx context.Context, in DispatchPrivateInput) (RemoteJob, error)
+	EnqueueLocation(ctx context.Context, in EnqueueLocationInput) (RemoteJob, error)
 	LeaseJob(ctx context.Context, principal agent.Principal, jobID, fence string, now time.Time) (RemoteJob, error)
 	GetJob(ctx context.Context, jobID string) (RemoteJob, error)
 	ListDeliverable(ctx context.Context, key agent.Key, limit int) ([]RemoteJob, error)

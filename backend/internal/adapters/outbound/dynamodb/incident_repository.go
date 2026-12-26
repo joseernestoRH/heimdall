@@ -52,7 +52,24 @@ const (
 	attrEvDueBucket   = "dueBucket"
 	attrEvDueSK       = "dueSk"
 
-	alertDueIndex  = "deliveryDue-index"
+	alertDueIndex = "deliveryDue-index"
+)
+
+func trackerSKFor(loc string) string {
+	if loc == "" || loc == "public" {
+		return trackerSK
+	}
+	return trackerSK + "#" + loc
+}
+
+func openSKFor(loc string) string {
+	if loc == "" || loc == "public" {
+		return openPointerSK
+	}
+	return openPointerSK + "#" + loc
+}
+
+const (
 	alertDueBucket = "due"
 
 	timeLayoutInc = "2006-01-02T15:04:05.000000000Z"
@@ -73,6 +90,7 @@ type incidentItem struct {
 	MonitorID   string  `dynamodbav:"monitorId"`
 	IncidentSK  string  `dynamodbav:"incidentSk"`
 	IncidentID  string  `dynamodbav:"incidentId"`
+	LocationID  string  `dynamodbav:"locationId,omitempty"`
 	OwnerID     string  `dynamodbav:"ownerId,omitempty"`
 	OpenOwnerID string  `dynamodbav:"openOwnerId,omitempty"`
 	OpenedAt    string  `dynamodbav:"openedAt"`
@@ -136,6 +154,12 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	scope := strings.TrimSpace(t.Tracker.MonitorID)
+	realID, loc := incident.SplitLocationScope(scope)
+	t.Incident.MonitorID = realID
+	if t.Incident.LocationID == "" {
+		t.Incident.LocationID = loc
+	}
 	trackerPut, err := r.trackerPut(t.Tracker, t.ExpectedTrackerVersion)
 	if err != nil {
 		return err
@@ -149,8 +173,8 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 			return err
 		}
 		ptrAV, err := attributevalue.MarshalMap(openPointerItem{
-			MonitorID:  t.Incident.MonitorID,
-			IncidentSK: openPointerSK,
+			MonitorID:  realID,
+			IncidentSK: openSKFor(loc),
 			IncidentID: t.Incident.ID,
 			OpenedAt:   t.Incident.OpenedAt.UTC().Format(timeLayoutInc),
 			Version:    t.Incident.Version,
@@ -188,7 +212,7 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 			types.TransactWriteItem{Update: &types.Update{
 				TableName: aws.String(r.incidentsTable),
 				Key: map[string]types.AttributeValue{
-					attrIncMonitorID: &types.AttributeValueMemberS{Value: t.Incident.MonitorID},
+					attrIncMonitorID: &types.AttributeValueMemberS{Value: realID},
 					attrIncSK:        &types.AttributeValueMemberS{Value: incident.SortKey(t.Incident.OpenedAt, t.Incident.ID)},
 				},
 				UpdateExpression:    aws.String("SET #st = :resolved, #ra = :ra, #ver = :newVer, #owner = :owner REMOVE #oo"),
@@ -212,8 +236,8 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 			types.TransactWriteItem{Delete: &types.Delete{
 				TableName: aws.String(r.incidentsTable),
 				Key: map[string]types.AttributeValue{
-					attrIncMonitorID: &types.AttributeValueMemberS{Value: t.Incident.MonitorID},
-					attrIncSK:        &types.AttributeValueMemberS{Value: openPointerSK},
+					attrIncMonitorID: &types.AttributeValueMemberS{Value: realID},
+					attrIncSK:        &types.AttributeValueMemberS{Value: openSKFor(loc)},
 				},
 				ConditionExpression: aws.String("#id = :id"),
 				ExpressionAttributeNames: map[string]string{
@@ -248,13 +272,14 @@ func (r *IncidentRepository) ApplyTransition(ctx context.Context, t ports.Incide
 }
 
 func (r *IncidentRepository) trackerPut(tr incident.Tracker, expectedVersion int) (*types.Put, error) {
-	monitorID := strings.TrimSpace(tr.MonitorID)
-	if monitorID == "" {
+	scope := strings.TrimSpace(tr.MonitorID)
+	if scope == "" {
 		return nil, fmt.Errorf("tracker monitor id must not be empty")
 	}
+	realID, loc := incident.SplitLocationScope(scope)
 	item := trackerItem{
-		MonitorID:   monitorID,
-		IncidentSK:  trackerSK,
+		MonitorID:   realID,
+		IncidentSK:  trackerSKFor(loc),
 		LastCheckSK: tr.LastCheckSK,
 		Failures:    tr.Failures,
 		Successes:   tr.Successes,
@@ -318,12 +343,13 @@ func (r *IncidentRepository) GetTracker(ctx context.Context, monitorID string) (
 		return incident.Tracker{}, err
 	}
 	monitorID = strings.TrimSpace(monitorID)
+	realID, loc := incident.SplitLocationScope(monitorID)
 	out, err := r.client.GetItem(ctx, &awsdynamodb.GetItemInput{
 		TableName:      aws.String(r.incidentsTable),
 		ConsistentRead: aws.Bool(true),
 		Key: map[string]types.AttributeValue{
-			attrIncMonitorID: &types.AttributeValueMemberS{Value: monitorID},
-			attrIncSK:        &types.AttributeValueMemberS{Value: trackerSK},
+			attrIncMonitorID: &types.AttributeValueMemberS{Value: realID},
+			attrIncSK:        &types.AttributeValueMemberS{Value: trackerSKFor(loc)},
 		},
 	})
 	if err != nil {
@@ -337,7 +363,7 @@ func (r *IncidentRepository) GetTracker(ctx context.Context, monitorID string) (
 		return incident.Tracker{}, err
 	}
 	tr := incident.Tracker{
-		MonitorID:   item.MonitorID,
+		MonitorID:   monitorID,
 		LastCheckSK: item.LastCheckSK,
 		Failures:    item.Failures,
 		Successes:   item.Successes,
@@ -359,12 +385,13 @@ func (r *IncidentRepository) GetOpenByMonitor(ctx context.Context, monitorID str
 		return incident.Incident{}, err
 	}
 	monitorID = strings.TrimSpace(monitorID)
+	realID, loc := incident.SplitLocationScope(monitorID)
 	out, err := r.client.GetItem(ctx, &awsdynamodb.GetItemInput{
 		TableName:      aws.String(r.incidentsTable),
 		ConsistentRead: aws.Bool(true),
 		Key: map[string]types.AttributeValue{
-			attrIncMonitorID: &types.AttributeValueMemberS{Value: monitorID},
-			attrIncSK:        &types.AttributeValueMemberS{Value: openPointerSK},
+			attrIncMonitorID: &types.AttributeValueMemberS{Value: realID},
+			attrIncSK:        &types.AttributeValueMemberS{Value: openSKFor(loc)},
 		},
 	})
 	if err != nil {
@@ -385,7 +412,7 @@ func (r *IncidentRepository) GetOpenByMonitor(ctx context.Context, monitorID str
 		TableName:      aws.String(r.incidentsTable),
 		ConsistentRead: aws.Bool(true),
 		Key: map[string]types.AttributeValue{
-			attrIncMonitorID: &types.AttributeValueMemberS{Value: monitorID},
+			attrIncMonitorID: &types.AttributeValueMemberS{Value: realID},
 			attrIncSK:        &types.AttributeValueMemberS{Value: incident.SortKey(openedAt, ptr.IncidentID)},
 		},
 	})
@@ -552,6 +579,7 @@ func toIncidentItem(inc incident.Incident) incidentItem {
 		MonitorID:  inc.MonitorID,
 		IncidentSK: incident.SortKey(inc.OpenedAt, inc.ID),
 		IncidentID: inc.ID,
+		LocationID: inc.LocationID,
 		OwnerID:    inc.OwnerID,
 		OpenedAt:   inc.OpenedAt.UTC().Format(timeLayoutInc),
 		State:      string(inc.State),
@@ -600,12 +628,13 @@ func fromIncidentItemMap(m map[string]types.AttributeValue) (incident.Incident, 
 		return incident.Incident{}, err
 	}
 	inc := incident.Incident{
-		ID:        item.IncidentID,
-		OwnerID:   item.OwnerID,
-		MonitorID: item.MonitorID,
-		OpenedAt:  openedAt,
-		State:     incident.State(item.State),
-		Version:   item.Version,
+		ID:         item.IncidentID,
+		OwnerID:    item.OwnerID,
+		MonitorID:  item.MonitorID,
+		LocationID: item.LocationID,
+		OpenedAt:   openedAt,
+		State:      incident.State(item.State),
+		Version:    item.Version,
 	}
 	if item.ResolvedAt != nil && *item.ResolvedAt != "" {
 		ra, err := time.Parse(timeLayoutInc, *item.ResolvedAt)

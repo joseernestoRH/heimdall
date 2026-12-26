@@ -198,3 +198,93 @@ func TestMonitorIncidents_WindowAndOwnership(t *testing.T) {
 		t.Fatalf("bad window status=%d", rec.Code)
 	}
 }
+
+func openIncidentAt(t *testing.T, repo *memory.IncidentRepository, owner, monitorID, locationID string, at time.Time) incident.Incident {
+	t.Helper()
+	inc, err := incident.NewOpenAt(monitorID, locationID, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inc.OwnerID = owner
+	scope := incident.LocationScope(monitorID, locationID)
+	tr, _ := repo.GetTracker(context.Background(), scope)
+	tr.LastCheckSK, tr.LastCheckAt = at.String(), at
+	if err := repo.ApplyTransition(context.Background(), ports.IncidentTransition{
+		Action: incident.ActionOpen, Incident: inc, Tracker: tr,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return inc
+}
+
+func TestIncidents_ReadsIncludeLocationID(t *testing.T) {
+	srv, monitors, incidents := newTestIncidentServer(t)
+	seedHistoryMonitor(t, monitors, "m-a", "owner-a", true)
+	pub := openIncident(t, incidents, "owner-a", "m-a", historyClockNow.Add(-time.Hour), false)
+	agent := openIncidentAt(t, incidents, "owner-a", "m-a", "agent:agent-a", historyClockNow.Add(-30*time.Minute))
+
+	list := decode(t, getAs(t, srv, "owner-a", "/api/v1/incidents").Body.Bytes())
+	items := list["items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("items=%v", items)
+	}
+	got := map[string]string{}
+	for _, raw := range items {
+		item := raw.(map[string]any)
+		got[item["id"].(string)] = item["locationId"].(string)
+	}
+	if got[pub.ID] != "public" || got[agent.ID] != "agent:agent-a" {
+		t.Fatalf("list locations=%v", got)
+	}
+
+	detail := decode(t, getAs(t, srv, "owner-a", "/api/v1/incidents/"+url.PathEscape(agent.ID)).Body.Bytes())
+	if detail["locationId"] != "agent:agent-a" {
+		t.Fatalf("detail locationId=%v", detail["locationId"])
+	}
+
+	window := decode(t, getAs(t, srv, "owner-a", "/api/v1/monitors/m-a/incidents?window=24h").Body.Bytes())
+	windowItems := window["items"].([]any)
+	if len(windowItems) != 2 {
+		t.Fatalf("window items=%v", windowItems)
+	}
+	windowGot := map[string]string{}
+	for _, raw := range windowItems {
+		item := raw.(map[string]any)
+		loc, _ := item["locationId"].(string)
+		windowGot[item["id"].(string)] = loc
+	}
+	if windowGot[pub.ID] != "public" || windowGot[agent.ID] != "agent:agent-a" {
+		t.Fatalf("window locations=%v", windowGot)
+	}
+}
+
+func TestIncidents_LegacyEmptyLocationReadsAsPublic(t *testing.T) {
+	srv, monitors, incidents := newTestIncidentServer(t)
+	seedHistoryMonitor(t, monitors, "m-a", "owner-a", true)
+	inc, err := incident.NewOpen("m-a", historyClockNow.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inc.OwnerID = "owner-a"
+	inc.LocationID = ""
+	tr, _ := incidents.GetTracker(context.Background(), "m-a")
+	if err := incidents.ApplyTransition(context.Background(), ports.IncidentTransition{
+		Action: incident.ActionOpen, Incident: inc, Tracker: tr,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	item := decode(t, getAs(t, srv, "owner-a", "/api/v1/incidents").Body.Bytes())["items"].([]any)[0].(map[string]any)
+	if item["locationId"] != "public" {
+		t.Fatalf("legacy locationId=%v want public", item["locationId"])
+	}
+
+	window := decode(t, getAs(t, srv, "owner-a", "/api/v1/monitors/m-a/incidents?window=24h").Body.Bytes())
+	windowItems := window["items"].([]any)
+	if len(windowItems) != 1 {
+		t.Fatalf("legacy window items=%v", windowItems)
+	}
+	if windowItems[0].(map[string]any)["locationId"] != "public" {
+		t.Fatalf("legacy window locationId=%v want public", windowItems[0].(map[string]any)["locationId"])
+	}
+}

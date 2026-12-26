@@ -281,6 +281,47 @@ func (s *AgentStore) DispatchPrivate(ctx context.Context, in ports.DispatchPriva
 	return job, nil
 }
 
+// EnqueueLocation inserts a pending job for one agent location after ClaimDue.
+func (s *AgentStore) EnqueueLocation(ctx context.Context, in ports.EnqueueLocationInput) (ports.RemoteJob, error) {
+	if err := ctx.Err(); err != nil {
+		return ports.RemoteJob{}, err
+	}
+	if strings.TrimSpace(in.JobID) == "" || strings.TrimSpace(in.AgentID) == "" {
+		return ports.RemoteJob{}, ports.ErrConflict
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	outstanding := 0
+	for id, j := range s.jobs {
+		if j.OwnerID == in.Monitor.OwnerID && s.agentOf[id] == in.AgentID &&
+			(j.Status == ports.RemoteJobPending || j.Status == ports.RemoteJobLeased) {
+			outstanding++
+		}
+	}
+	if outstanding >= agent.MaxJobs {
+		return ports.RemoteJob{}, agent.ErrBusy
+	}
+	if _, exists := s.jobs[in.JobID]; exists {
+		return ports.RemoteJob{}, ports.ErrConflict
+	}
+	alias := strings.TrimSpace(in.Alias)
+	if alias == "" {
+		alias = in.Monitor.Alias
+	}
+	job := ports.RemoteJob{
+		Job: agent.Job{
+			ID: in.JobID, AgentID: in.AgentID, MonitorID: in.Monitor.ID, Alias: alias,
+			Version: in.ExpectedVersion, ScheduledAt: in.ScheduledAt.UTC(), Deadline: in.Deadline.UTC(),
+			Timeout: in.Monitor.Timeout,
+		},
+		OwnerID: in.Monitor.OwnerID,
+		Status:  ports.RemoteJobPending,
+	}
+	s.jobs[in.JobID] = job
+	s.agentOf[in.JobID] = in.AgentID
+	return job, nil
+}
+
 func (s *AgentStore) LeaseJob(ctx context.Context, principal agent.Principal, jobID, fence string, now time.Time) (ports.RemoteJob, error) {
 	if err := ctx.Err(); err != nil {
 		return ports.RemoteJob{}, err

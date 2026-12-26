@@ -94,6 +94,7 @@ export default function IncidentDetailPage() {
               <IncidentStateBadge state={inc.state} />
             </div>
             <p className="font-mono text-xs break-all text-muted-foreground">{inc.id}</p>
+            <p className="font-mono text-xs text-muted-foreground">{inc.locationId || "public"}</p>
           </div>
           <Freshness updatedAt={query.dataUpdatedAt} isFetching={query.isFetching} refreshFailed={query.isRefetchError} />
         </div>

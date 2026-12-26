@@ -1,0 +1,30 @@
+{
+  "version": "0.1.0",
+  "files": {
+    ".cursor/commands/sindri.amend.md": "9fe65f7f2e9bb6b9e670b40555387fe67adc69e9d5c5d61118acc87095f3e4a4",
+    ".cursor/commands/sindri.changelog.md": "5cd3de7fba0f046bba39f214b226b35540079eee9bc0a44f386636ed1c06bc11",
+    ".cursor/commands/sindri.clarify.md": "c729c8219915857383fffd83eee2f1af1f37cb73c1e12dc7e6fd25edecf09b61",
+    ".cursor/commands/sindri.constitution.md": "5faa97560521a78b259dddf585b08bf2250e1c1a68e2cab50023c151b6a0b254",
+    ".cursor/commands/sindri.deliver.md": "48e31be6777232170e432a927ece6922cdc99ed5c412f3df4742d048c43ca240",
+    ".cursor/commands/sindri.discover.md": "865549f0a363e900c0fb46fe6542d25cfb21eb252a73064591e69eca5ec23a99",
+    ".cursor/commands/sindri.docs.md": "d68932e68f70005eeae0682559d1e58f3ce457f8e4d95e5afc1b397bad683cc8",
+    ".cursor/commands/sindri.implement.md": "1e1f6c886744b731c9a9f3178153a1f93bc2afafb4debeeb12ee9e8575fae7fb",
+    ".cursor/commands/sindri.plan.md": "e585f8780157c46ec6fbadd7a4a1afc683986f6841381818c0465ce99690a460",
+    ".cursor/commands/sindri.refactor.md": "ba9560a406c08225808333f3734ce84cf44e738c540fe5a5fb894d0afb2fdeb0",
+    ".cursor/commands/sindri.review.md": "f16614be8f5ba2bd61659600ea788479d4ccfc5274ceaf18ad131950a9c660de",
+    ".cursor/commands/sindri.run.md": "ebf61c9abcb0583a3f35e17698dcb278d5a4b8fe9ad1a467f7b58ec34184b12c",
+    ".cursor/commands/sindri.specify.md": "0476342b52b483e27566a05f326a26820bf4283ee857f71a6ef8b3ef23aa57d5",
+    ".cursor/commands/sindri.tasks.md": "77a26a18dfdf030482d553a2157541289ed91f9159f183d000856f8e040d5bc4",
+    ".cursor/commands/sindri.validate.md": "bcdf57cf1d4cbee2aa17760863959ace4fef80fd7df780bda2bdcc1843f7865b",
+    ".cursor/rules/sindri-core.mdc": "5a6a27450859820dc480189b3f5924b25f6aa73cd228c5d17552ac5e7dedf0dc",
+    ".cursor/rules/sindri-module-backend.mdc": "44f9ec2cbad373f3217013fa7cd681f2badb17b5acab90546bd37455d101622d",
+    ".cursor/rules/sindri-module-frontend.mdc": "39d6f05a46b441cebaadba40698acf5ea7d75e4b345f935a104c08a654f4a32b",
+    ".cursor/rules/sindri-project.mdc": "657a9a8a341abb401d185b2716502611a7de62b8b72e1f0e1e1bf3344b95722e",
+    ".sindri/.gitignore": "531230141841520341290bbe1d946f731eeb1ce51a126985a24c546d687ec8ca",
+    ".sindri/guides/code-quality.md": "89a02c1690e7bde3759ef6f1999f05c083b9fe116d021f4cfd5733355c547696",
+    ".sindri/guides/debugging.md": "333736a1e6edb0fd212141b03b1db1df2563192b2de38544f327149f71b2fdc7",
+    ".sindri/guides/refactoring.md": "cc36b0236fa8fb7cc911e92ed2c8dc17f77e47ef48e7847bc475ca943449b6a2",
+    ".sindri/guides/review.md": "803bb7f10403f7a41348ed858928c28da6dc537b63b1e2896712e9abca5ca054",
+    ".sindri/guides/testing.md": "209f54c95108661296cb8bfced7e42816af913a8dc3173cd97c25ae10ea6a033"
+  }
+}

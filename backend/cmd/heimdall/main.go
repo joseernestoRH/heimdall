@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	stdhttp "net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -25,7 +27,9 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/authn"
 	ddbadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/dynamodb"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/httpprobe"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/localseal"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/synthprobe"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/webhook"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
@@ -97,6 +101,11 @@ func run() error {
 		return err
 	}
 
+	secretRepo, seal, err := newSecretRuntime(rootCtx, cfg, logger)
+	if err != nil {
+		return err
+	}
+
 	clk := clock.System{}
 	ids := idgen.UUID{}
 	retention := time.Duration(cfg.CheckRetentionDays) * 24 * time.Hour
@@ -109,6 +118,7 @@ func run() error {
 		Lookback:     retention,
 	})
 	runDue := usecases.NewRunDueCheckWithIncidents(checksRepo, probe, clk, retention, cfg.ShutdownTimeout, evaluate)
+	runDue.WithProbeRegistry(newSynthRegistry(probe, demoAllow, &synthprobe.SealedHeaderResolver{Repo: secretRepo, Seal: seal}))
 
 	var notify ports.NotificationPort
 	if cfg.WebhookURL != "" {
@@ -150,6 +160,7 @@ func run() error {
 	enableAPI := cfg.AuthMode == config.AuthModeDev || cfg.AuthMode == config.AuthModeOIDC
 	var monitorsAPI *httpserver.MonitorAPI
 	var agentsAPI *httpserver.AgentsAPI
+	var secretsAPI *httpserver.SecretsAPI
 	agents, err := newAgentStack(rootCtx, cfg, monitorsRepo, checksRepo, logger)
 	if err != nil {
 		return err
@@ -184,6 +195,9 @@ func run() error {
 				Clock:       clk,
 			}
 		}
+		if secretRepo != nil && seal != nil {
+			secretsAPI = &httpserver.SecretsAPI{Service: usecases.NewSecretService(secretRepo, seal, clk, ids)}
+		}
 		logger.Info("monitor API enabled", "authMode", cfg.AuthMode, "addr", cfg.HTTPAddr)
 	} else {
 		logger.Info("monitor API disabled; health endpoints only", "authMode", cfg.AuthMode)
@@ -208,6 +222,7 @@ func run() error {
 		RateLimitRPS:   cfg.RateLimitRPS,
 		RateLimitBurst: cfg.RateLimitBurst,
 		Agents:         agentsAPI,
+		Secrets:        secretsAPI,
 	})
 	// Close the gate before Serve when migration is required and unfinished.
 	// NewServer defaults to ready so local and test processes stay unchanged.
@@ -264,6 +279,9 @@ func run() error {
 			sched := scheduler.NewWithPrivate(monitorsRepo, runDue, privateDispatch, clk, scheduler.Options{
 				Tick: cfg.SchedulerTick, Workers: cfg.SchedulerWorkers, Logger: logger,
 			})
+			if agents != nil {
+				sched.WithLocationEnqueuer(agentuc.NewEnqueueLocation(agents.jobs, ids, clk))
+			}
 			track("scheduler", func() error { return sched.Run(rootCtx) })
 			outbox := scheduler.NewOutboxPoller(deliver, scheduler.OutboxOptions{
 				Tick: cfg.SchedulerTick, Logger: logger,
@@ -413,6 +431,67 @@ func newProbeClient(cfg config.Config, allow *netpolicy.Allowlist) (*httpprobe.C
 		return httpprobe.NewDemo(opts, allow)
 	}
 	return httpprobe.New(opts)
+}
+
+func newSynthRegistry(httpClient ports.ProbeClient, allow *netpolicy.Allowlist, secrets synthprobe.SecretResolver) *synthprobe.Registry {
+	doer := &synthprobe.PolicyHTTPDoer{Allow: allow}
+	return &synthprobe.Registry{
+		HTTP:   httpClient,
+		TCP:    &synthprobe.TCPRunner{Allow: allow},
+		DNS:    &synthprobe.DNSRunner{},
+		TLS:    &synthprobe.TLSRunner{Allow: allow},
+		Assert: &synthprobe.AssertRunner{Doer: doer},
+		Steps:  &synthprobe.MultiStepRunner{Doer: doer, Secrets: secrets},
+	}
+}
+
+func newSecretRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.SecretRepository, ports.SecretSeal, error) {
+	var seal ports.SecretSeal
+	if path := strings.TrimSpace(cfg.SecretSealKeyFile); path != "" {
+		env, err := localseal.NewFromFile(path, !cfg.Hosted)
+		if err != nil {
+			return nil, nil, fmt.Errorf("secret seal: %w", err)
+		}
+		seal = env
+	} else if cfg.Hosted {
+		return nil, nil, fmt.Errorf("hosted deployments require HEIMDALL_SECRET_SEAL_KEY_FILE")
+	} else {
+		key := make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return nil, nil, err
+		}
+		env, err := localseal.New(key)
+		if err != nil {
+			return nil, nil, err
+		}
+		seal = env
+		logger.Warn("secret seal using ephemeral in-process key; set HEIMDALL_SECRET_SEAL_KEY_FILE to persist ciphertext")
+	}
+
+	if !cfg.UsesDynamoDBMonitorStore() {
+		logger.Info("using in-memory secret store")
+		return memory.NewSecretRepository(), seal, nil
+	}
+	clientSettings, err := cfg.DynamoDBClientSettings()
+	if err != nil {
+		return nil, nil, err
+	}
+	client, err := ddbadapter.NewClient(ctx, ddbadapter.ClientConfig{
+		Region:          clientSettings.Region,
+		Endpoint:        clientSettings.Endpoint,
+		AccessKeyID:     clientSettings.AccessKeyID,
+		SecretAccessKey: clientSettings.SecretAccessKey,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("dynamodb secret client: %w", err)
+	}
+	if cfg.DynamoDBLocal {
+		if err := ddbadapter.EnsureSecretsTable(ctx, client, cfg.DynamoDBSecretsTable); err != nil {
+			return nil, nil, fmt.Errorf("ensure secrets table: %w", err)
+		}
+	}
+	logger.Info("using dynamodb secret store", "table", cfg.DynamoDBSecretsTable)
+	return ddbadapter.NewSecretRepository(client, cfg.DynamoDBSecretsTable), seal, nil
 }
 
 func newWebhookClient(cfg config.Config, allow *netpolicy.Allowlist) (*webhook.Client, error) {
@@ -601,7 +680,7 @@ func newAgentStack(ctx context.Context, cfg config.Config, monitors ports.Monito
 	jobs := ddbadapter.NewAgentJobRepository(client, cfg.DynamoDBAgentsTable, cfg.DynamoDBMonitorsTable, cfg.DynamoDBChecksTable, ddbChecks)
 	logger.Info("using dynamodb agent stack", "table", cfg.DynamoDBAgentsTable)
 	return &agentStack{
-		agents: agents, enroll: agents, jobs: jobs, commit: jobs, sess: memory.NewAgentSessions(),
+		agents: agents, enroll: agents, jobs: jobs, commit: jobs, sess: ddbadapter.NewPresenceSessions(memory.NewAgentSessions(), agents),
 	}, nil
 }
 

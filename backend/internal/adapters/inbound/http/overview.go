@@ -38,8 +38,9 @@ type overviewFleetResponse struct {
 }
 
 type openIncidentRefResponse struct {
-	ID       string `json:"id"`
-	OpenedAt string `json:"openedAt"`
+	ID         string `json:"id"`
+	OpenedAt   string `json:"openedAt"`
+	LocationID string `json:"locationId"`
 }
 
 type overviewRowResponse struct {
@@ -162,8 +163,9 @@ func toOverviewResponse(o usecases.Overview, windowName string) overviewResponse
 		rr.OpenIncidentKnown = row.IncidentKnown
 		if row.OpenIncident != nil {
 			rr.OpenIncident = &openIncidentRefResponse{
-				ID:       row.OpenIncident.ID,
-				OpenedAt: row.OpenIncident.OpenedAt.UTC().Format(time.RFC3339Nano),
+				ID:         row.OpenIncident.ID,
+				OpenedAt:   row.OpenIncident.OpenedAt.UTC().Format(time.RFC3339Nano),
+				LocationID: incidentLocationID(row.OpenIncident.LocationID),
 			}
 		}
 		resp.Monitors = append(resp.Monitors, rr)

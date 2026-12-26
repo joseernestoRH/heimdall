@@ -107,6 +107,7 @@ export function incidentFixture(over: Partial<Incident> = {}): Incident {
     id: "m1:2026-12-15T10:00:00.000000000Z",
     monitorId: "m1",
     monitorName: "Test monitor",
+    locationId: "public",
     state: "resolved",
     openedAt: "2026-12-15T10:00:00Z",
     resolvedAt: "2026-12-15T10:05:00Z",

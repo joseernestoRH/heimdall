@@ -1,0 +1,346 @@
+{
+  "schema_version": 1,
+  "id": "WF-001",
+  "strategy": "sdd",
+  "state": "approved",
+  "preset": {
+    "id": "structured",
+    "version": 1,
+    "description": "The existing Spec-Driven flow, from specification to delivery.",
+    "strategy": "sdd",
+    "request_types": [
+      "bugfix",
+      "feature",
+      "refactor",
+      "docs",
+      "test",
+      "dependency",
+      "chore",
+      "migration",
+      "greenfield",
+      "unknown"
+    ],
+    "stages": [
+      "intake",
+      "clarify",
+      "specify",
+      "plan",
+      "tasks",
+      "implement",
+      "validate",
+      "review",
+      "deliver"
+    ],
+    "artifacts": [
+      "spec.md",
+      "plan.md",
+      "tasks.md",
+      "work-units.json",
+      "review.md",
+      "delivery.md"
+    ],
+    "approvals": [
+      "work_units"
+    ],
+    "gates": [
+      "approval",
+      "tests",
+      "code_review",
+      "security"
+    ],
+    "hash": "88926308b606bdd2b203929b231fc1810e0bcd7144d8c2131e74870a2f96b48a",
+    "source": "builtin"
+  },
+  "stage": "review",
+  "objective": "Resume Heimdall T012 on feat/t012-synthetics and correct the two remaining P1 review findings on PR 37: bounded typed-probe timeouts and location isolation after location removal or reassignment. Reuse specs/012-advanced-synthetics. Do not merge, deploy, or start T013.",
+  "acceptance": [],
+  "paths": [
+    "backend/internal/adapters/inbound/http/duration.go",
+    "backend/internal/adapters/inbound/http/monitors.go",
+    "backend/internal/adapters/inbound/http/probe_dto.go",
+    "backend/internal/adapters/inbound/http/t012_api_test.go",
+    "backend/internal/adapters/inbound/scheduler/scheduler.go",
+    "backend/internal/adapters/inbound/scheduler/scheduler_test.go",
+    "backend/internal/adapters/outbound/synthprobe/dns.go",
+    "backend/internal/adapters/outbound/synthprobe/http_assert.go",
+    "backend/internal/adapters/outbound/synthprobe/multi_step.go",
+    "backend/internal/adapters/outbound/synthprobe/probes_test.go",
+    "backend/internal/adapters/outbound/synthprobe/registry.go",
+    "backend/internal/adapters/outbound/synthprobe/tcp.go",
+    "backend/internal/adapters/outbound/synthprobe/tls.go",
+    "backend/internal/application/usecases/create_monitor.go",
+    "backend/internal/application/usecases/monitor_checks.go",
+    "backend/internal/application/usecases/monitor_checks_test.go",
+    "backend/internal/application/usecases/overview.go",
+    "backend/internal/application/usecases/run_due_check.go",
+    "backend/internal/application/usecases/update_monitor.go",
+    "backend/internal/domain/monitor/monitor.go",
+    "backend/internal/domain/probe/spec.go",
+    "backend/internal/domain/probe/spec_test.go",
+    "docs/adr/0012-advanced-synthetics.md",
+    "docs/api/openapi.yaml",
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+    "docs/operations/t012-ac-evidence.md",
+    "frontend/src/components/charts/adapters.ts",
+    "frontend/src/features/monitor-detail/ChecksTable.tsx",
+    "frontend/src/features/monitor-detail/MonitorDetailPage.test.tsx",
+    "frontend/src/features/monitor-detail/MonitorDetailPage.tsx",
+    "frontend/src/features/shared/SeriesPanel.tsx",
+    "frontend/src/features/shared/queries.ts",
+    "specs/012-advanced-synthetics/plan.md",
+    "specs/012-advanced-synthetics/security.md",
+    "specs/012-advanced-synthetics/spec.md"
+  ],
+  "modules": [
+    "backend",
+    "frontend"
+  ],
+  "assessment": {
+    "request": "Resume Heimdall T012 on feat/t012-synthetics and correct the two remaining P1 review findings on PR 37: bounded typed-probe timeouts and location isolation after location removal or reassignment. Reuse specs/012-advanced-synthetics. Do not merge, deploy, or start T013.",
+    "type": "bugfix",
+    "complexity": "medium",
+    "scope": "cross_module",
+    "ambiguity": "low",
+    "paths": [
+      "backend/internal/adapters/inbound/http/duration.go",
+      "backend/internal/adapters/inbound/http/monitors.go",
+      "backend/internal/adapters/inbound/http/probe_dto.go",
+      "backend/internal/adapters/inbound/http/t012_api_test.go",
+      "backend/internal/adapters/inbound/scheduler/scheduler.go",
+      "backend/internal/adapters/inbound/scheduler/scheduler_test.go",
+      "backend/internal/adapters/outbound/synthprobe/dns.go",
+      "backend/internal/adapters/outbound/synthprobe/http_assert.go",
+      "backend/internal/adapters/outbound/synthprobe/multi_step.go",
+      "backend/internal/adapters/outbound/synthprobe/probes_test.go",
+      "backend/internal/adapters/outbound/synthprobe/registry.go",
+      "backend/internal/adapters/outbound/synthprobe/tcp.go",
+      "backend/internal/adapters/outbound/synthprobe/tls.go",
+      "backend/internal/application/usecases/create_monitor.go",
+      "backend/internal/application/usecases/monitor_checks.go",
+      "backend/internal/application/usecases/monitor_checks_test.go",
+      "backend/internal/application/usecases/overview.go",
+      "backend/internal/application/usecases/run_due_check.go",
+      "backend/internal/application/usecases/update_monitor.go",
+      "backend/internal/domain/monitor/monitor.go",
+      "backend/internal/domain/probe/spec.go",
+      "backend/internal/domain/probe/spec_test.go",
+      "docs/adr/0012-advanced-synthetics.md",
+      "docs/api/openapi.yaml",
+      "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+      "docs/operations/t012-ac-evidence.md",
+      "frontend/src/components/charts/adapters.ts",
+      "frontend/src/features/monitor-detail/ChecksTable.tsx",
+      "frontend/src/features/monitor-detail/MonitorDetailPage.test.tsx",
+      "frontend/src/features/monitor-detail/MonitorDetailPage.tsx",
+      "frontend/src/features/shared/SeriesPanel.tsx",
+      "frontend/src/features/shared/queries.ts",
+      "specs/012-advanced-synthetics/plan.md",
+      "specs/012-advanced-synthetics/security.md",
+      "specs/012-advanced-synthetics/spec.md"
+    ],
+    "modules": [
+      "backend",
+      "frontend"
+    ],
+    "risks": {
+      "authentication": "no",
+      "authorization": "yes",
+      "secrets": "no",
+      "payments": "no",
+      "critical_data": "no",
+      "migrations": "no",
+      "public_contract": "yes",
+      "infrastructure": "no"
+    },
+    "evidence": [
+      {
+        "source": "code",
+        "detail": "backend/internal/adapters/inbound/http/probe_dto.go secondsOr multiplies timeoutSeconds by time.Second with no overflow or upper bound, unlike durationFromSeconds used for monitor timeoutSeconds."
+      },
+      {
+        "source": "code",
+        "detail": "backend/internal/adapters/inbound/scheduler/scheduler.go Execute is called with the scheduler lifecycle context and releases the worker semaphore only after runner.Execute returns."
+      },
+      {
+        "source": "code",
+        "detail": "backend/internal/application/usecases/monitor_checks.go resolveStatus and readWindow query checks with no location filter; summarize clears the combined summary only when more than one location is currently configured."
+      },
+      {
+        "source": "code",
+        "detail": "backend/internal/application/usecases/run_due_check.go runProbe passes monitor.Timeout only for the legacy HTTP probe client; typed registry execution uses the inbound context without applying m.Timeout."
+      },
+      {
+        "source": "code",
+        "detail": "backend/internal/domain/probe/spec.go Validate bounds HTTP timeout to 1s..60s only; TCP, DNS, TLS, http_assert and multi-step timeouts are not bounded against MaxTotalDeadline or monitor timeout."
+      },
+      {
+        "source": "code",
+        "detail": "frontend/src/features/monitor-detail/MonitorDetailPage.tsx renders top-level summary uptime, percentiles and latest check when locations length is not greater than 1, and MonitorLatencySeries plots the unfiltered check series."
+      },
+      {
+        "source": "docs",
+        "detail": "specs/012-advanced-synthetics/spec.md AC-02 requires a 60s multi-step deadline and AC-04 requires independent location results without fabricated aggregation. ADR-0012 keeps those budgets. docs/api/openapi.yaml nested ProbeSpec timeoutSeconds have no minimum or maximum."
+      },
+      {
+        "source": "history",
+        "detail": "PR 37 comment 2026-12-22 on head 599c9ad330a865094532ac0f5baa7cd8a3eacd33 records two remaining P1 findings after exact-head CI green: nested typed probe timeouts bypass monitor bounds, and retained checks from removed or rebound locations contaminate single-location summaries."
+      },
+      {
+        "source": "user",
+        "detail": "Use the existing T012 specification and feat/t012-synthetics. Do not create duplicate features. Do not merge, deploy or start T013. Wait for explicit approval before implementation."
+      }
+    ]
+  },
+  "decision": {
+    "schema_version": 1,
+    "policy_version": 1,
+    "executed": false,
+    "strategy": "sdd",
+    "recommended": "sdd",
+    "override": null,
+    "needs_clarification": false,
+    "confidence": "high",
+    "reasons": [
+      {
+        "code": "sensitive_authorization",
+        "message": "Affects authorization: stated in the assessment."
+      },
+      {
+        "code": "sensitive_public_contract",
+        "message": "Affects public contract: stated in the assessment."
+      },
+      {
+        "code": "sensitive_infrastructure",
+        "message": "Affects infrastructure: the request mentions 'deploy', although the assessment says no."
+      },
+      {
+        "code": "sensitive_project",
+        "message": "docs/api/openapi.yaml is covered by adaptive.sensitive_paths."
+      },
+      {
+        "code": "unbounded_scope",
+        "message": "The scope is cross_module."
+      }
+    ],
+    "evidence": [
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/adapters/inbound/http/probe_dto.go secondsOr multiplies timeoutSeconds by time.Second with no overflow or upper bound, unlike durationFromSeconds used for monitor timeoutSeconds."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/adapters/inbound/scheduler/scheduler.go Execute is called with the scheduler lifecycle context and releases the worker semaphore only after runner.Execute returns."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/application/usecases/monitor_checks.go resolveStatus and readWindow query checks with no location filter; summarize clears the combined summary only when more than one location is currently configured."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/application/usecases/run_due_check.go runProbe passes monitor.Timeout only for the legacy HTTP probe client; typed registry execution uses the inbound context without applying m.Timeout."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/domain/probe/spec.go Validate bounds HTTP timeout to 1s..60s only; TCP, DNS, TLS, http_assert and multi-step timeouts are not bounded against MaxTotalDeadline or monitor timeout."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "frontend/src/features/monitor-detail/MonitorDetailPage.tsx renders top-level summary uptime, percentiles and latest check when locations length is not greater than 1, and MonitorLatencySeries plots the unfiltered check series."
+      },
+      {
+        "origin": "stated",
+        "source": "docs",
+        "detail": "specs/012-advanced-synthetics/spec.md AC-02 requires a 60s multi-step deadline and AC-04 requires independent location results without fabricated aggregation. ADR-0012 keeps those budgets. docs/api/openapi.yaml nested ProbeSpec timeoutSeconds have no minimum or maximum."
+      },
+      {
+        "origin": "stated",
+        "source": "history",
+        "detail": "PR 37 comment 2026-12-22 on head 599c9ad330a865094532ac0f5baa7cd8a3eacd33 records two remaining P1 findings after exact-head CI green: nested typed probe timeouts bypass monitor bounds, and retained checks from removed or rebound locations contaminate single-location summaries."
+      },
+      {
+        "origin": "stated",
+        "source": "user",
+        "detail": "Use the existing T012 specification and feat/t012-synthetics. Do not create duplicate features. Do not merge, deploy or start T013. Wait for explicit approval before implementation."
+      },
+      {
+        "origin": "observed",
+        "source": "repository",
+        "detail": "35 of 35 affected paths exist."
+      },
+      {
+        "origin": "observed",
+        "source": "configuration",
+        "detail": "Modules involved: backend, frontend."
+      }
+    ],
+    "uncertainty": [],
+    "required_controls": [
+      {
+        "code": "specification",
+        "message": "Write the specification and the plan."
+      },
+      {
+        "code": "acceptance_criteria",
+        "message": "Every requirement has acceptance criteria."
+      },
+      {
+        "code": "work_unit_approval",
+        "message": "A person approves the Work Units."
+      },
+      {
+        "code": "traceability",
+        "message": "`sindri check` passes."
+      },
+      {
+        "code": "tests",
+        "message": "The project's checks run and pass."
+      },
+      {
+        "code": "code_review",
+        "message": "The change has an approved review."
+      },
+      {
+        "code": "security_review",
+        "message": "Review the change against the project's security rules."
+      },
+      {
+        "code": "contract_compatibility",
+        "message": "Check compatibility for every consumer of the contract."
+      },
+      {
+        "code": "rollback_plan",
+        "message": "Write and review how to undo the change without losing data."
+      }
+    ],
+    "next_step": "Use /sindri.specify.",
+    "input_hash": "870f66920248f33b77a7f4cdc097d0559c63524716ac3aa69d5cfb2e778700d1",
+    "settings": {
+      "preference": "auto",
+      "sensitive_paths": [
+        ".github/workflows",
+        "docs/api/openapi.yaml",
+        "infrastructure"
+      ]
+    },
+    "decision_hash": "a14737054cdf3afebc71d0433cdee7ceab8f664c50586a787a723f1b35cc27ac"
+  },
+  "approval": {
+    "at": "2026-12-22T21:41:09+00:00",
+    "digest": "fe51837d46f6d993e506af0568757790502872003646dca45fdef3a57731a1cf"
+  },
+  "baseline": null,
+  "tests_waived": null,
+  "validation": null,
+  "review": null,
+  "delivery": null,
+  "failures": 0,
+  "pause": null,
+  "escalation": null,
+  "feature": "012-advanced-synthetics"
+}

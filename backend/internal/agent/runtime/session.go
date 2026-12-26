@@ -148,6 +148,9 @@ func ServeSession(connCtx, checkCtx context.Context, stream Stream, checker Chec
 		go func() {
 			defer workerWG.Done()
 			for job := range jobs {
+				// Transfer queued → busy before running so advertised capacity never
+				// briefly undercounts in-flight work between dequeue and start.
+				busy.Add(1)
 				queued.Add(-1)
 				runJob(checkCtx, job, checker, pending, send, &busy, fail)
 			}
@@ -259,7 +262,7 @@ func pumpOverflow(jobs chan *agentv1.Job, overflow *atomic.Pointer[agentv1.Job],
 }
 
 func runJob(ctx context.Context, job *agentv1.Job, checker Checker, pending *Pending, send func(*agentv1.AgentFrame) error, busy *atomic.Int32, fail func(error)) {
-	busy.Add(1)
+	// Caller already incremented busy; always release on exit.
 	defer busy.Add(-1)
 	res := executeJob(ctx, checker, job)
 	if err := pending.Add(ctx, res); err != nil {

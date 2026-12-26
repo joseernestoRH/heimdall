@@ -54,7 +54,7 @@ func (uc *ExpireLeases) Tick(ctx context.Context) (int, error) {
 			return n, err
 		}
 		res := agent.Missing(check.ReasonLeaseExpired, now)
-		rec, err := check.NewRecord(job.MonitorID, job.ScheduledAt, res, retention)
+		rec, err := check.NewRecordAt(job.MonitorID, "agent:"+job.AgentID, job.ScheduledAt, res, retention)
 		if err != nil {
 			return n, fmt.Errorf("missing observation record: %w", err)
 		}

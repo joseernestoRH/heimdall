@@ -266,6 +266,16 @@ func TestOpenAPIContract_RealResponses(t *testing.T) {
 			t.Fatalf("cross-owner status=%d", rec.Code)
 		}
 		spec.assertBody(t, "Error", rec.Body.Bytes())
+		schema := spec.schemas["Incident"].(map[string]any)
+		props, _ := schema["properties"].(map[string]any)
+		if _, ok := props["locationId"]; !ok {
+			t.Fatal("Incident schema must declare locationId")
+		}
+		list := decode(t, getAs(t, srv, "owner-a", "/api/v1/incidents").Body.Bytes())
+		item := list["items"].([]any)[0].(map[string]any)
+		if item["locationId"] != "public" {
+			t.Fatalf("legacy/public incident locationId=%v", item["locationId"])
+		}
 	})
 
 	t.Run("overview", func(t *testing.T) {
@@ -285,6 +295,22 @@ func TestOpenAPIContract_RealResponses(t *testing.T) {
 		}
 		empty := getAs(t, srv, "owner-nobody", "/api/v1/overview")
 		spec.assertBody(t, "Overview", empty.Body.Bytes())
+	})
+
+	t.Run("nested probe timeouts", func(t *testing.T) {
+		schema := spec.schemas["ProbeSpec"].(map[string]any)
+		props, _ := schema["properties"].(map[string]any)
+		for _, name := range []string{"http", "tcp", "dns", "tls"} {
+			obj, _ := props[name].(map[string]any)
+			fields, _ := obj["properties"].(map[string]any)
+			timeout, _ := fields["timeoutSeconds"].(map[string]any)
+			if timeout["minimum"] != 1 && timeout["minimum"] != float64(1) {
+				t.Fatalf("%s timeoutSeconds minimum=%v", name, timeout["minimum"])
+			}
+			if timeout["maximum"] != 60 && timeout["maximum"] != float64(60) {
+				t.Fatalf("%s timeoutSeconds maximum=%v", name, timeout["maximum"])
+			}
+		}
 	})
 
 	t.Run("detects drift", func(t *testing.T) {

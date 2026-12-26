@@ -73,17 +73,22 @@ function Uptime({ row }: { row: OverviewRow }) {
 }
 
 function IncidentLink({ row, window }: { row: OverviewRow; window: TimeWindow }) {
-  if (!row.openIncident) return null;
-  return (
-    <Link
-      href={withWindow(`/incidents/${encodeURIComponent(row.openIncident.id)}`, window)}
-      onClick={(e) => e.stopPropagation()}
-      className="inline-flex items-center gap-1 rounded-full bg-unhealthy/12 px-2 py-0.5 text-xs font-medium text-unhealthy-fg ring-1 ring-inset ring-unhealthy/30 hover:bg-unhealthy/20"
-      aria-label={`Open incident on ${row.monitor.name} since ${formatUtc(row.openIncident.openedAt)}`}
-    >
-      <Siren aria-hidden className="size-3" /> Incident
-    </Link>
-  );
+  if (row.openIncident) {
+    return (
+      <Link
+        href={withWindow(`/incidents/${encodeURIComponent(row.openIncident.id)}`, window)}
+        onClick={(e) => e.stopPropagation()}
+        className="inline-flex items-center gap-1 rounded-full bg-unhealthy/12 px-2 py-0.5 text-xs font-medium text-unhealthy-fg ring-1 ring-inset ring-unhealthy/30 hover:bg-unhealthy/20"
+        aria-label={`Open incident on ${row.monitor.name} since ${formatUtc(row.openIncident.openedAt)}`}
+      >
+        <Siren aria-hidden className="size-3" /> Incident
+      </Link>
+    );
+  }
+  if (!row.openIncidentKnown) {
+    return <span className="text-xs text-unknown-fg">Incident status unknown</span>;
+  }
+  return null;
 }
 
 export function HealthMatrix({ rows, window, recentLimit, caption, actions }: HealthMatrixProps) {

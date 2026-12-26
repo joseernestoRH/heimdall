@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Check } from "@/api/schemas";
 import { checkFixture, incidentFixture } from "@/test/fixtures";
-import { buildLatencySeries, checkCells, healthDistribution, incidentIntervals, sparklineData } from "./adapters";
+import { buildLatencySeries, checkCells, checksForLocation, healthDistribution, incidentIntervals, incidentsForLocation, sparklineData } from "./adapters";
 
 const BASE = Date.parse("2026-12-15T00:00:00Z");
 
@@ -82,6 +82,21 @@ describe("buildLatencySeries", () => {
     expect(s.points).toEqual([]);
     expect(s.rawChecks).toBe(0);
   });
+
+  it("never joins samples from different locations", () => {
+    const publicCheck = checkFixture({ id: "pub", locationId: "public", durationMs: 40 });
+    const agentCheck = checkFixture({
+      id: "agt",
+      locationId: "agent:agent-a",
+      durationMs: 900,
+      scheduledAt: new Date(BASE + 60_000).toISOString(),
+      checkedAt: new Date(BASE + 60_000).toISOString(),
+    });
+    const publicSeries = buildLatencySeries(checksForLocation([publicCheck, agentCheck], "public"), { intervalSeconds: 60 });
+    const agentSeries = buildLatencySeries(checksForLocation([publicCheck, agentCheck], "agent:agent-a"), { intervalSeconds: 60 });
+    expect(publicSeries.points.map((p) => p.latency)).toEqual([40]);
+    expect(agentSeries.points.map((p) => p.latency)).toEqual([900]);
+  });
 });
 
 describe("healthDistribution", () => {
@@ -136,5 +151,20 @@ describe("incidentIntervals", () => {
       now,
     );
     expect(i).toMatchObject({ open: true, left: 0.5, width: 0.25 });
+  });
+});
+
+describe("incidentsForLocation", () => {
+  it("keeps only the requested location and treats a missing location as public", () => {
+    const items = incidentsForLocation(
+      [
+        incidentFixture({ id: "pub", locationId: "public" }),
+        incidentFixture({ id: "legacy" }),
+        incidentFixture({ id: "agent", locationId: "agent:agent-a" }),
+      ],
+      "public",
+    );
+    expect(items.map((i) => i.id)).toEqual(["pub", "legacy"]);
+    expect(incidentsForLocation(items, "agent:agent-a")).toEqual([]);
   });
 });

@@ -156,6 +156,15 @@ func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q port
 		if rec.MonitorID != monitorID {
 			continue
 		}
+		if q.LocationID != "" {
+			got := rec.LocationID
+			if got == "" {
+				got = "public"
+			}
+			if got != q.LocationID {
+				continue
+			}
+		}
 		sk := checkcursor.SortKey(rec.ScheduledAt, rec.ID)
 		if sk < lo || sk > hi {
 			continue

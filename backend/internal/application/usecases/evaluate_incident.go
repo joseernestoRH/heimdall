@@ -12,6 +12,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/incident"
+	"strings"
 )
 
 const (
@@ -127,6 +128,12 @@ func (uc *EvaluateIncident) ExecuteForOwner(ctx context.Context, monitorID, owne
 	return err
 }
 
+// ExecuteForOwnerLocation evaluates one location independently.
+func (uc *EvaluateIncident) ExecuteForOwnerLocation(ctx context.Context, monitorID, ownerID, locationID string) error {
+	_, err := uc.evaluate(ctx, incident.LocationScope(monitorID, locationID), ownerID)
+	return err
+}
+
 // Evaluate runs one bounded evaluation. A concurrent evaluator advancing the
 // checkpoint is retried from the fresh state; any other error is returned with
 // the checkpoint at its last successful commit.
@@ -135,6 +142,35 @@ func (uc *EvaluateIncident) Evaluate(ctx context.Context, monitorID string) (Eva
 }
 
 func (uc *EvaluateIncident) evaluate(ctx context.Context, monitorID, ownerID string) (EvaluationResult, error) {
+	realID, loc := incident.SplitLocationScope(monitorID)
+	if loc == "public" && !strings.Contains(monitorID, "\x1e") && uc.monitors != nil {
+		if m, err := uc.monitors.GetByID(ctx, realID); err == nil {
+			locs := m.EffectiveLocations()
+			if len(locs) > 1 {
+				var combined EvaluationResult
+				combined.Complete = true
+				for _, l := range locs {
+					part, err := uc.evaluateScope(ctx, incident.LocationScope(m.ID, l.ID()), ownerID)
+					combined.Folded += part.Folded
+					combined.Transitions += part.Transitions
+					if !part.Complete {
+						combined.Complete = false
+					}
+					if part.RetentionGap {
+						combined.RetentionGap = true
+					}
+					if err != nil {
+						return combined, err
+					}
+				}
+				return combined, nil
+			}
+		}
+	}
+	return uc.evaluateScope(ctx, monitorID, ownerID)
+}
+
+func (uc *EvaluateIncident) evaluateScope(ctx context.Context, monitorID, ownerID string) (EvaluationResult, error) {
 	mu := &uc.locks[stripe(monitorID)]
 	mu.Lock()
 	defer mu.Unlock()
@@ -144,7 +180,6 @@ func (uc *EvaluateIncident) evaluate(ctx context.Context, monitorID, ownerID str
 			return res, err
 		}
 	}
-	// Another process keeps winning; it owns the remaining progress.
 	return EvaluationResult{}, nil
 }
 
@@ -248,16 +283,27 @@ func (uc *EvaluateIncident) run(ctx context.Context, monitorID, ownerID string) 
 		return nil
 	}
 
+	realMonitor, wantLoc := incident.SplitLocationScope(monitorID)
 	q := ports.CheckQuery{From: from, To: now, Limit: uc.pageLimit, ConsistentRead: true, Ascending: true}
 	exhausted := false
 pages:
 	for page := 0; page < uc.maxPages; page++ {
-		p, err := uc.checks.ListPage(ctx, monitorID, q)
+		p, err := uc.checks.ListPage(ctx, realMonitor, q)
 		if err != nil {
 			return res, fmt.Errorf("list checks for incident evaluation: %w", err)
 		}
 		for _, r := range p.Items {
+			gotLoc := r.LocationID
+			if gotLoc == "" {
+				gotLoc = "public"
+			}
 			sk := checkcursor.SortKey(r.ScheduledAt, r.ID)
+			if gotLoc != wantLoc {
+				if sk > lastSK {
+					lastSK = sk
+				}
+				continue
+			}
 			if sk <= lastSK {
 				return res, fmt.Errorf("%w: check %s not after %s", ErrEvaluationCursor, sk, lastSK)
 			}
@@ -272,8 +318,11 @@ pages:
 				if err != nil {
 					return res, err
 				}
+				if d.Incident.LocationID == "" {
+					d.Incident.LocationID = wantLoc
+				}
 				if d.Action == incident.ActionOpen || d.Action == incident.ActionResolve {
-					if ownerID, err = uc.ownerFor(ctx, monitorID, ownerID); err != nil {
+					if ownerID, err = uc.ownerFor(ctx, realMonitor, ownerID); err != nil {
 						return res, err
 					}
 					d.Incident.OwnerID = ownerID

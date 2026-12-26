@@ -55,6 +55,26 @@ describe("IncidentsPage", () => {
     expect(screen.getByText(/Page 1/)).toBeInTheDocument();
   });
 
+  it("labels incident history with location including a removed agent location", async () => {
+    server.use(
+      http.get(`${API}/incidents`, () =>
+        HttpResponse.json({
+          items: [incidentFixture({ id: "agent-1", locationId: "agent:agent-a" })],
+          nextCursor: "",
+        }),
+      ),
+    );
+    renderWithProviders(<IncidentsPage />, { route: "/incidents" });
+    expect(await screen.findByText("agent:agent-a")).toBeInTheDocument();
+  });
+
+  it("treats a legacy incident without locationId as public", async () => {
+    const { locationId: _omit, ...legacy } = incidentFixture();
+    server.use(http.get(`${API}/incidents`, () => HttpResponse.json({ items: [legacy], nextCursor: "" })));
+    renderWithProviders(<IncidentsPage />, { route: "/incidents" });
+    expect(await screen.findByText("public")).toBeInTheDocument();
+  });
+
   it("shows a truthful empty state for open incidents", async () => {
     server.use(http.get(`${API}/incidents`, () => HttpResponse.json({ items: [], nextCursor: "" })));
     renderWithProviders(<IncidentsPage />, { route: "/incidents?status=open" });
@@ -99,7 +119,28 @@ describe("IncidentDetailPage", () => {
     expect(screen.getByText("Delivered")).toBeInTheDocument();
     expect(screen.getByText("Gave up (dead-lettered)")).toBeInTheDocument();
     expect(screen.getByText(/Last error class: http_5xx/)).toBeInTheDocument();
+    expect(screen.getByText(detail.id)).toBeInTheDocument();
+    expect(screen.getByText("public")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/https?:\/\//);
+  });
+
+  it("labels incident detail with an agent location", async () => {
+    const detail: IncidentDetail = {
+      ...incidentFixture({ id: "agent-detail", locationId: "agent:agent-a" }),
+      deliveries: [],
+    };
+    server.use(http.get(`${API}/incidents/:id`, () => HttpResponse.json(detail)));
+    renderDetail(detail.id);
+    expect(await screen.findByText("agent-detail")).toBeInTheDocument();
+    expect(screen.getByText("agent:agent-a")).toBeInTheDocument();
+  });
+
+  it("treats a legacy incident detail without locationId as public", async () => {
+    const { locationId: _omit, ...legacy } = incidentFixture({ id: "legacy-detail" });
+    server.use(http.get(`${API}/incidents/:id`, () => HttpResponse.json({ ...legacy, deliveries: [] })));
+    renderDetail("legacy-detail");
+    expect(await screen.findByText("legacy-detail")).toBeInTheDocument();
+    expect(screen.getByText("public")).toBeInTheDocument();
   });
 
   it("labels a deleted monitor and a still-open duration", async () => {

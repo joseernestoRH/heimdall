@@ -60,6 +60,7 @@ type checkItem struct {
 	FailureReason string `dynamodbav:"failureReason,omitempty"`
 	CheckedAt     string `dynamodbav:"checkedAt"`
 	ExpiresAt     int64  `dynamodbav:"expiresAt"` // epoch seconds for DynamoDB TTL
+	LocationID    string `dynamodbav:"locationId,omitempty"`
 }
 
 // NewCheckRepository constructs a DynamoDB-backed check repository.
@@ -231,6 +232,15 @@ func (r *CheckRepository) ListPage(ctx context.Context, monitorID string, q port
 			page.Scanned++
 			resumeSK = item.CheckSK
 			if rec.ExpiresAt.IsZero() || rec.ExpiresAt.After(now) {
+				if q.LocationID != "" {
+					got := rec.LocationID
+					if got == "" {
+						got = "public"
+					}
+					if got != q.LocationID {
+						continue
+					}
+				}
 				page.Items = append(page.Items, rec)
 			}
 			if len(page.Items) == limit {
@@ -264,6 +274,7 @@ func toCheckItem(rec check.Record) checkItem {
 		FailureReason: string(rec.FailureReason),
 		CheckedAt:     rec.CheckedAt.UTC().Format(timeLayout),
 		ExpiresAt:     rec.ExpiresAt.UTC().Unix(),
+		LocationID:    rec.LocationID,
 	}
 }
 
@@ -290,6 +301,7 @@ func fromCheckItem(item checkItem) (check.Record, error) {
 		FailureReason: check.FailureReason(item.FailureReason),
 		CheckedAt:     checkedAt,
 		ExpiresAt:     expiresAt,
+		LocationID:    item.LocationID,
 	}, nil
 }
 

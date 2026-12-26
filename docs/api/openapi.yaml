@@ -1,11 +1,11 @@
 openapi: 3.0.3
 info:
   title: Heimdall API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     Monitor CRUD REST API (T004), check history and summary (T007),
-    owner-scoped incident and overview read models (T009), and private
-    monitoring agents (T011). Production identity is out of scope.
+    owner-scoped incident and overview read models (T009), private
+    monitoring agents (T011), and advanced synthetics (T012). Production identity is out of scope.
     Local/dev owner stub requires header X-Heimdall-Owner-Id, process flag
     HEIMDALL_DEV_OWNER_AUTH=true, and a loopback HEIMDALL_HTTP_ADDR.
     Without the stub, only health endpoints are served.
@@ -351,6 +351,71 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /secrets:
+    get:
+      summary: List owner secret metadata
+      operationId: listSecrets
+      responses:
+        '200':
+          description: Secret metadata without plaintext or ciphertext
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Secret'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Create a sealed secret
+      operationId: createSecret
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, value]
+              properties:
+                name: {type: string}
+                value: {type: string, description: Plaintext sealed immediately; never returned}
+      responses:
+        '201':
+          description: Secret metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Secret'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /secrets/{secretId}:
+    delete:
+      summary: Delete a secret
+      operationId: deleteSecret
+      parameters:
+        - name: secretId
+          in: path
+          required: true
+          schema: {type: string}
+        - name: If-Match
+          in: header
+          required: true
+          schema: {type: string}
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /agents:
     get:
       summary: List private agents for the authenticated owner
@@ -498,6 +563,16 @@ components:
         capacity: {type: integer, minimum: 0}
         pending: {type: integer, minimum: 0}
         assignedMonitors: {type: integer, minimum: 0}
+    Secret:
+      type: object
+      required: [id, ownerId, name, createdAt, updatedAt, version]
+      properties:
+        id: {type: string}
+        ownerId: {type: string}
+        name: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        version: {type: integer, minimum: 1}
     AgentList:
       type: object
       required: [items, nextCursor]
@@ -537,6 +612,19 @@ components:
           description: Absolute HTTP(S) URL for public_http; omit or empty for private_agent
         intervalSeconds: {type: integer, minimum: 30}
         timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
+        probeType:
+          type: string
+          enum: [http, tcp, dns, tls_expiry, http_assert, multi_step]
+          description: Typed synthetic probe (T012); absent means http
+        locations:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/MonitorLocation'
+          description: Explicit execution places; absent migrates from execution/agentId
+        probe:
+          $ref: '#/components/schemas/ProbeSpec'
     PatchMonitor:
       type: object
       properties:
@@ -551,6 +639,17 @@ components:
         intervalSeconds: {type: integer, minimum: 30}
         timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
         enabled: {type: boolean}
+        probeType:
+          type: string
+          enum: [http, tcp, dns, tls_expiry, http_assert, multi_step]
+        probe:
+          $ref: '#/components/schemas/ProbeSpec'
+        locations:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/MonitorLocation'
       description: |
         Operators may change timing and pause/resume on private monitors.
         Only admins may change name or rebind agentId/alias. execution is immutable.
@@ -585,23 +684,95 @@ components:
         version: {type: integer, minimum: 1}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
+        probeType:
+          type: string
+          enum: [http, tcp, dns, tls_expiry, http_assert, multi_step]
+        locations:
+          type: array
+          items:
+            $ref: '#/components/schemas/MonitorLocation'
+        probe:
+          $ref: '#/components/schemas/ProbeSpec'
+    ProbeSpec:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [http, tcp, dns, tls_expiry, http_assert, multi_step]
+        version: {type: integer, minimum: 1}
+        http:
+          type: object
+          properties:
+            url: {type: string}
+            timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
+        tcp:
+          type: object
+          properties:
+            host: {type: string}
+            port: {type: integer}
+            timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
+        dns:
+          type: object
+          properties:
+            name: {type: string}
+            qtype: {type: string}
+            timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
+            expect: {type: string}
+        tls:
+          type: object
+          properties:
+            host: {type: string}
+            port: {type: integer}
+            serverName: {type: string}
+            warnWithinDays: {type: integer}
+            timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
+        assert:
+          type: object
+          additionalProperties: true
+          properties:
+            timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
+        steps:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              timeoutSeconds: {type: integer, minimum: 1, maximum: 60}
+    MonitorLocation:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [public, agent]
+        agentId:
+          type: string
+          description: Required when type=agent
+        alias:
+          type: string
+          description: Required for agent locations
     Check:
       type: object
       required: [id, monitorId, scheduledAt, checkedAt, outcome, statusCode, durationMs, failureReason]
       properties:
         id: {type: string}
         monitorId: {type: string}
+        locationId:
+          type: string
+          description: Execution location key (public or agent:<id>); omitted on legacy rows
         scheduledAt: {type: string, format: date-time}
         checkedAt: {type: string, format: date-time}
         outcome:
           type: string
-          enum: [healthy, unhealthy]
+          enum: [healthy, unhealthy, unknown]
         statusCode: {type: integer, nullable: true}
         durationMs: {type: integer}
         failureReason:
           type: string
           nullable: true
-          enum: [dns, policy_denied, connect, tls, timeout, redirect_denied, response_too_large, http_4xx, http_5xx, invalid_url, canceled]
+          enum: [dns, policy_denied, connect, tls, timeout, redirect_denied, response_too_large, http_4xx, http_5xx, invalid_url, canceled, tcp_refused, nxdomain, tls_expiry, assert_failed, step_failed, semantic_failed, agent_offline, lease_expired, agent_unavailable, destination_denied, agent_revoked]
     CheckList:
       type: object
       required: [items, nextCursor]
@@ -702,6 +873,31 @@ components:
           description: True when a processing budget stopped the read (coverage.truncatedReason is set)
         calculatedAt: {type: string, format: date-time}
         retentionDays: {type: integer}
+        locations:
+          type: array
+          description: Independent per-location summaries. Never an average across locations.
+          items:
+            $ref: '#/components/schemas/LocationSummary'
+    LocationSummary:
+      type: object
+      required: [locationId, status, statusResolution, latestCheck, coverage, samples, uptimeRatio, latencyMs]
+      properties:
+        locationId: {type: string}
+        status: {type: string, enum: [pending, paused, healthy, unhealthy, unknown]}
+        statusResolution: {type: string, enum: [resolved, no_eligible_checks, incomplete]}
+        latestCheck:
+          allOf:
+            - $ref: '#/components/schemas/Check'
+          nullable: true
+        coverage:
+          $ref: '#/components/schemas/Coverage'
+        samples:
+          $ref: '#/components/schemas/SampleCounts'
+        uptimeRatio: {type: number, nullable: true, minimum: 0, maximum: 1}
+        latencyMs:
+          allOf:
+            - $ref: '#/components/schemas/LatencyStats'
+          nullable: true
     MonitorList:
       type: object
       required: [items, nextCursor]
@@ -778,6 +974,9 @@ components:
           properties:
             id: {type: string}
             openedAt: {type: string, format: date-time}
+            locationId:
+              type: string
+              description: Location that opened the incident. Empty or omitted means public.
         openIncidentKnown:
           type: boolean
           description: False when the open-incident lookup did not complete; null openIncident then must not be read as "no incident"
@@ -858,6 +1057,9 @@ components:
           type: string
           nullable: true
           description: Null when the monitor was deleted (incidents outlive monitors)
+        locationId:
+          type: string
+          description: Location that opened the incident. Empty or omitted on legacy reads means public.
         state: {type: string, enum: [open, resolved]}
         openedAt: {type: string, format: date-time}
         resolvedAt: {type: string, format: date-time, nullable: true}
@@ -894,6 +1096,9 @@ components:
         id: {type: string}
         monitorId: {type: string}
         monitorName: {type: string, nullable: true}
+        locationId:
+          type: string
+          description: Location that opened the incident. Empty or omitted on legacy reads means public.
         state: {type: string, enum: [open, resolved]}
         openedAt: {type: string, format: date-time}
         resolvedAt: {type: string, format: date-time, nullable: true}

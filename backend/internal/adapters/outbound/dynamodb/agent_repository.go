@@ -221,6 +221,42 @@ func (r *AgentRepository) Get(ctx context.Context, key agent.Key) (agent.State, 
 	return fromAgentItem(item)
 }
 
+// RecordPresence stores the latest heartbeat without bumping revision.
+func (r *AgentRepository) RecordPresence(ctx context.Context, key agent.Key, capacity int, now time.Time) error {
+	if err := r.configured(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	beat := now.UTC().Format(timeLayout)
+	_, err := r.client.UpdateItem(ctx, &awsdynamodb.UpdateItemInput{
+		TableName: aws.String(r.table),
+		Key: map[string]types.AttributeValue{
+			"pk": &types.AttributeValueMemberS{Value: agentPK(key.Owner)},
+			"sk": &types.AttributeValueMemberS{Value: agentSK(key.ID)},
+		},
+		ConditionExpression: aws.String("attribute_exists(pk) AND (attribute_not_exists(#revoked) OR #revoked = :false)"),
+		UpdateExpression:    aws.String("SET #lb = :lb, #cap = :cap"),
+		ExpressionAttributeNames: map[string]string{
+			"#lb": attrAgentLastBeat, "#cap": attrAgentCapacity, "#revoked": attrAgentRevoked,
+		},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":lb":    &types.AttributeValueMemberS{Value: beat},
+			":cap":   &types.AttributeValueMemberN{Value: fmt.Sprintf("%d", capacity)},
+			":false": &types.AttributeValueMemberBOOL{Value: false},
+		},
+	})
+	if err != nil {
+		var condFail *types.ConditionalCheckFailedException
+		if errors.As(err, &condFail) {
+			return ports.ErrNotFound
+		}
+		return fmt.Errorf("record agent presence: %w", err)
+	}
+	return nil
+}
+
 // Update conditionally replaces agent metadata when revision matches.
 func (r *AgentRepository) Update(ctx context.Context, a agent.State, expectedRevision int) error {
 	if err := r.configured(); err != nil {
@@ -258,7 +294,6 @@ func (r *AgentRepository) Update(ctx context.Context, a agent.State, expectedRev
 		{attrAgentGrantUntil, "gu", item.GrantUntil},
 		{attrAgentExpires, "ce", item.CertExpires},
 		{attrAgentPreviousUntil, "pu", item.PreviousUntil},
-		{attrAgentLastBeat, "lb", item.LastBeat},
 	}
 	for _, o := range optional {
 		names["#"+o.placeholder] = o.name

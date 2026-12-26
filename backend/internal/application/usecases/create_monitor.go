@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/monitor"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/probe"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/netpolicy"
 )
 
@@ -30,6 +32,30 @@ func (a PrivateMonitorAccess) authorizeBinding(ctx context.Context, m monitor.Mo
 	return nil
 }
 
+func authorizeAgentLocations(ctx context.Context, access PrivateMonitorAccess, m monitor.Monitor) error {
+	if access.Role != identity.RoleAdmin || access.AuthorizeAgent == nil {
+		return ports.ErrForbidden
+	}
+	seen := map[string]struct{}{}
+	for _, loc := range m.AgentLocations() {
+		if _, ok := seen[loc.AgentID]; ok {
+			continue
+		}
+		seen[loc.AgentID] = struct{}{}
+		if err := access.AuthorizeAgent(ctx, m.OwnerID, loc.AgentID); err != nil {
+			return ports.ErrForbidden
+		}
+	}
+	if m.AgentID != "" {
+		if _, ok := seen[m.AgentID]; !ok {
+			if err := access.AuthorizeAgent(ctx, m.OwnerID, m.AgentID); err != nil {
+				return ports.ErrForbidden
+			}
+		}
+	}
+	return nil
+}
+
 // CreateMonitorInput is the application command for registering a monitor.
 type CreateMonitorInput struct {
 	OwnerID       string
@@ -40,6 +66,8 @@ type CreateMonitorInput struct {
 	URL           string
 	Interval      time.Duration
 	Timeout       time.Duration
+	Probe         probe.Spec
+	Locations     []probe.Location
 	PrivateAccess PrivateMonitorAccess
 }
 
@@ -64,14 +92,26 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 	}
 
 	if in.Execution == "" || in.Execution == monitor.ExecutionPublicHTTP {
-		if err := netpolicy.ValidateMonitorURL(in.URL); err != nil {
-			return monitor.Monitor{}, err
+		pt := in.Probe.Type
+		if pt == "" || pt == probe.TypeHTTP {
+			if err := netpolicy.ValidateMonitorURL(in.URL); err != nil {
+				return monitor.Monitor{}, err
+			}
+		} else if strings.TrimSpace(in.URL) != "" {
+			if err := netpolicy.ValidateMonitorURL(in.URL); err != nil {
+				return monitor.Monitor{}, err
+			}
 		}
 	}
 
 	id, err := uc.ids.NewID()
 	if err != nil {
 		return monitor.Monitor{}, fmt.Errorf("generate monitor id: %w", err)
+	}
+
+	in.Probe = in.Probe.WithMonitorBudget(in.Timeout)
+	if err := in.Probe.ValidateBudget(in.Timeout); err != nil {
+		return monitor.Monitor{}, err
 	}
 
 	now := uc.clock.Now().UTC()
@@ -90,12 +130,14 @@ func (uc *CreateMonitor) Execute(ctx context.Context, in CreateMonitorInput) (mo
 		CreatedAt:   now,
 		UpdatedAt:   now,
 		Version:     1,
+		Probe:       in.Probe,
+		Locations:   in.Locations,
 	})
 	if err != nil {
 		return monitor.Monitor{}, err
 	}
-	if created.ExecutionMode() == monitor.ExecutionPrivateAgent {
-		if err := in.PrivateAccess.authorizeBinding(ctx, created); err != nil {
+	if created.ExecutionMode() == monitor.ExecutionPrivateAgent || len(created.AgentLocations()) > 0 {
+		if err := authorizeAgentLocations(ctx, in.PrivateAccess, created); err != nil {
 			return monitor.Monitor{}, err
 		}
 	}

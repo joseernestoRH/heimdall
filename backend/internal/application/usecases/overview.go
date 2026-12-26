@@ -15,8 +15,8 @@ import (
 
 // OverviewLimits bounds one overview request. Work is O(monitors in page)
 // bounded reads: per monitor one status search and one window read under
-// PerMonitor budgets, plus one open-incident read; all under Deadline
-// (including ListByOwner).
+// PerMonitor budgets, plus one open-incident read per currently configured
+// location (at most five); all under Deadline (including ListByOwner).
 type OverviewLimits struct {
 	MaxMonitors  int           // page size cap (and default)
 	Workers      int           // concurrent per-monitor reads
@@ -270,7 +270,7 @@ func (uc *GetOverview) row(ctx context.Context, m monitor.Monitor, window time.D
 	if err != nil {
 		return OverviewRow{}, err
 	}
-	recent := records
+	recent := currentLocationRecords(m, records)
 	if len(recent) > uc.limits.RecentChecks {
 		recent = recent[:uc.limits.RecentChecks]
 	}
@@ -280,22 +280,59 @@ func (uc *GetOverview) row(ctx context.Context, m monitor.Monitor, window time.D
 		Recent:        append([]check.Record(nil), recent...),
 		IncidentKnown: true,
 	}
-	open, err := uc.incidents.GetOpenByMonitor(ctx, m.ID)
-	switch {
-	case err == nil:
-		row.OpenIncident = &open
-	case errors.Is(err, ports.ErrNotFound):
-		// Known none.
-	default:
-		// Preserve the successful summary. Under deadline, treat the incident
-		// as unknown rather than inventing "no incident" or discarding samples.
-		if ctx.Err() != nil {
-			row.IncidentKnown = false
-			return row, nil
-		}
+	open, known, err := uc.currentOpenIncident(ctx, m)
+	if err != nil {
 		return OverviewRow{}, err
 	}
+	row.OpenIncident = open
+	row.IncidentKnown = known
 	return row, nil
+}
+
+// currentOpenIncident looks up open incidents for currently configured
+// locations only. A missing pointer is known none for that location. Any
+// unfinished read marks the row unknown so a null incident is not treated
+// as "no incident". When several current locations are open, the oldest
+// incident is returned to keep the existing single openIncident field.
+func (uc *GetOverview) currentOpenIncident(ctx context.Context, m monitor.Monitor) (*incident.Incident, bool, error) {
+	var oldest *incident.Incident
+	for _, loc := range m.EffectiveLocations() {
+		if err := ctx.Err(); err != nil {
+			return oldest, false, nil
+		}
+		open, err := uc.incidents.GetOpenByMonitor(ctx, incident.LocationScope(m.ID, loc.ID()))
+		switch {
+		case err == nil:
+			if oldest == nil || open.OpenedAt.Before(oldest.OpenedAt) {
+				cp := open
+				oldest = &cp
+			}
+		case errors.Is(err, ports.ErrNotFound):
+		default:
+			// Preserve the successful summary. Treat the incident as unknown
+			// rather than inventing "no incident" or discarding samples.
+			return oldest, false, nil
+		}
+	}
+	return oldest, true, nil
+}
+
+func currentLocationRecords(m monitor.Monitor, records []check.Record) []check.Record {
+	allowed := map[string]struct{}{}
+	for _, loc := range m.EffectiveLocations() {
+		allowed[loc.ID()] = struct{}{}
+	}
+	out := make([]check.Record, 0, len(records))
+	for _, rec := range records {
+		loc := rec.LocationID
+		if loc == "" {
+			loc = "public"
+		}
+		if _, ok := allowed[loc]; ok {
+			out = append(out, rec)
+		}
+	}
+	return out
 }
 
 // deadlineRow reports a monitor the request budget could not reach for summary.

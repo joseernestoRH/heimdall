@@ -111,6 +111,7 @@ type CheckQuery struct {
 	Cursor         string
 	ConsistentRead bool
 	Ascending      bool
+	LocationID     string // optional; empty returns all locations
 }
 
 // CheckPage is one newest-first page of check history.

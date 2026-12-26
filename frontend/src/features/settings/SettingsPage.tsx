@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { ownerIdSchema, useIdentity } from "@/identity/identity";
 import { POLL_INTERVAL_MS } from "@/lib/query";
 import { useTheme } from "@/theme/theme";
+import { SecretsPanel } from "./SecretsPanel";
 
 function IdentityForm() {
   const { ownerId, switchOwner, switching } = useIdentity();
@@ -149,6 +150,7 @@ export default function SettingsPage() {
             ))}
           </div>
         </Panel>
+        <SecretsPanel />
         <Panel title="Data and scope" description="How the console reads monitoring data." className="xl:col-span-2">
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
             <li>All statistics come from the Heimdall API for the active owner. The console never fills in missing data.</li>

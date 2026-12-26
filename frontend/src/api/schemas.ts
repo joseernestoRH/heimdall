@@ -27,6 +27,12 @@ export const failureReasonSchema = z.enum([
   "http_5xx",
   "invalid_url",
   "canceled",
+  "tcp_refused",
+  "nxdomain",
+  "tls_expiry",
+  "assert_failed",
+  "step_failed",
+  "semantic_failed",
   "agent_offline",
   "lease_expired",
   "agent_unavailable",
@@ -81,6 +87,85 @@ export type Enrollment = z.infer<typeof enrollmentSchema>;
 export const monitorExecutionSchema = z.enum(["public_http", "private_agent"]);
 export type MonitorExecution = z.infer<typeof monitorExecutionSchema>;
 
+export const probeTypeSchema = z.enum(["http", "tcp", "dns", "tls_expiry", "http_assert", "multi_step"]);
+export type ProbeType = z.infer<typeof probeTypeSchema>;
+
+export const monitorLocationSchema = z.object({
+  type: z.enum(["public", "agent"]),
+  agentId: z.string().optional(),
+  alias: z.string().optional(),
+});
+export type MonitorLocation = z.infer<typeof monitorLocationSchema>;
+
+export const probeSpecSchema = z
+  .object({
+    type: probeTypeSchema,
+    version: z.number().int().optional(),
+    http: z.object({ url: z.string(), timeoutSeconds: z.number().int() }).optional(),
+    tcp: z.object({ host: z.string(), port: z.number().int(), timeoutSeconds: z.number().int() }).optional(),
+    dns: z
+      .object({
+        name: z.string(),
+        qtype: z.string(),
+        timeoutSeconds: z.number().int(),
+        expect: z.string().optional(),
+      })
+      .optional(),
+    tls: z
+      .object({
+        host: z.string(),
+        port: z.number().int(),
+        serverName: z.string().optional(),
+        warnWithinDays: z.number().int(),
+        timeoutSeconds: z.number().int(),
+      })
+      .optional(),
+    assert: z
+      .object({
+        url: z.string().optional(),
+        timeoutSeconds: z.number().int().optional(),
+        expectStatus: z.number().int().optional(),
+        headerName: z.string().optional(),
+        headerValue: z.string().optional(),
+        jsonPath: z.string().optional(),
+        jsonEquals: z.string().optional(),
+        jsonMustExist: z.boolean().optional(),
+      })
+      .optional(),
+    steps: z
+      .array(
+        z.object({
+          id: z.string(),
+          url: z.string(),
+          method: z.string().optional(),
+          timeoutSeconds: z.number().int().optional(),
+          secretHeader: z.string().optional(),
+          assert: z
+            .object({
+              expectStatus: z.number().int().optional(),
+              jsonPath: z.string().optional(),
+              jsonEquals: z.string().optional(),
+            })
+            .optional(),
+          extract: z.array(z.object({ name: z.string(), path: z.string() })).optional(),
+        }),
+      )
+      .optional(),
+  })
+  .optional();
+export type ProbeSpec = NonNullable<z.infer<typeof probeSpecSchema>>;
+
+export const secretSchema = z.object({
+  id: z.string(),
+  ownerId: z.string(),
+  name: z.string(),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+  version: z.number().int().min(1),
+});
+export type SecretMeta = z.infer<typeof secretSchema>;
+export const secretListSchema = z.object({ items: z.array(secretSchema) });
+
 export const monitorSchema = z
   .object({
     id: z.string(),
@@ -97,6 +182,9 @@ export const monitorSchema = z
     execution: monitorExecutionSchema.optional(),
     agentId: z.string().optional(),
     alias: z.string().optional(),
+    probeType: probeTypeSchema.optional(),
+    probe: probeSpecSchema,
+    locations: z.array(monitorLocationSchema).optional(),
   })
   .superRefine((m, ctx) => {
     const execution = m.execution ?? "public_http";
@@ -116,7 +204,8 @@ export const monitorSchema = z
       }
       return;
     }
-    if (!m.url) {
+    const probeType = m.probeType ?? "http";
+    if (probeType === "http" && !m.url) {
       ctx.addIssue({ code: "custom", path: ["url"], message: "Public monitors require a URL." });
     }
   });
@@ -147,6 +236,7 @@ export type MonitorList = z.infer<typeof monitorListSchema>;
 export const checkSchema = z.object({
   id: z.string(),
   monitorId: z.string(),
+  locationId: z.string().optional(),
   scheduledAt: timestamp,
   checkedAt: timestamp,
   outcome: z.enum(["healthy", "unhealthy", "unknown"]),
@@ -213,6 +303,20 @@ export const monitorSummarySchema = z.object({
   truncated: z.boolean(),
   calculatedAt: timestamp,
   retentionDays: z.number().int(),
+  locations: z
+    .array(
+      z.object({
+        locationId: z.string(),
+        status: monitorStatusSchema,
+        statusResolution: statusResolutionSchema,
+        latestCheck: checkSchema.nullable(),
+        coverage: coverageSchema,
+        samples: sampleCountsSchema,
+        uptimeRatio: ratio.nullable(),
+        latencyMs: latencyStatsSchema.nullable(),
+      }),
+    )
+    .optional(),
 });
 export type MonitorSummary = z.infer<typeof monitorSummarySchema>;
 
@@ -279,6 +383,10 @@ export const incidentSchema = z.object({
   id: z.string(),
   monitorId: z.string(),
   monitorName: z.string().nullable(),
+  locationId: z
+    .string()
+    .optional()
+    .transform((value) => (value && value.trim() !== "" ? value : "public")),
   state: incidentStateSchema,
   openedAt: timestamp,
   resolvedAt: timestamp.nullable(),
@@ -336,9 +444,9 @@ interface MonitorSettings {
 }
 
 export type MonitorInput = MonitorSettings & (
-  | { execution?: "public_http"; url: string }
-  | { execution: "private_agent"; agentId: string; alias: string }
+  | { execution?: "public_http"; url: string; probeType?: ProbeType; probe?: ProbeSpec; locations?: MonitorLocation[] }
+  | { execution: "private_agent"; agentId: string; alias: string; locations?: MonitorLocation[] }
 );
 export type MonitorPatch =
-  | (Partial<MonitorSettings> & { enabled?: boolean; url?: string })
-  | (Partial<MonitorSettings> & { enabled?: boolean; agentId: string; alias: string });
+  | (Partial<MonitorSettings> & { enabled?: boolean; url?: string; probeType?: ProbeType; probe?: ProbeSpec; locations?: MonitorLocation[] })
+  | (Partial<MonitorSettings> & { enabled?: boolean; agentId: string; alias: string; locations?: MonitorLocation[] });

@@ -37,7 +37,7 @@ func TestCheckRepositoryIntegration_PutListIdempotent(t *testing.T) {
 		t.Fatalf("NewCheckRepository: %v", err)
 	}
 
-	now := time.Date(2026, 12, 14, 16, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
 	rec, err := check.NewRecord("mon-1", now, check.Healthy(200, time.Millisecond, now), 7*24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
