@@ -1,6 +1,6 @@
 # T012 AC evidence (Advanced Synthetic Monitoring)
 
-Head under test: uncommitted review-correction work on `feat/t012-synthetics` after review head `84c7195` for PR #37. Current branch HEAD at the start of this increment was `5f0eafe`. No cloud apply. Demo Lab is synthetic only. T012 remains in review, not accepted.
+Accepted reviewed head: `fc3cfb3a6ceceefd46dc0ca7476a122fdd3eac05`. [PR #37](https://github.com/joseernestoRH/heimdall/pull/37) merged to `main` at `b676128f3110669b70318b132ad30b8abde44dab` on 2026-12-26 with José's authorization. Demo Lab is synthetic only. No cloud apply.
 
 ## Acceptance criteria
 
@@ -84,7 +84,7 @@ Measured:
 - `sindri run typecheck --module frontend` PASS
 - `sindri run build --module frontend` PASS on Next.js 16.5.3
 
-Not re-run on 2026-12-26: Playwright, Demo Lab, `npm run check:bundle`, exact-head GitHub CI. No local console was listening on 15173 or 5173, so the matrix unknown state was verified by the overview unit test rather than a live browser session.
+Not independently re-run locally on 2026-12-26: Playwright, Demo Lab, `npm run check:bundle`. Exact-head CI subsequently completed successfully (see acceptance below). No local console was listening on 15173 or 5173, so the matrix unknown state was verified by the overview unit test rather than a live browser session.
 
 ## T011 carryover gates
 
@@ -137,4 +137,16 @@ T010 local equivalents were last measured on 2026-12-21: Terraform 1.6.6 fmt/ini
 - Fixture console monitors used for the 2026-12-22 UI check are public-only. Reduce-to-one and rebind isolation are covered by backend and frontend tests.
 - The console now builds with Next.js 16.5.3. The earlier 16.4.1 security-nudge limitation is no longer the measured frontend version.
 - Incident charts filter the existing bounded monitor-window incident list. A truncated page can omit an older incident of one location; the existing truncation notice remains.
-- Exact-head CI for this uncommitted increment has not been run. No merge or T013.
+- Exact-head CI passed on the reviewed commit; T013 is the next authorized discovery/plan. No production deployment.
+
+
+## Technical acceptance (2026-12-26)
+
+| Exact-head workflow | Result |
+| --- | --- |
+| [Go CI](https://github.com/joseernestoRH/heimdall/actions/runs/52008814146) | Success |
+| [Frontend CI](https://github.com/joseernestoRH/heimdall/actions/runs/52008814187) | Success |
+| [Demo Lab](https://github.com/joseernestoRH/heimdall/actions/runs/52008814134) | Success |
+| [T010 release checks](https://github.com/joseernestoRH/heimdall/actions/runs/52008814129) | Success (no cloud apply) |
+
+Final focused technical acceptance: [review](https://github.com/joseernestoRH/heimdall/pull/37#pullrequestreview-6517130679). All outstanding blocking findings resolved. Non-blocking frontend consistency item: the overview Zod schema does not yet preserve the optional open-incident locationId; detail and history label stored locations, and current-incident lookups use the correct configured locations. Retain locationId when touching this contract again. The reviewer verified GitHub CI and source, not independent local execution. PR #38 was automatically integrated as an ancestor of PR #37; it did not require a separate merge. No production certification or AWS/OpenShift deployment authorized.
