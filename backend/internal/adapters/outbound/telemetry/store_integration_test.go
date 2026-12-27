@@ -143,6 +143,31 @@ func TestClickHouseWriteBatchStoresAllOrNothing(t *testing.T) {
 	if err != nil || len(got.Spans) != 2 {
 		t.Fatalf("idempotent batch trace=%#v err=%v", got, err)
 	}
+
+	concTrace := fmt.Sprintf("batch-conc-%d", now.UnixNano())
+	concBatch := fmt.Sprintf("batch-conc-%d", now.UnixNano())
+	conc := []ports.Record{
+		{OwnerID: "owner-a", Signal: "span", ServiceName: "checkout", TraceID: concTrace, SpanID: "01", Timestamp: now, Body: "one", BatchID: concBatch},
+		{OwnerID: "owner-a", Signal: "span", ServiceName: "checkout", TraceID: concTrace, SpanID: "02", Timestamp: now, Body: "two", BatchID: concBatch},
+	}
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			<-start
+			errs <- store.WriteBatch(ctx, conc)
+		}()
+	}
+	close(start)
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err = store.GetTrace(ctx, "owner-a", concTrace, 10)
+	if err != nil || len(got.Spans) != 2 {
+		t.Fatalf("concurrent same-batch rows=%d err=%v", len(got.Spans), err)
+	}
 }
 
 func TestClickHouseTTLMatchesConfiguredRetentionWindow(t *testing.T) {

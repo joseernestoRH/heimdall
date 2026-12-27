@@ -16,6 +16,21 @@ func TestForbiddenMetricLabel(t *testing.T) {
 	}
 }
 
+func TestSeriesIdentityDistinguishesDelimiterCollisions(t *testing.T) {
+	left := SeriesIdentity("checkout", "requests", map[string]string{"a": "b|c=d"})
+	right := SeriesIdentity("checkout", "requests", map[string]string{"a": "b", "c": "d"})
+	if left == "" || right == "" {
+		t.Fatal("series identity is empty")
+	}
+	if left == right {
+		t.Fatalf("distinct label sets collided: %q", left)
+	}
+	repeat := SeriesIdentity("checkout", "requests", map[string]string{"c": "d", "a": "b"})
+	if repeat != right {
+		t.Fatalf("canonical identity changed with label order: %q vs %q", repeat, right)
+	}
+}
+
 func TestSeriesBudgetRejectsOverflow(t *testing.T) {
 	budget := NewSeriesBudget(2)
 	if err := budget.Allow("owner-a", "checkout|requests"); err != nil {

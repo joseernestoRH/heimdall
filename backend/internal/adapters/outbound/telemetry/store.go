@@ -88,13 +88,17 @@ func (s *Store) EnsureSchema(ctx context.Context) error {
 		batch_id String
 	) ENGINE = MergeTree
 	ORDER BY (owner_id, trace_id, ts)
-	TTL `+ttl, nil); err != nil {
+	TTL `+ttl+`
+	SETTINGS non_replicated_deduplication_window = 1000`, nil); err != nil {
 		return err
 	}
 	if _, err := s.query(ctx, `ALTER TABLE heimdall.telemetry_records ADD COLUMN IF NOT EXISTS metric_value Nullable(Float64)`, nil); err != nil {
 		return err
 	}
 	if _, err := s.query(ctx, `ALTER TABLE heimdall.telemetry_records ADD COLUMN IF NOT EXISTS batch_id String`, nil); err != nil {
+		return err
+	}
+	if _, err := s.query(ctx, `ALTER TABLE heimdall.telemetry_records MODIFY SETTING non_replicated_deduplication_window = 1000`, nil); err != nil {
 		return err
 	}
 	_, err := s.query(ctx, `ALTER TABLE heimdall.telemetry_records MODIFY TTL `+ttl, nil)
@@ -166,7 +170,11 @@ func (s *Store) WriteBatch(ctx context.Context, recs []ports.Record) error {
 		buf.Write(raw)
 		buf.WriteByte('\n')
 	}
-	return s.exec(ctx, "INSERT INTO heimdall.telemetry_records FORMAT JSONEachRow", buf.Bytes())
+	settings := map[string]string{}
+	if batchID := strings.TrimSpace(recs[0].BatchID); batchID != "" {
+		settings["insert_deduplication_token"] = recs[0].OwnerID + ":" + batchID
+	}
+	return s.insert(ctx, "INSERT INTO heimdall.telemetry_records FORMAT JSONEachRow", buf.Bytes(), settings)
 }
 
 // GetTrace returns owner spans for one trace.
@@ -240,7 +248,7 @@ func (s *Store) Expire(ctx context.Context, ownerID string, cutoff time.Time) (i
 }
 
 func (s *Store) selectRecords(ctx context.Context, query string, params map[string]string) ([]ports.Record, error) {
-	resp, err := s.post(ctx, query, params, nil)
+	resp, err := s.post(ctx, query, params, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -279,8 +287,8 @@ func (s *Store) selectRecords(ctx context.Context, query string, params map[stri
 	return out, nil
 }
 
-func (s *Store) exec(ctx context.Context, query string, body []byte) error {
-	_, err := s.do(ctx, query, nil, body)
+func (s *Store) insert(ctx context.Context, query string, body []byte, settings map[string]string) error {
+	_, err := s.doSettings(ctx, query, nil, settings, body)
 	return err
 }
 
@@ -289,7 +297,11 @@ func (s *Store) query(ctx context.Context, query string, params map[string]strin
 }
 
 func (s *Store) do(ctx context.Context, query string, params map[string]string, body []byte) ([]byte, error) {
-	resp, err := s.post(ctx, query, params, body)
+	return s.doSettings(ctx, query, params, nil, body)
+}
+
+func (s *Store) doSettings(ctx context.Context, query string, params, settings map[string]string, body []byte) ([]byte, error) {
+	resp, err := s.post(ctx, query, params, settings, body)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +316,7 @@ func (s *Store) do(ctx context.Context, query string, params map[string]string, 
 	return raw, nil
 }
 
-func (s *Store) post(ctx context.Context, query string, params map[string]string, body []byte) (*http.Response, error) {
+func (s *Store) post(ctx context.Context, query string, params, settings map[string]string, body []byte) (*http.Response, error) {
 	u, err := url.Parse(s.cfg.Endpoint + "/")
 	if err != nil {
 		return nil, err
@@ -314,6 +326,9 @@ func (s *Store) post(ctx context.Context, query string, params map[string]string
 	q.Set("query", query)
 	for key, value := range params {
 		q.Set("param_"+key, value)
+	}
+	for key, value := range settings {
+		q.Set(key, value)
 	}
 	u.RawQuery = q.Encode()
 	var reader io.Reader

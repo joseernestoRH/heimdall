@@ -1,7 +1,10 @@
 package telemetry
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -31,16 +34,20 @@ func SeriesIdentity(service, metric string, labels map[string]string) string {
 	}
 	sort.Strings(keys)
 	var b strings.Builder
-	b.WriteString(strings.TrimSpace(service))
-	b.WriteByte('|')
-	b.WriteString(strings.TrimSpace(metric))
+	writeLenPrefixed(&b, strings.TrimSpace(service))
+	writeLenPrefixed(&b, strings.TrimSpace(metric))
 	for _, key := range keys {
-		b.WriteByte('|')
-		b.WriteString(key)
-		b.WriteByte('=')
-		b.WriteString(labels[key])
+		writeLenPrefixed(&b, key)
+		writeLenPrefixed(&b, labels[key])
 	}
-	return b.String()
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:])
+}
+
+func writeLenPrefixed(b *strings.Builder, value string) {
+	b.WriteString(strconv.Itoa(len(value)))
+	b.WriteByte(':')
+	b.WriteString(value)
 }
 
 // SeriesReservation holds series claimed by one ingest request until commit or rollback.

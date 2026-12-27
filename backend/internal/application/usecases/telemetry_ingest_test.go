@@ -738,6 +738,39 @@ func TestTelemetryIngestSuccessfulPersistenceCommitsSeriesReservation(t *testing
 	}
 }
 
+func TestTelemetryIngestRejectsDistinctSeriesWithCollidingLabelDelimiters(t *testing.T) {
+	clk := &mutableClock{now: time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)}
+	creds := usecases.NewIngestCredentialService(memory.NewIngestCredentialRepository(), clk, &credIDs{})
+	store := memory.NewTelemetryRepository()
+	ingest := usecases.NewTelemetryIngest(creds, store).WithLimits(usecases.IngestLimits{MaxRecords: 10, RateRPS: 50, Burst: 100, InFlight: 32, Queue: 1000, Retries: 1, RetryElapsed: time.Second, MaxSeries: 1})
+	issued, err := creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "java"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := ports.Record{
+		Signal: "metric", ServiceName: "checkout", TraceID: "t-collide-a", SpanID: "s1", Timestamp: clk.Now(),
+		Body: "requests", MetricValue: 1, HasMetricValue: true, Attributes: map[string]string{"a": "b|c=d"},
+	}
+	second := ports.Record{
+		Signal: "metric", ServiceName: "checkout", TraceID: "t-collide-b", SpanID: "s1", Timestamp: clk.Now(),
+		Body: "requests", MetricValue: 2, HasMetricValue: true, Attributes: map[string]string{"a": "b", "c": "d"},
+	}
+	if err := ingest.Ingest(context.Background(), issued.Token, "", []ports.Record{first}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ingest.Ingest(context.Background(), issued.Token, "", []ports.Record{second}); !errors.Is(err, telemetry.ErrDenied) {
+		t.Fatalf("colliding distinct series err=%v", err)
+	}
+	if got, err := store.ListSignals(context.Background(), "owner-a", "t-collide-b", 10); err != nil || len(got) != 0 {
+		t.Fatalf("second distinct series stored %#v err=%v", got, err)
+	}
+	repeat := first
+	repeat.TraceID = "t-collide-repeat"
+	if err := ingest.Ingest(context.Background(), issued.Token, "", []ports.Record{repeat}); err != nil {
+		t.Fatalf("repeat of the committed series failed: %v", err)
+	}
+}
+
 func TestTelemetryIngestRepeatedExistingSeriesDoNotConsumeCapacity(t *testing.T) {
 	clk := &mutableClock{now: time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)}
 	creds := usecases.NewIngestCredentialService(memory.NewIngestCredentialRepository(), clk, &credIDs{})
