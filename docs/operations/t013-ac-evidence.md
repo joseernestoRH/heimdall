@@ -533,6 +533,35 @@ Observed:
 - `sindri run lint --module backend` (`go vet ./...`) PASS.
 - AC-01 through AC-06 remain mandatory. ClickHouse store, DynamoDB credential, telemetry comparison, frontend, Playwright, Demo Lab and exact-head GitHub CI were not re-run as separate gated commands in this WU-028 implement pass.
 
+### PR #40 remaining findings: unambiguous series identity and ClickHouse batch idempotency
+
+Commands:
+
+```text
+cd backend && go test ./internal/domain/telemetry ./internal/application/usecases -count=1 -run 'TestSeriesIdentityDistinguishesDelimiterCollisions|TestTelemetryIngestRejectsDistinctSeriesWithCollidingLabelDelimiters' -v
+cd backend && HEIMDALL_REQUIRE_TELEMETRY_STORE=1 go test ./internal/adapters/outbound/telemetry -count=1 -run TestClickHouseWriteBatchStoresAllOrNothing -v
+cd backend && go test ./internal/domain/telemetry ./internal/application/usecases ./internal/adapters/outbound/telemetry -race -count=10 -run 'TestSeriesIdentityDistinguishesDelimiterCollisions|TestTelemetryIngestRejectsDistinctSeriesWithCollidingLabelDelimiters|TestClickHouseWriteBatchStoresAllOrNothing'
+cd backend && HEIMDALL_REQUIRE_TELEMETRY_STORE=1 go test ./internal/adapters/outbound/telemetry -count=1 -v
+cd backend && HEIMDALL_REQUIRE_DYNAMODB_INTEGRATION=1 go test ./internal/adapters/outbound/dynamodb -count=1 -run 'TestIngestCredentialRepositoryIntegration|TestMonitorRepositoryIntegrationContract' -v
+cd backend && HEIMDALL_RUN_JAVA_PRODUCER=1 go test ./internal/adapters/inbound/http -count=1 -run TestJavaProducerTraceRetrieval -v
+cd backend && HEIMDALL_RUN_TELEMETRY_COMPARE=1 go test ./internal/telemetrycompare -count=1 -v
+sindri validate
+```
+
+Observed:
+
+- Before the correction, `{"a":"b|c=d"}` and `{"a":"b","c":"d"}` produced the same `checkout|requests|a=b|c=d` identity. Concurrent ClickHouse `WriteBatch` of one two-span batch stored 4 rows.
+- After the correction, `TestSeriesIdentityDistinguishesDelimiterCollisions` PASS. Distinct delimiter-bearing label sets no longer share an identity. Repeated labels with a different map order keep the same identity.
+- `TestTelemetryIngestRejectsDistinctSeriesWithCollidingLabelDelimiters` PASS. With `MaxSeries=1`, the second distinct colliding series was denied and stored nothing. Repeating the committed series succeeded.
+- `TestClickHouseWriteBatchStoresAllOrNothing` PASS, including two concurrent writes of the same batch identity that left two spans. Twenty sequential repeats of that ClickHouse test PASS.
+- The race-enabled identity and concurrent-batch command PASS.
+- `HEIMDALL_REQUIRE_TELEMETRY_STORE=1 go test ./internal/adapters/outbound/telemetry -count=1 -v` PASS.
+- `TestIngestCredentialRepositoryIntegration` and `TestMonitorRepositoryIntegrationContract` PASS with `HEIMDALL_REQUIRE_DYNAMODB_INTEGRATION=1`.
+- `TestJavaProducerTraceRetrieval` PASS in 8.62s with `HEIMDALL_RUN_JAVA_PRODUCER=1`.
+- `TestCompareCandidatesWhenEnabled` PASS in 41.83s with `HEIMDALL_RUN_TELEMETRY_COMPARE=1`. ClickHouse ingest 17222510 µs, 13.9 records/s, query 25096 µs. Prometheus + Tempo + Loki ingest 16594449 µs, 14.5 records/s, query 179822 µs. This later lab run does not replace the ADR-0014 selection table.
+- `sindri validate` PASSED: backend build, frontend build, backend lint, frontend lint, frontend typecheck, backend `go test ./...`, backend `go test -race ./...`, frontend unit tests (22 files, 129 tests).
+- AC-01 through AC-06 remain mandatory. Frontend Playwright, Demo Lab and exact-head GitHub CI for this uncommitted correction were not re-run in this pass. The previous head `c53801f` had green PR #40 checks.
+
 ## Contracts
 
 - [ADR-0013](../adr/0013-telemetry-ingestion.md) records transport, credentials, budgets and tenant binding.
