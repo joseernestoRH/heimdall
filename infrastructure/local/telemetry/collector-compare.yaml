@@ -1,0 +1,49 @@
+# Comparison collector. Reachable only on the Compose network.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 102
+  batch:
+    send_batch_size: 512
+    timeout: 1s
+
+exporters:
+  clickhouse:
+    endpoint: clickhouse://heimdall:local-compare@telemetry-clickhouse:9000/heimdall
+    database: heimdall
+    username: heimdall
+    password: local-compare
+    ttl: 168h
+    timeout: 5s
+    async_insert: false
+    sending_queue:
+      queue_size: 1000
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 5s
+      max_elapsed_time: 15s
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [clickhouse]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [clickhouse]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [clickhouse]

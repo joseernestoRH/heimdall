@@ -21,6 +21,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/devfixtures"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/grpcagent"
 	httpserver "github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/http"
+	otlpingest "github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/otlp"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/scheduler"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/agentpki"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/audit"
@@ -30,6 +31,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/localseal"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/synthprobe"
+	telemetryadapter "github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/telemetry"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/webhook"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
@@ -161,6 +163,7 @@ func run() error {
 	var monitorsAPI *httpserver.MonitorAPI
 	var agentsAPI *httpserver.AgentsAPI
 	var secretsAPI *httpserver.SecretsAPI
+	var telemetryAPI *httpserver.TelemetryAPI
 	agents, err := newAgentStack(rootCtx, cfg, monitorsRepo, checksRepo, logger)
 	if err != nil {
 		return err
@@ -198,6 +201,20 @@ func run() error {
 		if secretRepo != nil && seal != nil {
 			secretsAPI = &httpserver.SecretsAPI{Service: usecases.NewSecretService(secretRepo, seal, clk, ids)}
 		}
+		if credRepo, err := newIngestCredentialRuntime(rootCtx, cfg, logger); err != nil {
+			return err
+		} else if credRepo != nil {
+			store, err := newTelemetryStore(rootCtx, cfg, logger)
+			if err != nil {
+				return err
+			}
+			creds := usecases.NewIngestCredentialService(credRepo, clk, ids)
+			telemetryAPI = &httpserver.TelemetryAPI{
+				Credentials: creds,
+				Query:       usecases.NewTelemetryQuery(store, cfg.TelemetrySpanLimit),
+				Store:       store,
+			}
+		}
 		logger.Info("monitor API enabled", "authMode", cfg.AuthMode, "addr", cfg.HTTPAddr)
 	} else {
 		logger.Info("monitor API disabled; health endpoints only", "authMode", cfg.AuthMode)
@@ -223,6 +240,7 @@ func run() error {
 		RateLimitBurst: cfg.RateLimitBurst,
 		Agents:         agentsAPI,
 		Secrets:        secretsAPI,
+		Telemetry:      telemetryAPI,
 	})
 	// Close the gate before Serve when migration is required and unfinished.
 	// NewServer defaults to ready so local and test processes stay unchanged.
@@ -267,6 +285,13 @@ func run() error {
 	var startScheduler sync.Once
 	startSchedulerWorkers := func() {
 		startScheduler.Do(func() {
+			if telemetryAPI != nil && telemetryAPI.Store != nil {
+				expire := usecases.NewTelemetryRetention(telemetryAPI.Store, clk, cfg.TelemetryRetentionDays)
+				poller := scheduler.NewTelemetryRetentionPoller(expire, scheduler.TelemetryRetentionOptions{
+					Tick: cfg.SchedulerTick, Logger: logger,
+				})
+				track("telemetry-retention", func() error { return poller.Run(rootCtx) })
+			}
 			if !cfg.SchedulerEnabled {
 				logger.Info("scheduler disabled", "hint", "set HEIMDALL_SCHEDULER_ENABLED=true to start")
 				return
@@ -299,6 +324,25 @@ func run() error {
 				})
 				track("lease-expiry", func() error { return leaseExpiry.Run(rootCtx) })
 			}
+		})
+	}
+
+	if enableAPI && telemetryAPI != nil && telemetryAPI.Credentials != nil && telemetryAPI.Store != nil && (cfg.OTLPHTTPAddr != "" || cfg.OTLPGRPCAddr != "") {
+		ingest := usecases.NewTelemetryIngest(telemetryAPI.Credentials, telemetryAPI.Store).WithLimits(usecases.IngestLimits{
+			MaxPayloadBytes: cfg.TelemetryMaxPayloadBytes,
+			MaxRecords:      cfg.TelemetryMaxRecords,
+			RateRPS:         cfg.TelemetryRateRPS,
+			Burst:           cfg.TelemetryRateBurst,
+			InFlight:        cfg.TelemetryInFlight,
+			Queue:           cfg.TelemetryQueue,
+			Retries:         cfg.TelemetryRetries,
+			RetryElapsed:    cfg.TelemetryRetryElapsed,
+			MaxSeries:       cfg.TelemetryMaxSeries,
+		})
+		otlpSrv := otlpingest.NewServer(cfg.OTLPHTTPAddr, cfg.OTLPGRPCAddr, ingest)
+		track("otlp", func() error {
+			logger.Info("starting authenticated OTLP ingest", "http", cfg.OTLPHTTPAddr, "grpc", cfg.OTLPGRPCAddr)
+			return otlpSrv.ListenAndServe(rootCtx)
 		})
 	}
 
@@ -492,6 +536,58 @@ func newSecretRuntime(ctx context.Context, cfg config.Config, logger *slog.Logge
 	}
 	logger.Info("using dynamodb secret store", "table", cfg.DynamoDBSecretsTable)
 	return ddbadapter.NewSecretRepository(client, cfg.DynamoDBSecretsTable), seal, nil
+}
+
+func newTelemetryStore(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.TelemetryStore, error) {
+	if strings.TrimSpace(cfg.ClickHouseEndpoint) == "" {
+		logger.Info("using in-memory telemetry store")
+		return memory.NewTelemetryRepository(), nil
+	}
+	store, err := telemetryadapter.Open(telemetryadapter.Config{
+		Endpoint:      cfg.ClickHouseEndpoint,
+		Database:      cfg.ClickHouseDatabase,
+		Username:      cfg.ClickHouseUser,
+		Password:      cfg.ClickHousePassword,
+		RetentionDays: cfg.TelemetryRetentionDays,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := store.Ping(ctx); err != nil {
+		return nil, fmt.Errorf("clickhouse ping: %w", err)
+	}
+	if err := store.EnsureSchema(ctx); err != nil {
+		return nil, fmt.Errorf("clickhouse schema: %w", err)
+	}
+	logger.Info("using clickhouse telemetry store", "endpoint", cfg.ClickHouseEndpoint, "database", cfg.ClickHouseDatabase)
+	return store, nil
+}
+
+func newIngestCredentialRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger) (ports.IngestCredentialRepository, error) {
+	if !cfg.UsesDynamoDBMonitorStore() {
+		logger.Info("using in-memory ingest credential store")
+		return memory.NewIngestCredentialRepository(), nil
+	}
+	clientSettings, err := cfg.DynamoDBClientSettings()
+	if err != nil {
+		return nil, err
+	}
+	client, err := ddbadapter.NewClient(ctx, ddbadapter.ClientConfig{
+		Region:          clientSettings.Region,
+		Endpoint:        clientSettings.Endpoint,
+		AccessKeyID:     clientSettings.AccessKeyID,
+		SecretAccessKey: clientSettings.SecretAccessKey,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("dynamodb ingest credential client: %w", err)
+	}
+	if cfg.DynamoDBLocal {
+		if err := ddbadapter.EnsureIngestCredentialsTable(ctx, client, cfg.DynamoDBIngestCredentialsTable); err != nil {
+			return nil, fmt.Errorf("ensure ingest credentials table: %w", err)
+		}
+	}
+	logger.Info("using dynamodb ingest credential store", "table", cfg.DynamoDBIngestCredentialsTable)
+	return ddbadapter.NewIngestCredentialRepository(client, cfg.DynamoDBIngestCredentialsTable), nil
 }
 
 func newWebhookClient(cfg config.Config, allow *netpolicy.Allowlist) (*webhook.Client, error) {

@@ -1,0 +1,12 @@
+# Comparison Prometheus. Host publication is omitted because OTLP shares the query port.
+global:
+  scrape_interval: 15s
+
+storage:
+  tsdb:
+    out_of_order_time_window: 10m
+
+otlp:
+  promote_resource_attributes:
+    - service.name
+    - heimdall.owner_id

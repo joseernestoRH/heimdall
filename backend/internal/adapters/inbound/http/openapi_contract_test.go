@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	stdhttp "net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/check"
+	"github.com/joseernestoRH/heimdall/backend/internal/platform/idgen"
 )
 
 const openAPIPath = "../../../../../docs/api/openapi.yaml"
@@ -311,6 +313,36 @@ func TestOpenAPIContract_RealResponses(t *testing.T) {
 				t.Fatalf("%s timeoutSeconds maximum=%v", name, timeout["maximum"])
 			}
 		}
+	})
+
+	t.Run("ingest credentials", func(t *testing.T) {
+		api, _ := newTestMonitorAPI(t)
+		srv := NewServer(":0", nil, api, AuthDeps{}, ServerOptions{
+			Telemetry: &TelemetryAPI{Credentials: usecases.NewIngestCredentialService(memory.NewIngestCredentialRepository(), stubClock{now: historyClockNow}, idgen.UUID{})},
+		})
+		req := httptest.NewRequest(stdhttp.MethodPost, "/api/v1/telemetry/credentials", bytes.NewBufferString(`{"name":"java"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Heimdall-Owner-Id", "owner-a")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != stdhttp.StatusCreated {
+			t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		spec.assertBody(t, "IssuedIngestCredential", rec.Body.Bytes())
+		list := getAs(t, srv, "owner-a", "/api/v1/telemetry/credentials")
+		if list.Code != stdhttp.StatusOK {
+			t.Fatalf("list status=%d body=%s", list.Code, list.Body.String())
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(list.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		items, _ := payload["items"].([]any)
+		if len(items) != 1 {
+			t.Fatalf("list items=%v", payload)
+		}
+		raw, _ := json.Marshal(items[0])
+		spec.assertBody(t, "IngestCredential", raw)
 	})
 
 	t.Run("detects drift", func(t *testing.T) {

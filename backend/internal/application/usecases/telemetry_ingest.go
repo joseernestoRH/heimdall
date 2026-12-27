@@ -1,0 +1,306 @@
+package usecases
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/ingestcred"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/telemetry"
+)
+
+// IngestLimits are the proposed local ingest budgets.
+type IngestLimits struct {
+	MaxPayloadBytes int
+	MaxRecords      int
+	RateRPS         float64
+	Burst           int
+	InFlight        int
+	Queue           int
+	Retries         int
+	RetryElapsed    time.Duration
+	MaxSeries       int
+}
+
+func defaultIngestLimits() IngestLimits {
+	return IngestLimits{
+		MaxPayloadBytes: 4 << 20, MaxRecords: 10_000, RateRPS: 50, Burst: 100, InFlight: 32,
+		Queue: 1000, Retries: 3, RetryElapsed: 15 * time.Second, MaxSeries: 10_000,
+	}
+}
+
+// TelemetryIngest authenticates ingest credentials and binds ownerId on the server.
+type TelemetryIngest struct {
+	creds  *IngestCredentialService
+	store  ports.TelemetryStore
+	limits IngestLimits
+	series *telemetry.SeriesBudget
+
+	mu       sync.Mutex
+	buckets  map[string]*ingestBucket
+	inflight map[string]int
+	queued   int
+	accepted uint64
+	rejected uint64
+	retried  uint64
+	dropped  uint64
+}
+
+type ingestBucket struct {
+	tokens float64
+	last   time.Time
+}
+
+// NewTelemetryIngest constructs the ingest use case.
+func NewTelemetryIngest(creds *IngestCredentialService, store ports.TelemetryStore) *TelemetryIngest {
+	limits := defaultIngestLimits()
+	return &TelemetryIngest{
+		creds: creds, store: store, limits: limits, series: telemetry.NewSeriesBudget(limits.MaxSeries),
+		buckets: map[string]*ingestBucket{}, inflight: map[string]int{},
+	}
+}
+
+// WithLimits replaces ingest budgets.
+func (uc *TelemetryIngest) WithLimits(limits IngestLimits) *TelemetryIngest {
+	if limits.MaxPayloadBytes <= 0 {
+		limits.MaxPayloadBytes = 4 << 20
+	}
+	if limits.MaxRecords <= 0 {
+		limits.MaxRecords = 10_000
+	}
+	if limits.RateRPS <= 0 {
+		limits.RateRPS = 50
+	}
+	if limits.Burst <= 0 {
+		limits.Burst = 100
+	}
+	if limits.InFlight <= 0 {
+		limits.InFlight = 32
+	}
+	if limits.Queue <= 0 {
+		limits.Queue = 1000
+	}
+	if limits.Retries <= 0 {
+		limits.Retries = 3
+	}
+	if limits.RetryElapsed <= 0 {
+		limits.RetryElapsed = 15 * time.Second
+	}
+	if limits.MaxSeries <= 0 {
+		limits.MaxSeries = 10_000
+	}
+	uc.limits = limits
+	uc.series = telemetry.NewSeriesBudget(limits.MaxSeries)
+	return uc
+}
+
+// Limits returns the active ingest budgets.
+func (uc *TelemetryIngest) Limits() IngestLimits {
+	if uc == nil {
+		return defaultIngestLimits()
+	}
+	return uc.limits
+}
+
+// Authenticate checks the ingest credential before the adapter decodes a payload.
+func (uc *TelemetryIngest) Authenticate(ctx context.Context, token string) error {
+	if uc == nil || uc.creds == nil {
+		return ingestcred.ErrDenied
+	}
+	if _, err := uc.creds.Authenticate(ctx, token); err != nil {
+		uc.addRejected()
+		return ingestcred.ErrDenied
+	}
+	return nil
+}
+
+// Snapshot returns accepted, rejected, retried and dropped counts.
+func (uc *TelemetryIngest) Snapshot() ports.OverloadSnapshot {
+	uc.mu.Lock()
+	defer uc.mu.Unlock()
+	return ports.OverloadSnapshot{Accepted: uc.accepted, Rejected: uc.rejected, Retried: uc.retried, Dropped: uc.dropped}
+}
+
+// Reject records an adapter-level rejection such as an oversized payload.
+func (uc *TelemetryIngest) Reject() {
+	if uc == nil {
+		return
+	}
+	uc.mu.Lock()
+	uc.rejected++
+	uc.mu.Unlock()
+}
+
+// Ingest authenticates the token, rejects spoofed tenant fields and stores records.
+func (uc *TelemetryIngest) Ingest(ctx context.Context, token, headerOwner string, records []ports.Record) error {
+	if uc == nil || uc.creds == nil || uc.store == nil {
+		return ingestcred.ErrDenied
+	}
+	cred, err := uc.creds.Authenticate(ctx, token)
+	if err != nil {
+		uc.addRejected()
+		return ingestcred.ErrDenied
+	}
+	if claimed := strings.TrimSpace(headerOwner); claimed != "" && claimed != cred.OwnerID {
+		uc.addRejected()
+		return telemetry.ErrDenied
+	}
+	if len(records) > uc.limits.MaxRecords {
+		uc.addRejected()
+		return telemetry.ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		uc.addDropped()
+		return err
+	}
+	if !uc.allowRate(cred.OwnerID) {
+		uc.addRejected()
+		return telemetry.ErrDenied
+	}
+	if !uc.acquire(cred.OwnerID) {
+		uc.addDropped()
+		return telemetry.ErrDenied
+	}
+	defer uc.release(cred.OwnerID)
+
+	bound := make([]ports.Record, 0, len(records))
+	for _, rec := range records {
+		owner, err := telemetry.BindOwner(cred.OwnerID, rec.Attributes)
+		if err != nil {
+			uc.addRejected()
+			return err
+		}
+		rec.OwnerID = owner
+		rec.Attributes = telemetry.Redact(rec.Attributes)
+		if rec.Signal == "metric" {
+			series := rec.ServiceName + "|" + rec.Body
+			if err := uc.series.Allow(owner, series); err != nil {
+				uc.addRejected()
+				return telemetry.ErrDenied
+			}
+			for key := range rec.Attributes {
+				if telemetry.ForbiddenMetricLabel(key) {
+					uc.addRejected()
+					return telemetry.ErrDenied
+				}
+			}
+		}
+		bound = append(bound, rec)
+	}
+	if err := uc.writeBatchWithRetry(ctx, bound); err != nil {
+		return err
+	}
+	uc.mu.Lock()
+	uc.accepted += uint64(len(bound))
+	uc.mu.Unlock()
+	return nil
+}
+
+func (uc *TelemetryIngest) writeBatchWithRetry(ctx context.Context, recs []ports.Record) error {
+	deadline := time.Now().Add(uc.limits.RetryElapsed)
+	var last error
+	for attempt := 1; attempt <= uc.limits.Retries; attempt++ {
+		if err := ctx.Err(); err != nil {
+			uc.addDropped()
+			return err
+		}
+		last = uc.store.WriteBatch(ctx, recs)
+		if last == nil {
+			return nil
+		}
+		if attempt < uc.limits.Retries {
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				break
+			}
+			wait := retryBackoff(attempt)
+			if wait > remaining {
+				wait = remaining
+			}
+			uc.mu.Lock()
+			uc.retried++
+			uc.mu.Unlock()
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				uc.addDropped()
+				return ctx.Err()
+			case <-timer.C:
+			}
+			continue
+		}
+		break
+	}
+	uc.addDropped()
+	return last
+}
+
+func retryBackoff(attempt int) time.Duration {
+	wait := 50 * time.Millisecond
+	for i := 1; i < attempt; i++ {
+		wait *= 2
+		if wait >= time.Second {
+			return time.Second
+		}
+	}
+	return wait
+}
+
+func (uc *TelemetryIngest) allowRate(owner string) bool {
+	now := time.Now()
+	uc.mu.Lock()
+	defer uc.mu.Unlock()
+	b := uc.buckets[owner]
+	if b == nil {
+		b = &ingestBucket{tokens: float64(uc.limits.Burst), last: now}
+		uc.buckets[owner] = b
+	}
+	elapsed := now.Sub(b.last).Seconds()
+	b.tokens += elapsed * uc.limits.RateRPS
+	if b.tokens > float64(uc.limits.Burst) {
+		b.tokens = float64(uc.limits.Burst)
+	}
+	b.last = now
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens--
+	return true
+}
+
+func (uc *TelemetryIngest) acquire(owner string) bool {
+	uc.mu.Lock()
+	defer uc.mu.Unlock()
+	if uc.queued >= uc.limits.Queue || uc.inflight[owner] >= uc.limits.InFlight {
+		return false
+	}
+	uc.inflight[owner]++
+	uc.queued++
+	return true
+}
+
+func (uc *TelemetryIngest) release(owner string) {
+	uc.mu.Lock()
+	defer uc.mu.Unlock()
+	if uc.inflight[owner] > 0 {
+		uc.inflight[owner]--
+	}
+	if uc.queued > 0 {
+		uc.queued--
+	}
+}
+
+func (uc *TelemetryIngest) addRejected() {
+	uc.mu.Lock()
+	uc.rejected++
+	uc.mu.Unlock()
+}
+
+func (uc *TelemetryIngest) addDropped() {
+	uc.mu.Lock()
+	uc.dropped++
+	uc.mu.Unlock()
+}

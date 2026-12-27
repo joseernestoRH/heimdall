@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ const (
 	defaultMembershipsTable      = "heimdall-memberships"
 	defaultAgentsTable           = "heimdall-agents"
 	defaultSecretsTable          = "heimdall-secrets"
+	defaultIngestCredTable       = "heimdall-ingest-credentials"
 	defaultDynamoDBLocalEndpoint = "http://127.0.0.1:8000"
 	defaultMonitorStore          = MonitorStoreMemory
 	defaultIncidentOpenAfter     = 2
@@ -57,6 +59,7 @@ const (
 	envDynamoDBMembershipsTable = "HEIMDALL_DYNAMODB_MEMBERSHIPS_TABLE"
 	envDynamoDBAgentsTable      = "HEIMDALL_DYNAMODB_AGENTS_TABLE"
 	envDynamoDBSecretsTable     = "HEIMDALL_DYNAMODB_SECRETS_TABLE"
+	envDynamoDBIngestCredTable  = "HEIMDALL_DYNAMODB_INGEST_CREDENTIALS_TABLE"
 	envSecretSealKeyFile        = "HEIMDALL_SECRET_SEAL_KEY_FILE"
 	envMembershipStore          = "HEIMDALL_MEMBERSHIP_STORE"
 	envWebhookURL               = "HEIMDALL_WEBHOOK_URL"
@@ -91,13 +94,44 @@ const (
 	envAgentCAKeyFile           = "HEIMDALL_AGENT_CA_KEY_FILE"
 	envAgentServerCertFile      = "HEIMDALL_AGENT_SERVER_CERT_FILE"
 	envAgentServerKeyFile       = "HEIMDALL_AGENT_SERVER_KEY_FILE"
+	envOTLPHTTPAddr             = "HEIMDALL_OTLP_HTTP_ADDR"
+	envOTLPGRPCAddr             = "HEIMDALL_OTLP_GRPC_ADDR"
+	envTelemetryMaxPayload      = "HEIMDALL_TELEMETRY_MAX_PAYLOAD_BYTES"
+	envTelemetryMaxRecords      = "HEIMDALL_TELEMETRY_MAX_RECORDS"
+	envTelemetryRateRPS         = "HEIMDALL_TELEMETRY_RATE_RPS"
+	envTelemetryRateBurst       = "HEIMDALL_TELEMETRY_RATE_BURST"
+	envTelemetryInFlight        = "HEIMDALL_TELEMETRY_IN_FLIGHT"
+	envTelemetryQueue           = "HEIMDALL_TELEMETRY_QUEUE"
+	envTelemetryRetries         = "HEIMDALL_TELEMETRY_RETRIES"
+	envTelemetryRetryElapsed    = "HEIMDALL_TELEMETRY_RETRY_ELAPSED"
+	envTelemetryMaxSeries       = "HEIMDALL_TELEMETRY_MAX_SERIES"
+	envTelemetrySpanLimit       = "HEIMDALL_TELEMETRY_SPAN_LIMIT"
+	envTelemetryRetentionDays   = "HEIMDALL_TELEMETRY_RETENTION_DAYS"
+	envClickHouseEndpoint       = "HEIMDALL_CLICKHOUSE_ENDPOINT"
+	envClickHouseUser           = "HEIMDALL_CLICKHOUSE_USER"
+	envClickHousePassword       = "HEIMDALL_CLICKHOUSE_PASSWORD"
+	envClickHouseDatabase       = "HEIMDALL_CLICKHOUSE_DATABASE"
 
-	defaultSchedulerWorkers   = 32
-	defaultSchedulerTick      = time.Second
-	defaultCheckRetentionDays = 7
-	defaultOwnerMonitorQuota  = 50
-	defaultRateLimitRPS       = 20
-	defaultRateLimitBurst     = 40
+	defaultSchedulerWorkers       = 32
+	defaultSchedulerTick          = time.Second
+	defaultCheckRetentionDays     = 7
+	defaultOwnerMonitorQuota      = 50
+	defaultRateLimitRPS           = 20
+	defaultRateLimitBurst         = 40
+	defaultOTLPHTTPAddr           = "127.0.0.1:4318"
+	defaultOTLPGRPCAddr           = "127.0.0.1:4317"
+	defaultTelemetryMaxPayload    = 4 << 20
+	defaultTelemetryMaxRecords    = 10_000
+	defaultTelemetryRateRPS       = 50
+	defaultTelemetryRateBurst     = 100
+	defaultTelemetryInFlight      = 32
+	defaultTelemetryQueue         = 1_000
+	defaultTelemetryRetries       = 3
+	defaultTelemetryRetryElapsed  = 15 * time.Second
+	defaultTelemetryMaxSeries     = 10_000
+	defaultTelemetrySpanLimit     = 1_000
+	defaultTelemetryRetentionDays = 7
+	maxTelemetryRetentionDays     = 30
 
 	maxSchedulerWorkers   = 10_000
 	maxCheckRetentionDays = 3650
@@ -138,11 +172,12 @@ type Config struct {
 	// DynamoDBMembershipsTable is the subject→owner grant table (pk/sk).
 	DynamoDBMembershipsTable string
 	// DynamoDBAgentsTable is the private-agent + remote-job single table.
-	DynamoDBAgentsTable     string
-	DynamoDBSecretsTable    string
-	SecretSealKeyFile       string
-	DynamoDBAccessKeyID     string
-	DynamoDBSecretAccessKey string
+	DynamoDBAgentsTable            string
+	DynamoDBSecretsTable           string
+	DynamoDBIngestCredentialsTable string
+	SecretSealKeyFile              string
+	DynamoDBAccessKeyID            string
+	DynamoDBSecretAccessKey        string
 
 	// WebhookURL is the process-wide alert destination. Empty disables outbox enqueue.
 	WebhookURL string
@@ -217,6 +252,24 @@ type Config struct {
 	// When empty, the CA key pair is used only as a lab fallback.
 	AgentServerCertFile string
 	AgentServerKeyFile  string
+
+	OTLPHTTPAddr             string
+	OTLPGRPCAddr             string
+	TelemetryMaxPayloadBytes int
+	TelemetryMaxRecords      int
+	TelemetryRateRPS         float64
+	TelemetryRateBurst       int
+	TelemetryInFlight        int
+	TelemetryQueue           int
+	TelemetryRetries         int
+	TelemetryRetryElapsed    time.Duration
+	TelemetryMaxSeries       int
+	TelemetrySpanLimit       int
+	TelemetryRetentionDays   int
+	ClickHouseEndpoint       string
+	ClickHouseUser           string
+	ClickHousePassword       string
+	ClickHouseDatabase       string
 
 	// MigrationRequired keeps /health/ready false until a completion signal
 	// exists (env, marker file, or DynamoDB marker item).
@@ -297,6 +350,10 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	secretsTable := strings.TrimSpace(getenv(envDynamoDBSecretsTable))
 	if secretsTable == "" {
 		secretsTable = defaultSecretsTable
+	}
+	ingestCredTable := strings.TrimSpace(getenv(envDynamoDBIngestCredTable))
+	if ingestCredTable == "" {
+		ingestCredTable = defaultIngestCredTable
 	}
 	webhookURL := strings.TrimSpace(getenv(envWebhookURL))
 
@@ -486,32 +543,37 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	telemetry, err := loadTelemetry(getenv)
+	if err != nil {
+		return Config{}, err
+	}
 
 	cfg := Config{
-		HTTPAddr:                 addr,
-		LogLevel:                 level,
-		ShutdownTimeout:          timeout,
-		DevOwnerAuth:             devOwnerAuth,
-		MonitorStore:             store,
-		DynamoDBLocal:            dynamoLocal,
-		DynamoDBEndpoint:         dynamoEndpoint,
-		DynamoDBRegion:           region,
-		DynamoDBMonitorsTable:    table,
-		DynamoDBChecksTable:      checksTable,
-		DynamoDBIncidentsTable:   incidentsTable,
-		DynamoDBAlertEventsTable: alertEventsTable,
-		DynamoDBMembershipsTable: membershipsTable,
-		DynamoDBAgentsTable:      agentsTable,
-		DynamoDBSecretsTable:     secretsTable,
-		SecretSealKeyFile:        strings.TrimSpace(getenv(envSecretSealKeyFile)),
-		DynamoDBAccessKeyID:      accessKey,
-		DynamoDBSecretAccessKey:  secretKey,
-		WebhookURL:               webhookURL,
-		IncidentOpenAfter:        openAfter,
-		IncidentResolveAfter:     resolveAfter,
-		WebhookMaxAttempts:       webhookMaxAttempts,
-		WebhookBackoffBase:       webhookBackoffBase,
-		WebhookBackoffMax:        webhookBackoffMax,
+		HTTPAddr:                       addr,
+		LogLevel:                       level,
+		ShutdownTimeout:                timeout,
+		DevOwnerAuth:                   devOwnerAuth,
+		MonitorStore:                   store,
+		DynamoDBLocal:                  dynamoLocal,
+		DynamoDBEndpoint:               dynamoEndpoint,
+		DynamoDBRegion:                 region,
+		DynamoDBMonitorsTable:          table,
+		DynamoDBChecksTable:            checksTable,
+		DynamoDBIncidentsTable:         incidentsTable,
+		DynamoDBAlertEventsTable:       alertEventsTable,
+		DynamoDBMembershipsTable:       membershipsTable,
+		DynamoDBAgentsTable:            agentsTable,
+		DynamoDBSecretsTable:           secretsTable,
+		DynamoDBIngestCredentialsTable: ingestCredTable,
+		SecretSealKeyFile:              strings.TrimSpace(getenv(envSecretSealKeyFile)),
+		DynamoDBAccessKeyID:            accessKey,
+		DynamoDBSecretAccessKey:        secretKey,
+		WebhookURL:                     webhookURL,
+		IncidentOpenAfter:              openAfter,
+		IncidentResolveAfter:           resolveAfter,
+		WebhookMaxAttempts:             webhookMaxAttempts,
+		WebhookBackoffBase:             webhookBackoffBase,
+		WebhookBackoffMax:              webhookBackoffMax,
 
 		IncidentReconcileInterval: reconcileInterval,
 		IncidentReconcileBatch:    reconcileBatch,
@@ -540,6 +602,23 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		AgentCAKeyFile:            strings.TrimSpace(getenv(envAgentCAKeyFile)),
 		AgentServerCertFile:       strings.TrimSpace(getenv(envAgentServerCertFile)),
 		AgentServerKeyFile:        strings.TrimSpace(getenv(envAgentServerKeyFile)),
+		OTLPHTTPAddr:              telemetry.httpAddr,
+		OTLPGRPCAddr:              telemetry.grpcAddr,
+		TelemetryMaxPayloadBytes:  telemetry.maxPayload,
+		TelemetryMaxRecords:       telemetry.maxRecords,
+		TelemetryRateRPS:          telemetry.rateRPS,
+		TelemetryRateBurst:        telemetry.rateBurst,
+		TelemetryInFlight:         telemetry.inFlight,
+		TelemetryQueue:            telemetry.queue,
+		TelemetryRetries:          telemetry.retries,
+		TelemetryRetryElapsed:     telemetry.retryElapsed,
+		TelemetryMaxSeries:        telemetry.maxSeries,
+		TelemetrySpanLimit:        telemetry.spanLimit,
+		TelemetryRetentionDays:    telemetry.retentionDays,
+		ClickHouseEndpoint:        strings.TrimSpace(getenv(envClickHouseEndpoint)),
+		ClickHouseUser:            strings.TrimSpace(getenv(envClickHouseUser)),
+		ClickHousePassword:        getenv(envClickHousePassword),
+		ClickHouseDatabase:        strings.TrimSpace(getenv(envClickHouseDatabase)),
 		MigrationRequired:         migrationRequired,
 		MigrationCompleted:        migrationCompleted,
 		MigrationMarkerPath:       strings.TrimSpace(getenv(envMigrationMarkerPath)),
@@ -596,6 +675,137 @@ func parseMonitorStore(raw string) (string, error) {
 	default:
 		return "", fmt.Errorf("invalid %s: %q (supported: %s, %s)", envMonitorStore, raw, MonitorStoreMemory, MonitorStoreDynamoDB)
 	}
+}
+
+type telemetrySettings struct {
+	httpAddr, grpcAddr                  string
+	maxPayload, maxRecords, rateBurst   int
+	inFlight, queue, retries, maxSeries int
+	spanLimit, retentionDays            int
+	rateRPS                             float64
+	retryElapsed                        time.Duration
+}
+
+func loadTelemetry(getenv func(string) string) (telemetrySettings, error) {
+	httpAddr := defaultOTLPHTTPAddr
+	if raw := strings.TrimSpace(getenv(envOTLPHTTPAddr)); raw != "" {
+		httpAddr = raw
+	}
+	grpcAddr := defaultOTLPGRPCAddr
+	if raw := strings.TrimSpace(getenv(envOTLPGRPCAddr)); raw != "" {
+		grpcAddr = raw
+	}
+	if err := requireLoopbackAddr(envOTLPHTTPAddr, httpAddr); err != nil {
+		return telemetrySettings{}, err
+	}
+	if err := requireLoopbackAddr(envOTLPGRPCAddr, grpcAddr); err != nil {
+		return telemetrySettings{}, err
+	}
+	maxPayload := defaultTelemetryMaxPayload
+	if raw := strings.TrimSpace(getenv(envTelemetryMaxPayload)); raw != "" {
+		n, err := parsePositiveInt(envTelemetryMaxPayload, raw, 64<<20)
+		if err != nil {
+			return telemetrySettings{}, err
+		}
+		maxPayload = n
+	}
+	maxRecords := defaultTelemetryMaxRecords
+	if raw := strings.TrimSpace(getenv(envTelemetryMaxRecords)); raw != "" {
+		n, err := parsePositiveInt(envTelemetryMaxRecords, raw, 100_000)
+		if err != nil {
+			return telemetrySettings{}, err
+		}
+		maxRecords = n
+	}
+	rateRPS := float64(defaultTelemetryRateRPS)
+	if raw := strings.TrimSpace(getenv(envTelemetryRateRPS)); raw != "" {
+		parsed, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed <= 0 || parsed > 10_000 {
+			return telemetrySettings{}, fmt.Errorf("invalid %s: %q", envTelemetryRateRPS, raw)
+		}
+		rateRPS = parsed
+	}
+	rateBurst := defaultTelemetryRateBurst
+	if raw := strings.TrimSpace(getenv(envTelemetryRateBurst)); raw != "" {
+		n, err := parsePositiveInt(envTelemetryRateBurst, raw, 100_000)
+		if err != nil {
+			return telemetrySettings{}, err
+		}
+		rateBurst = n
+	}
+	inFlight := defaultTelemetryInFlight
+	if raw := strings.TrimSpace(getenv(envTelemetryInFlight)); raw != "" {
+		n, err := parsePositiveInt(envTelemetryInFlight, raw, 10_000)
+		if err != nil {
+			return telemetrySettings{}, err
+		}
+		inFlight = n
+	}
+	queue := defaultTelemetryQueue
+	if raw := strings.TrimSpace(getenv(envTelemetryQueue)); raw != "" {
+		n, err := parsePositiveInt(envTelemetryQueue, raw, 100_000)
+		if err != nil {
+			return telemetrySettings{}, err
+		}
+		queue = n
+	}
+	retries := defaultTelemetryRetries
+	if raw := strings.TrimSpace(getenv(envTelemetryRetries)); raw != "" {
+		n, err := parsePositiveInt(envTelemetryRetries, raw, 10)
+		if err != nil {
+			return telemetrySettings{}, err
+		}
+		retries = n
+	}
+	retryElapsed := defaultTelemetryRetryElapsed
+	if raw := strings.TrimSpace(getenv(envTelemetryRetryElapsed)); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil || parsed <= 0 {
+			return telemetrySettings{}, fmt.Errorf("invalid %s: %q", envTelemetryRetryElapsed, raw)
+		}
+		retryElapsed = parsed
+	}
+	maxSeries := defaultTelemetryMaxSeries
+	if raw := strings.TrimSpace(getenv(envTelemetryMaxSeries)); raw != "" {
+		n, err := parsePositiveInt(envTelemetryMaxSeries, raw, 1_000_000)
+		if err != nil {
+			return telemetrySettings{}, err
+		}
+		maxSeries = n
+	}
+	spanLimit := defaultTelemetrySpanLimit
+	if raw := strings.TrimSpace(getenv(envTelemetrySpanLimit)); raw != "" {
+		n, err := parsePositiveInt(envTelemetrySpanLimit, raw, 10_000)
+		if err != nil {
+			return telemetrySettings{}, err
+		}
+		spanLimit = n
+	}
+	retentionDays := defaultTelemetryRetentionDays
+	if raw := strings.TrimSpace(getenv(envTelemetryRetentionDays)); raw != "" {
+		n, err := parsePositiveInt(envTelemetryRetentionDays, raw, maxTelemetryRetentionDays)
+		if err != nil {
+			return telemetrySettings{}, err
+		}
+		retentionDays = n
+	}
+	return telemetrySettings{
+		httpAddr: httpAddr, grpcAddr: grpcAddr, maxPayload: maxPayload, maxRecords: maxRecords,
+		rateRPS: rateRPS, rateBurst: rateBurst, inFlight: inFlight, queue: queue, retries: retries,
+		retryElapsed: retryElapsed, maxSeries: maxSeries, spanLimit: spanLimit, retentionDays: retentionDays,
+	}, nil
+}
+
+func requireLoopbackAddr(envName, addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("invalid %s: %q", envName, addr)
+	}
+	ip := net.ParseIP(host)
+	if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return fmt.Errorf("%s must bind to loopback: %q", envName, addr)
+	}
+	return nil
 }
 
 func parsePositiveInt(envName, raw string, max int) (int, error) {
