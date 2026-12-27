@@ -12,11 +12,25 @@ import (
 type TelemetryRepository struct {
 	mu      sync.Mutex
 	records []ports.Record
+	batches map[string]struct{}
 }
 
 // NewTelemetryRepository constructs an empty store.
 func NewTelemetryRepository() *TelemetryRepository {
-	return &TelemetryRepository{}
+	return &TelemetryRepository{batches: map[string]struct{}{}}
+}
+
+func batchKey(ownerID, batchID string) string { return ownerID + "\x00" + batchID }
+
+// HasBatch reports whether one ingest batch identity is already stored.
+func (r *TelemetryRepository) HasBatch(ctx context.Context, ownerID, batchID string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.batches[batchKey(ownerID, batchID)]
+	return ok, nil
 }
 
 // Write appends one record.
@@ -32,6 +46,9 @@ func (r *TelemetryRepository) WriteBatch(ctx context.Context, recs []ports.Recor
 	copied := make([]ports.Record, 0, len(recs))
 	for _, rec := range recs {
 		item := rec
+		item.MetricValue = rec.MetricValue
+		item.HasMetricValue = rec.HasMetricValue
+		item.BatchID = rec.BatchID
 		if rec.Attributes != nil {
 			item.Attributes = make(map[string]string, len(rec.Attributes))
 			for k, v := range rec.Attributes {
@@ -42,6 +59,13 @@ func (r *TelemetryRepository) WriteBatch(ctx context.Context, recs []ports.Recor
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if len(copied) > 0 && copied[0].BatchID != "" {
+		key := batchKey(copied[0].OwnerID, copied[0].BatchID)
+		if _, ok := r.batches[key]; ok {
+			return nil
+		}
+		r.batches[key] = struct{}{}
+	}
 	r.records = append(r.records, copied...)
 	return nil
 }

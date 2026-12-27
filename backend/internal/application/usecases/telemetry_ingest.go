@@ -2,6 +2,9 @@ package usecases
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -13,20 +16,21 @@ import (
 
 // IngestLimits are the proposed local ingest budgets.
 type IngestLimits struct {
-	MaxPayloadBytes int
-	MaxRecords      int
-	RateRPS         float64
-	Burst           int
-	InFlight        int
-	Queue           int
-	Retries         int
-	RetryElapsed    time.Duration
-	MaxSeries       int
+	MaxPayloadBytes         int
+	MaxRecords              int
+	MaxNormalizedBatchBytes int
+	RateRPS                 float64
+	Burst                   int
+	InFlight                int
+	Queue                   int
+	Retries                 int
+	RetryElapsed            time.Duration
+	MaxSeries               int
 }
 
 func defaultIngestLimits() IngestLimits {
 	return IngestLimits{
-		MaxPayloadBytes: 4 << 20, MaxRecords: 10_000, RateRPS: 50, Burst: 100, InFlight: 32,
+		MaxPayloadBytes: 4 << 20, MaxRecords: 10_000, MaxNormalizedBatchBytes: 4 << 20, RateRPS: 50, Burst: 100, InFlight: 32,
 		Queue: 1000, Retries: 3, RetryElapsed: 15 * time.Second, MaxSeries: 10_000,
 	}
 }
@@ -69,6 +73,9 @@ func (uc *TelemetryIngest) WithLimits(limits IngestLimits) *TelemetryIngest {
 	}
 	if limits.MaxRecords <= 0 {
 		limits.MaxRecords = 10_000
+	}
+	if limits.MaxNormalizedBatchBytes <= 0 {
+		limits.MaxNormalizedBatchBytes = 4 << 20
 	}
 	if limits.RateRPS <= 0 {
 		limits.RateRPS = 50
@@ -133,8 +140,56 @@ func (uc *TelemetryIngest) Reject() {
 	uc.mu.Unlock()
 }
 
-// Ingest authenticates the token, rejects spoofed tenant fields and stores records.
+// ReserveAdmission authenticates the credential and reserves rate and in-flight capacity
+// before expensive decode or record expansion.
+func (uc *TelemetryIngest) ReserveAdmission(ctx context.Context, token, headerOwner string) (string, error) {
+	if uc == nil || uc.creds == nil {
+		return "", ingestcred.ErrDenied
+	}
+	cred, err := uc.creds.Authenticate(ctx, token)
+	if err != nil {
+		uc.addRejected()
+		return "", ingestcred.ErrDenied
+	}
+	if claimed := strings.TrimSpace(headerOwner); claimed != "" && claimed != cred.OwnerID {
+		uc.addRejected()
+		return "", telemetry.ErrDenied
+	}
+	if err := ctx.Err(); err != nil {
+		uc.addDropped()
+		return "", err
+	}
+	if !uc.allowRate(cred.OwnerID) {
+		uc.addRejected()
+		return "", telemetry.ErrDenied
+	}
+	if !uc.acquire(cred.OwnerID) {
+		uc.addDropped()
+		return "", telemetry.ErrDenied
+	}
+	return cred.OwnerID, nil
+}
+
+// ReleaseAdmission frees an admission reservation.
+func (uc *TelemetryIngest) ReleaseAdmission(ownerID string) {
+	if uc == nil {
+		return
+	}
+	uc.release(ownerID)
+}
+
+// Ingest authenticates the token, reserves admission and stores records.
 func (uc *TelemetryIngest) Ingest(ctx context.Context, token, headerOwner string, records []ports.Record) error {
+	ownerID, err := uc.ReserveAdmission(ctx, token, headerOwner)
+	if err != nil {
+		return err
+	}
+	defer uc.ReleaseAdmission(ownerID)
+	return uc.IngestAdmitted(ctx, token, headerOwner, records)
+}
+
+// IngestAdmitted stores records after the caller reserved admission.
+func (uc *TelemetryIngest) IngestAdmitted(ctx context.Context, token, headerOwner string, records []ports.Record) error {
 	if uc == nil || uc.creds == nil || uc.store == nil {
 		return ingestcred.ErrDenied
 	}
@@ -151,21 +206,17 @@ func (uc *TelemetryIngest) Ingest(ctx context.Context, token, headerOwner string
 		uc.addRejected()
 		return telemetry.ErrInvalid
 	}
+	if normalizedBatchBytes(records) > uc.limits.MaxNormalizedBatchBytes {
+		uc.addRejected()
+		return telemetry.ErrInvalid
+	}
 	if err := ctx.Err(); err != nil {
 		uc.addDropped()
 		return err
 	}
-	if !uc.allowRate(cred.OwnerID) {
-		uc.addRejected()
-		return telemetry.ErrDenied
-	}
-	if !uc.acquire(cred.OwnerID) {
-		uc.addDropped()
-		return telemetry.ErrDenied
-	}
-	defer uc.release(cred.OwnerID)
 
 	bound := make([]ports.Record, 0, len(records))
+	seriesIDs := make([]string, 0)
 	for _, rec := range records {
 		owner, err := telemetry.BindOwner(cred.OwnerID, rec.Attributes)
 		if err != nil {
@@ -175,39 +226,102 @@ func (uc *TelemetryIngest) Ingest(ctx context.Context, token, headerOwner string
 		rec.OwnerID = owner
 		rec.Attributes = telemetry.Redact(rec.Attributes)
 		if rec.Signal == "metric" {
-			series := rec.ServiceName + "|" + rec.Body
-			if err := uc.series.Allow(owner, series); err != nil {
-				uc.addRejected()
-				return telemetry.ErrDenied
-			}
 			for key := range rec.Attributes {
 				if telemetry.ForbiddenMetricLabel(key) {
 					uc.addRejected()
 					return telemetry.ErrDenied
 				}
 			}
+			seriesIDs = append(seriesIDs, telemetry.SeriesIdentity(rec.ServiceName, rec.Body, rec.Attributes))
 		}
 		bound = append(bound, rec)
+	}
+	reservation, err := uc.series.Reserve(cred.OwnerID, seriesIDs)
+	if err != nil {
+		uc.addRejected()
+		return telemetry.ErrDenied
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = uc.series.Rollback(reservation)
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		uc.addDropped()
+		return err
+	}
+	batchID, err := newBatchID()
+	if err != nil {
+		uc.addDropped()
+		return err
+	}
+	for i := range bound {
+		bound[i].BatchID = batchID
 	}
 	if err := uc.writeBatchWithRetry(ctx, bound); err != nil {
 		return err
 	}
+	if err := uc.series.Commit(reservation); err != nil {
+		uc.addDropped()
+		return err
+	}
+	committed = true
 	uc.mu.Lock()
 	uc.accepted += uint64(len(bound))
 	uc.mu.Unlock()
 	return nil
 }
 
+func normalizedBatchBytes(records []ports.Record) int {
+	n := 0
+	for _, rec := range records {
+		n += len(rec.OwnerID) + len(rec.Signal) + len(rec.ServiceName) + len(rec.TraceID) + len(rec.SpanID) + len(rec.Body)
+		if rec.HasMetricValue {
+			n += 8
+		}
+		for key, value := range rec.Attributes {
+			n += len(key) + len(value)
+		}
+	}
+	return n
+}
+
+func newBatchID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("generate ingest batch id: %w", err)
+	}
+	return hex.EncodeToString(raw[:]), nil
+}
+
 func (uc *TelemetryIngest) writeBatchWithRetry(ctx context.Context, recs []ports.Record) error {
-	deadline := time.Now().Add(uc.limits.RetryElapsed)
+	writeCtx, cancel := context.WithTimeout(ctx, uc.limits.RetryElapsed)
+	defer cancel()
+	deadline, _ := writeCtx.Deadline()
 	var last error
+	ownerID, batchID := "", ""
+	if len(recs) > 0 {
+		ownerID, batchID = recs[0].OwnerID, recs[0].BatchID
+	}
 	for attempt := 1; attempt <= uc.limits.Retries; attempt++ {
-		if err := ctx.Err(); err != nil {
+		if err := writeCtx.Err(); err != nil {
 			uc.addDropped()
 			return err
 		}
-		last = uc.store.WriteBatch(ctx, recs)
+		if time.Now().After(deadline) {
+			break
+		}
+		last = uc.store.WriteBatch(writeCtx, recs)
 		if last == nil {
+			return nil
+		}
+		stored, reconErr := uc.reconcileBatch(writeCtx, ownerID, batchID)
+		if reconErr != nil {
+			uc.addDropped()
+			return reconErr
+		}
+		if stored {
 			return nil
 		}
 		if attempt < uc.limits.Retries {
@@ -224,10 +338,10 @@ func (uc *TelemetryIngest) writeBatchWithRetry(ctx context.Context, recs []ports
 			uc.mu.Unlock()
 			timer := time.NewTimer(wait)
 			select {
-			case <-ctx.Done():
+			case <-writeCtx.Done():
 				timer.Stop()
 				uc.addDropped()
-				return ctx.Err()
+				return writeCtx.Err()
 			case <-timer.C:
 			}
 			continue
@@ -235,7 +349,25 @@ func (uc *TelemetryIngest) writeBatchWithRetry(ctx context.Context, recs []ports
 		break
 	}
 	uc.addDropped()
+	if last == nil {
+		last = context.DeadlineExceeded
+	}
 	return last
+}
+
+func (uc *TelemetryIngest) reconcileBatch(ctx context.Context, ownerID, batchID string) (bool, error) {
+	if ownerID == "" || batchID == "" {
+		return false, nil
+	}
+	lookup, ok := uc.store.(ports.BatchLookup)
+	if !ok {
+		return false, nil
+	}
+	stored, err := lookup.HasBatch(ctx, ownerID, batchID)
+	if err != nil {
+		return false, err
+	}
+	return stored, nil
 }
 
 func retryBackoff(attempt int) time.Duration {

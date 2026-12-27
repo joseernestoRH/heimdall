@@ -46,10 +46,14 @@ func (s *HTTPServer) handle(signal string) http.HandlerFunc {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if err := s.ingest.Authenticate(r.Context(), bearer(r.Header.Get("Authorization"))); err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		token := bearer(r.Header.Get("Authorization"))
+		ownerHeader := r.Header.Get("X-Heimdall-Owner-Id")
+		ownerID, err := s.ingest.ReserveAdmission(r.Context(), token, ownerHeader)
+		if err != nil {
+			writeIngestError(w, r, err)
 			return
 		}
+		defer s.ingest.ReleaseAdmission(ownerID)
 		body, status, err := s.readPayload(r)
 		if err != nil {
 			if status != http.StatusBadRequest {
@@ -58,40 +62,17 @@ func (s *HTTPServer) handle(signal string) http.HandlerFunc {
 			http.Error(w, payloadError(status), status)
 			return
 		}
-		records, err := decodeSignal(signal, r.Header.Get("Content-Type"), body)
+		records, err := decodeSignal(signal, r.Header.Get("Content-Type"), body, s.decodeLimits())
 		if err != nil {
 			s.ingest.Reject()
+			if errors.Is(err, errTooManyRecords) || errors.Is(err, errNormalizedTooLarge) {
+				http.Error(w, "too many records", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "invalid telemetry", http.StatusBadRequest)
 			return
 		}
-		maxRecords := 10_000
-		if s.ingest != nil {
-			if n := s.ingest.Limits().MaxRecords; n > 0 {
-				maxRecords = n
-			}
-		}
-		if len(records) > maxRecords {
-			s.ingest.Reject()
-			http.Error(w, "too many records", http.StatusRequestEntityTooLarge)
-			return
-		}
-		err = s.ingest.Ingest(r.Context(), bearer(r.Header.Get("Authorization")), r.Header.Get("X-Heimdall-Owner-Id"), records)
-		switch {
-		case err == nil:
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"partialSuccess":{}}`))
-		case errors.Is(err, ingestcred.ErrDenied):
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-		case errors.Is(err, telemetry.ErrDenied):
-			http.Error(w, "denied", http.StatusForbidden)
-		case errors.Is(err, telemetry.ErrInvalid):
-			http.Error(w, "invalid telemetry", http.StatusRequestEntityTooLarge)
-		case errors.Is(err, r.Context().Err()) && r.Context().Err() != nil:
-			http.Error(w, "canceled", 499)
-		default:
-			http.Error(w, "ingest failed", http.StatusServiceUnavailable)
-		}
+		writeIngestError(w, r, s.ingest.IngestAdmitted(r.Context(), token, ownerHeader, records))
 	}
 }
 
@@ -145,14 +126,47 @@ var (
 	errUnsupportedEncoding = errors.New("unsupported content encoding")
 )
 
-func decodeSignal(signal, contentType string, body []byte) ([]ports.Record, error) {
+func (s *HTTPServer) decodeLimits() decodeLimits {
+	limits := defaultDecodeLimits()
+	if s != nil && s.ingest != nil {
+		active := s.ingest.Limits()
+		if active.MaxRecords > 0 {
+			limits.maxRecords = active.MaxRecords
+		}
+		if active.MaxNormalizedBatchBytes > 0 {
+			limits.maxBytes = active.MaxNormalizedBatchBytes
+		}
+	}
+	return limits
+}
+
+func writeIngestError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case err == nil:
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"partialSuccess":{}}`))
+	case errors.Is(err, ingestcred.ErrDenied):
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	case errors.Is(err, telemetry.ErrDenied):
+		http.Error(w, "denied", http.StatusForbidden)
+	case errors.Is(err, telemetry.ErrInvalid):
+		http.Error(w, "invalid telemetry", http.StatusRequestEntityTooLarge)
+	case errors.Is(err, r.Context().Err()) && r.Context().Err() != nil:
+		http.Error(w, "canceled", 499)
+	default:
+		http.Error(w, "ingest failed", http.StatusServiceUnavailable)
+	}
+}
+
+func decodeSignal(signal, contentType string, body []byte, limits decodeLimits) ([]ports.Record, error) {
 	switch signal {
 	case "traces":
-		return decodeTraces(contentType, body)
+		return decodeTraces(contentType, body, limits)
 	case "metrics":
-		return decodeMetrics(contentType, body)
+		return decodeMetrics(contentType, body, limits)
 	default:
-		return decodeLogs(contentType, body)
+		return decodeLogs(contentType, body, limits)
 	}
 }
 

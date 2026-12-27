@@ -68,4 +68,43 @@ func TestIngestCredentialRepositoryIntegration(t *testing.T) {
 	if err != nil || len(listed) != 1 {
 		t.Fatalf("list=%#v err=%v", listed, err)
 	}
+
+	revoked := rotated.Revoke(now.Add(time.Minute))
+	if err := repo.Put(ctx, revoked); err != nil {
+		t.Fatal(err)
+	}
+	found, err = repo.FindByHash(ctx, ingestcred.Hash(next))
+	if err != nil || found.RevokedAt.IsZero() || found.Matches(next, now.Add(time.Minute)) {
+		t.Fatalf("revoked find=%#v err=%v", found, err)
+	}
+
+	liveToken, liveHash, err := ingestcred.NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := ingestcred.New(ingestcred.NewInput{ID: "c2", OwnerID: "owner-a", Name: "sdk", SecretHash: liveHash, CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Put(ctx, live); err != nil {
+		t.Fatal(err)
+	}
+	raced, _, err := live.Rotate(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Put(ctx, live.Revoke(now.Add(time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Put(ctx, raced); !errors.Is(err, ports.ErrConflict) {
+		t.Fatalf("stale rotate after revoke err=%v", err)
+	}
+	got, err = repo.Get(ctx, "owner-a", "c2")
+	if err != nil || got.RevokedAt.IsZero() {
+		t.Fatalf("revoked credential resurrected: %#v err=%v", got, err)
+	}
+	found, err = repo.FindByHash(ctx, liveHash)
+	if err == nil && found.Matches(liveToken, now.Add(time.Second)) {
+		t.Fatal("revoked secret still authenticated")
+	}
 }

@@ -103,6 +103,12 @@ func TestJavaProducerTraceRetrieval(t *testing.T) {
 		switch signal.Signal {
 		case "metric":
 			if signal.Body == "http.server.duration" {
+				if !signal.HasMetricValue || signal.MetricValue < 1 || signal.Timestamp.IsZero() {
+					t.Fatalf("java metric missing value or timestamp: %#v", signal)
+				}
+				if signal.Attributes["http.route"] != "/checkout" {
+					t.Fatalf("java metric labels=%#v", signal.Attributes)
+				}
 				sawMetric = true
 			}
 		case "log":
@@ -136,6 +142,60 @@ func TestJavaProducerTraceRetrieval(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != stdhttp.StatusNotFound {
 		t.Fatalf("foreign query status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(stdhttp.MethodGet, "/api/v1/telemetry/traces/"+traceID+"/signals", nil)
+	req.Header.Set(ownerHeader, "owner-a")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != stdhttp.StatusOK {
+		t.Fatalf("owner signals status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var queried struct {
+		TraceID string           `json:"traceId"`
+		Items   []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &queried); err != nil || queried.TraceID != traceID {
+		t.Fatalf("owner signals body=%s err=%v", rec.Body.String(), err)
+	}
+	var sawQueriedMetric, sawQueriedLog bool
+	for _, item := range queried.Items {
+		if item["traceId"] != traceID {
+			t.Fatalf("queried signal trace mismatch: %#v", item)
+		}
+		switch item["signal"] {
+		case "metric":
+			if item["body"] != "http.server.duration" {
+				continue
+			}
+			value, ok := item["value"].(float64)
+			if !ok || value < 1 {
+				t.Fatalf("queried java metric value=%#v", item["value"])
+			}
+			if ts, _ := item["timestamp"].(string); ts == "" {
+				t.Fatalf("queried java metric missing timestamp: %#v", item)
+			}
+			attrs, _ := item["attributes"].(map[string]any)
+			if attrs["http.route"] != "/checkout" {
+				t.Fatalf("queried java metric labels=%#v", item["attributes"])
+			}
+			sawQueriedMetric = true
+		case "log":
+			if item["body"] == "checkout ok" {
+				sawQueriedLog = true
+			}
+		}
+	}
+	if !sawQueriedMetric || !sawQueriedLog {
+		t.Fatalf("owner query metric=%t log=%t body=%s", sawQueriedMetric, sawQueriedLog, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(stdhttp.MethodGet, "/api/v1/telemetry/traces/"+traceID+"/signals", nil)
+	req.Header.Set(ownerHeader, "owner-b")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != stdhttp.StatusNotFound {
+		t.Fatalf("foreign signals status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 

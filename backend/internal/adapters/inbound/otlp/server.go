@@ -23,11 +23,14 @@ type Server struct {
 
 // NewServer constructs OTLP listeners. Empty addresses disable that transport.
 func NewServer(httpAddr, grpcAddr string, ingest *usecases.TelemetryIngest) *Server {
+	limits := ingest.Limits()
 	maxPayload := 4 << 20
-	if ingest != nil {
-		if n := ingest.Limits().MaxPayloadBytes; n > 0 {
-			maxPayload = n
-		}
+	if n := limits.MaxPayloadBytes; n > 0 {
+		maxPayload = n
+	}
+	writeTimeout := limits.RetryElapsed
+	if writeTimeout <= 0 {
+		writeTimeout = 15 * time.Second
 	}
 	grpcServer := grpc.NewServer(grpc.MaxRecvMsgSize(maxPayload))
 	RegisterGRPC(grpcServer, ingest)
@@ -40,7 +43,7 @@ func NewServer(httpAddr, grpcAddr string, ingest *usecases.TelemetryIngest) *Ser
 			Handler:           safeIngestLog(httpServer.Handler()),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
-			WriteTimeout:      10 * time.Second,
+			WriteTimeout:      writeTimeout,
 		},
 		grpc: grpcServer,
 	}
@@ -48,6 +51,14 @@ func NewServer(httpAddr, grpcAddr string, ingest *usecases.TelemetryIngest) *Ser
 
 // HTTPHandler exposes the OTLP HTTP handler for tests.
 func (s *Server) HTTPHandler() http.Handler { return s.http.Handler }
+
+// HTTPWriteTimeout exposes the OTLP HTTP write timeout for tests.
+func (s *Server) HTTPWriteTimeout() time.Duration {
+	if s == nil || s.http == nil {
+		return 0
+	}
+	return s.http.WriteTimeout
+}
 
 // ListenAndServe starts both listeners until ctx is canceled.
 func (s *Server) ListenAndServe(ctx context.Context) error {

@@ -2,6 +2,7 @@ package dynamodb
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -63,8 +64,27 @@ func (r *IngestCredentialRepository) Put(ctx context.Context, cred ingestcred.Cr
 	if err != nil {
 		return err
 	}
-	_, err = r.client.PutItem(ctx, &awsdynamodb.PutItemInput{TableName: aws.String(r.tableName), Item: av})
-	return err
+	input := &awsdynamodb.PutItemInput{TableName: aws.String(r.tableName), Item: av}
+	switch {
+	case !cred.RevokedAt.IsZero():
+		input.ConditionExpression = aws.String("attribute_exists(credentialId)")
+	case cred.PreviousSecretHash != "" || !cred.RotatedAt.IsZero():
+		input.ConditionExpression = aws.String("attribute_exists(credentialId) AND attribute_not_exists(revokedAt) AND secretHash = :previous")
+		input.ExpressionAttributeValues = map[string]types.AttributeValue{
+			":previous": &types.AttributeValueMemberS{Value: cred.PreviousSecretHash},
+		}
+	default:
+		input.ConditionExpression = aws.String("attribute_not_exists(credentialId)")
+	}
+	_, err = r.client.PutItem(ctx, input)
+	if err != nil {
+		var cond *types.ConditionalCheckFailedException
+		if errors.As(err, &cond) {
+			return ports.ErrConflict
+		}
+		return err
+	}
+	return nil
 }
 
 // Get returns one owner credential.
@@ -94,12 +114,17 @@ func (r *IngestCredentialRepository) FindByHash(ctx context.Context, secretHash 
 	if err := ctx.Err(); err != nil {
 		return ingestcred.Credential{}, err
 	}
-	if cred, err := r.queryHash(ctx, ingestCredHashIndex, "secretHash", secretHash); err == nil {
-		return cred, nil
-	} else if err != ports.ErrNotFound {
-		return ingestcred.Credential{}, err
+	located, err := r.queryHash(ctx, ingestCredHashIndex, "secretHash", secretHash)
+	if err != nil {
+		if !errors.Is(err, ports.ErrNotFound) {
+			return ingestcred.Credential{}, err
+		}
+		located, err = r.queryHash(ctx, ingestCredPrevHashIndex, "previousSecretHash", secretHash)
+		if err != nil {
+			return ingestcred.Credential{}, err
+		}
 	}
-	return r.queryHash(ctx, ingestCredPrevHashIndex, "previousSecretHash", secretHash)
+	return r.Get(ctx, located.OwnerID, located.ID)
 }
 
 // List returns credentials for one owner.

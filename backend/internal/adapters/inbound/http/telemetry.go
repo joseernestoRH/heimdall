@@ -184,14 +184,20 @@ type telemetryRecordResponse struct {
 	Timestamp   string            `json:"timestamp"`
 	Attributes  map[string]string `json:"attributes,omitempty"`
 	Body        string            `json:"body,omitempty"`
+	Value       *float64          `json:"value,omitempty"`
 }
 
 func toTelemetryRecordResponse(rec ports.Record) telemetryRecordResponse {
-	return telemetryRecordResponse{
+	out := telemetryRecordResponse{
 		OwnerID: rec.OwnerID, Signal: rec.Signal, ServiceName: rec.ServiceName,
 		TraceID: rec.TraceID, SpanID: rec.SpanID, Timestamp: rec.Timestamp.UTC().Format(time.RFC3339Nano),
 		Attributes: rec.Attributes, Body: rec.Body,
 	}
+	if rec.HasMetricValue {
+		value := rec.MetricValue
+		out.Value = &value
+	}
+	return out
 }
 
 func writeTelemetryQueryError(w stdhttp.ResponseWriter, err error) {

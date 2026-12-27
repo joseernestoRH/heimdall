@@ -122,6 +122,27 @@ func TestClickHouseWriteBatchStoresAllOrNothing(t *testing.T) {
 	if _, err := store.GetTrace(ctx, "owner-a", failTrace, 10); !errors.Is(err, ports.ErrNotFound) {
 		t.Fatalf("failed batch stored a partial trace: %v", err)
 	}
+
+	idemTrace := fmt.Sprintf("batch-idemp-%d", now.UnixNano())
+	batchID := fmt.Sprintf("batch-%d", now.UnixNano())
+	batch := []ports.Record{
+		{OwnerID: "owner-a", Signal: "span", ServiceName: "checkout", TraceID: idemTrace, SpanID: "01", Timestamp: now, Body: "one", BatchID: batchID},
+		{OwnerID: "owner-a", Signal: "span", ServiceName: "checkout", TraceID: idemTrace, SpanID: "02", Timestamp: now, Body: "two", BatchID: batchID},
+	}
+	if err := store.WriteBatch(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteBatch(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := store.HasBatch(ctx, "owner-a", batchID)
+	if err != nil || !stored {
+		t.Fatalf("has batch=%t err=%v", stored, err)
+	}
+	got, err = store.GetTrace(ctx, "owner-a", idemTrace, 10)
+	if err != nil || len(got.Spans) != 2 {
+		t.Fatalf("idempotent batch trace=%#v err=%v", got, err)
+	}
 }
 
 func TestClickHouseTTLMatchesConfiguredRetentionWindow(t *testing.T) {

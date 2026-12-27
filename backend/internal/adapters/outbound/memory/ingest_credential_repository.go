@@ -39,13 +39,29 @@ func (r *IngestCredentialRepository) Put(ctx context.Context, cred ingestcred.Cr
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if prev, ok := r.byID[credKey(cred.OwnerID, cred.ID)]; ok {
+	key := credKey(cred.OwnerID, cred.ID)
+	prev, exists := r.byID[key]
+	switch {
+	case !cred.RevokedAt.IsZero():
+		if !exists {
+			return ports.ErrConflict
+		}
+	case cred.PreviousSecretHash != "" || !cred.RotatedAt.IsZero():
+		if !exists || !prev.RevokedAt.IsZero() || prev.SecretHash != cred.PreviousSecretHash {
+			return ports.ErrConflict
+		}
+	default:
+		if exists {
+			return ports.ErrConflict
+		}
+	}
+	if exists {
 		delete(r.byHash, prev.SecretHash)
 		if prev.PreviousSecretHash != "" {
 			delete(r.byHash, prev.PreviousSecretHash)
 		}
 	}
-	r.byID[credKey(cred.OwnerID, cred.ID)] = cred
+	r.byID[key] = cred
 	r.index(cred)
 	return nil
 }

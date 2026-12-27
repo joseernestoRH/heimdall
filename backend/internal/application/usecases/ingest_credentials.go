@@ -2,6 +2,7 @@ package usecases
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -77,6 +78,9 @@ func (uc *IngestCredentialService) Rotate(ctx context.Context, ownerID, id strin
 		return IssuedIngestCredential{}, err
 	}
 	if err := uc.repo.Put(ctx, rotated); err != nil {
+		if errors.Is(err, ports.ErrConflict) {
+			return IssuedIngestCredential{}, ingestcred.ErrDenied
+		}
 		return IssuedIngestCredential{}, err
 	}
 	return IssuedIngestCredential{Credential: rotated, Token: token}, nil
@@ -88,7 +92,13 @@ func (uc *IngestCredentialService) Revoke(ctx context.Context, ownerID, id strin
 	if err != nil {
 		return err
 	}
-	return uc.repo.Put(ctx, cred.Revoke(uc.clock.Now().UTC()))
+	if err := uc.repo.Put(ctx, cred.Revoke(uc.clock.Now().UTC())); err != nil {
+		if errors.Is(err, ports.ErrConflict) {
+			return ingestcred.ErrDenied
+		}
+		return err
+	}
+	return nil
 }
 
 // Authenticate resolves a presented ingest token to its owner credential.
@@ -96,7 +106,11 @@ func (uc *IngestCredentialService) Authenticate(ctx context.Context, token strin
 	if uc == nil || uc.repo == nil || uc.clock == nil {
 		return ingestcred.Credential{}, ingestcred.ErrDenied
 	}
-	cred, err := uc.repo.FindByHash(ctx, ingestcred.Hash(strings.TrimSpace(token)))
+	located, err := uc.repo.FindByHash(ctx, ingestcred.Hash(strings.TrimSpace(token)))
+	if err != nil {
+		return ingestcred.Credential{}, ingestcred.ErrDenied
+	}
+	cred, err := uc.repo.Get(ctx, located.OwnerID, located.ID)
 	if err != nil {
 		return ingestcred.Credential{}, ingestcred.ErrDenied
 	}

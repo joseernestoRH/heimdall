@@ -43,42 +43,63 @@ func RegisterGRPC(server *grpc.Server, ingest *usecases.TelemetryIngest) {
 }
 
 func (s *traceService) Export(ctx context.Context, req *coltrace.ExportTraceServiceRequest) (*coltrace.ExportTraceServiceResponse, error) {
-	if err := ingestFromContext(ctx, s.ingest, recordsFromTraces(req.GetResourceSpans())); err != nil {
+	if err := ingestFromContext(ctx, s.ingest, func(limits decodeLimits) ([]ports.Record, error) {
+		return recordsFromTraces(req.GetResourceSpans(), limits)
+	}); err != nil {
 		return nil, err
 	}
 	return &coltrace.ExportTraceServiceResponse{}, nil
 }
 
 func (s *metricsService) Export(ctx context.Context, req *colmetrics.ExportMetricsServiceRequest) (*colmetrics.ExportMetricsServiceResponse, error) {
-	if err := ingestFromContext(ctx, s.ingest, recordsFromMetrics(req.GetResourceMetrics())); err != nil {
+	if err := ingestFromContext(ctx, s.ingest, func(limits decodeLimits) ([]ports.Record, error) {
+		return recordsFromMetrics(req.GetResourceMetrics(), limits)
+	}); err != nil {
 		return nil, err
 	}
 	return &colmetrics.ExportMetricsServiceResponse{}, nil
 }
 
 func (s *logsService) Export(ctx context.Context, req *collogs.ExportLogsServiceRequest) (*collogs.ExportLogsServiceResponse, error) {
-	if err := ingestFromContext(ctx, s.ingest, recordsFromLogs(req.GetResourceLogs())); err != nil {
+	if err := ingestFromContext(ctx, s.ingest, func(limits decodeLimits) ([]ports.Record, error) {
+		return recordsFromLogs(req.GetResourceLogs(), limits)
+	}); err != nil {
 		return nil, err
 	}
 	return &collogs.ExportLogsServiceResponse{}, nil
 }
 
-func ingestFromContext(ctx context.Context, ingest *usecases.TelemetryIngest, records []ports.Record) error {
+func ingestFromContext(ctx context.Context, ingest *usecases.TelemetryIngest, transform func(decodeLimits) ([]ports.Record, error)) error {
 	token, owner := metadataAuth(ctx)
-	if err := ingest.Authenticate(ctx, token); err != nil {
+	ownerID, err := ingest.ReserveAdmission(ctx, token, owner)
+	if err != nil {
 		return grpcStatus(err)
 	}
-	maxRecords := 10_000
-	if ingest != nil {
-		if n := ingest.Limits().MaxRecords; n > 0 {
-			maxRecords = n
-		}
-	}
-	if len(records) > maxRecords {
+	defer ingest.ReleaseAdmission(ownerID)
+	records, err := transform(grpcDecodeLimits(ingest))
+	if err != nil {
 		ingest.Reject()
-		return status.Error(codes.ResourceExhausted, "too many records")
+		if errors.Is(err, errTooManyRecords) || errors.Is(err, errNormalizedTooLarge) {
+			return status.Error(codes.ResourceExhausted, "too many records")
+		}
+		return status.Error(codes.InvalidArgument, "invalid telemetry")
 	}
-	return grpcStatus(ingest.Ingest(ctx, token, owner, records))
+	return grpcStatus(ingest.IngestAdmitted(ctx, token, owner, records))
+}
+
+func grpcDecodeLimits(ingest *usecases.TelemetryIngest) decodeLimits {
+	limits := defaultDecodeLimits()
+	if ingest == nil {
+		return limits
+	}
+	active := ingest.Limits()
+	if active.MaxRecords > 0 {
+		limits.maxRecords = active.MaxRecords
+	}
+	if active.MaxNormalizedBatchBytes > 0 {
+		limits.maxBytes = active.MaxNormalizedBatchBytes
+	}
+	return limits
 }
 
 func metadataAuth(ctx context.Context) (string, string) {

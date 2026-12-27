@@ -17,14 +17,22 @@ type IngestCredentialRepository interface {
 
 // Record is one telemetry item after tenant binding and redaction.
 type Record struct {
-	OwnerID     string
-	Signal      string
-	ServiceName string
-	TraceID     string
-	SpanID      string
-	Timestamp   time.Time
-	Attributes  map[string]string
-	Body        string
+	OwnerID        string
+	Signal         string
+	ServiceName    string
+	TraceID        string
+	SpanID         string
+	Timestamp      time.Time
+	Attributes     map[string]string
+	Body           string
+	MetricValue    float64
+	HasMetricValue bool
+	BatchID        string
+}
+
+// BatchLookup reports whether one ingest batch identity is already stored.
+type BatchLookup interface {
+	HasBatch(ctx context.Context, ownerID, batchID string) (bool, error)
 }
 
 // Trace is an owner-scoped set of spans.

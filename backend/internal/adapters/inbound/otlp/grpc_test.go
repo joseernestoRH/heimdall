@@ -13,8 +13,10 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	colmetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonv1 "go.opentelemetry.io/proto/otlp/common/v1"
+	metricsv1 "go.opentelemetry.io/proto/otlp/metrics/v1"
 	resourcev1 "go.opentelemetry.io/proto/otlp/resource/v1"
 	tracev1 "go.opentelemetry.io/proto/otlp/trace/v1"
 
@@ -26,10 +28,11 @@ import (
 )
 
 type grpcIngestLab struct {
-	creds  *usecases.IngestCredentialService
-	store  *memory.TelemetryRepository
-	ingest *usecases.TelemetryIngest
-	client coltrace.TraceServiceClient
+	creds   *usecases.IngestCredentialService
+	store   *memory.TelemetryRepository
+	ingest  *usecases.TelemetryIngest
+	client  coltrace.TraceServiceClient
+	metrics colmetrics.MetricsServiceClient
 }
 
 func startGRPCIngest(t *testing.T, limits usecases.IngestLimits, maxRecv int) *grpcIngestLab {
@@ -58,7 +61,7 @@ func startGRPCIngest(t *testing.T, limits usecases.IngestLimits, maxRecv int) *g
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return &grpcIngestLab{creds: creds, store: store, ingest: ingest, client: coltrace.NewTraceServiceClient(conn)}
+	return &grpcIngestLab{creds: creds, store: store, ingest: ingest, client: coltrace.NewTraceServiceClient(conn), metrics: colmetrics.NewMetricsServiceClient(conn)}
 }
 
 func checkoutTrace(spanCount int, name string) *coltrace.ExportTraceServiceRequest {
@@ -297,6 +300,119 @@ func TestOTLPGRPCTwoOwnersWithCheckoutStayIsolated(t *testing.T) {
 	}
 	if _, err := lab.store.GetTrace(context.Background(), "owner-a", "cccccccccccccccccccccccccccccccc", 10); err == nil {
 		t.Fatal("owner-a read owner-b checkout trace")
+	}
+}
+
+func checkoutMetrics(traceID []byte, points ...*metricsv1.NumberDataPoint) *colmetrics.ExportMetricsServiceRequest {
+	return &colmetrics.ExportMetricsServiceRequest{ResourceMetrics: []*metricsv1.ResourceMetrics{{
+		Resource: &resourcev1.Resource{Attributes: []*commonv1.KeyValue{{
+			Key: "service.name", Value: &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: "checkout"}},
+		}}},
+		ScopeMetrics: []*metricsv1.ScopeMetrics{{Metrics: []*metricsv1.Metric{{
+			Name: "http.server.duration",
+			Data: &metricsv1.Metric_Gauge{Gauge: &metricsv1.Gauge{DataPoints: points}},
+		}}}},
+	}}}
+}
+
+func metricPoint(value float64, ts uint64, route, traceID string) *metricsv1.NumberDataPoint {
+	attrs := []*commonv1.KeyValue{{
+		Key: "http.route", Value: &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: route}},
+	}}
+	if traceID != "" {
+		attrs = append(attrs, &commonv1.KeyValue{
+			Key: "trace.id", Value: &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: traceID}},
+		})
+	}
+	return &metricsv1.NumberDataPoint{
+		Attributes: attrs, TimeUnixNano: ts,
+		Value: &metricsv1.NumberDataPoint_AsDouble{AsDouble: value},
+	}
+}
+
+func TestOTLPGRPCRoundTripsTwoMetricDatapoints(t *testing.T) {
+	lab := startGRPCIngest(t, defaultLabLimits(), 4<<20)
+	issued, err := lab.creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "sdk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+issued.Token))
+	req := checkoutMetrics(nil,
+		metricPoint(1.5, 1766750400000000000, "/checkout", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+		metricPoint(9.25, 1766750401000000000, "/health", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+	)
+	if _, err := lab.metrics.Export(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	signals, err := lab.store.ListSignals(context.Background(), "owner-a", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 10)
+	if err != nil || len(signals) != 2 {
+		t.Fatalf("signals=%#v err=%v", signals, err)
+	}
+	got := map[string]float64{}
+	for _, signal := range signals {
+		if !signal.HasMetricValue || signal.Timestamp.IsZero() {
+			t.Fatalf("metric missing value or timestamp: %#v", signal)
+		}
+		got[signal.Attributes["http.route"]] = signal.MetricValue
+	}
+	if got["/checkout"] != 1.5 || got["/health"] != 9.25 {
+		t.Fatalf("datapoints=%#v", got)
+	}
+}
+
+func TestOTLPGRPCRejectsForbiddenDatapointLabelAndCardinalityOverflow(t *testing.T) {
+	limits := defaultLabLimits()
+	limits.MaxSeries = 1
+	lab := startGRPCIngest(t, limits, 4<<20)
+	issued, err := lab.creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "sdk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+issued.Token))
+	forbidden := checkoutMetrics(nil, &metricsv1.NumberDataPoint{
+		TimeUnixNano: 1766750400000000000,
+		Value:        &metricsv1.NumberDataPoint_AsDouble{AsDouble: 1},
+		Attributes: []*commonv1.KeyValue{
+			{Key: "user.id", Value: &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: "u1"}}},
+			{Key: "trace.id", Value: &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}},
+		},
+	})
+	if _, err := lab.metrics.Export(ctx, forbidden); grpcCode(err) != codes.PermissionDenied {
+		t.Fatalf("forbidden code=%s err=%v", grpcCode(err), err)
+	}
+	if signals, err := lab.store.ListSignals(context.Background(), "owner-a", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 10); err == nil && len(signals) != 0 {
+		t.Fatalf("forbidden label stored: %#v", signals)
+	}
+	if _, err := lab.metrics.Export(ctx, checkoutMetrics(nil, metricPoint(1, 1766750400000000000, "/checkout", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lab.metrics.Export(ctx, checkoutMetrics(nil, metricPoint(2, 1766750400000000000, "/health", "cccccccccccccccccccccccccccccccc"))); grpcCode(err) != codes.PermissionDenied {
+		t.Fatalf("cardinality code=%s err=%v", grpcCode(err), err)
+	}
+	if signals, err := lab.store.ListSignals(context.Background(), "owner-a", "cccccccccccccccccccccccccccccccc", 10); err == nil && len(signals) != 0 {
+		t.Fatalf("cardinality overflow stored: %#v", signals)
+	}
+}
+
+func TestOTLPGRPCUnauthenticatedRequestDoesNotTransformOrConsumeQuota(t *testing.T) {
+	limits := defaultLabLimits()
+	limits.Burst = 1
+	limits.RateRPS = 0.0001
+	lab := startGRPCIngest(t, limits, 4<<20)
+	issued, err := lab.creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "sdk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := checkoutTrace(50, strings.Repeat("x", 128))
+	if _, err := lab.client.Export(context.Background(), req); grpcCode(err) != codes.Unauthenticated {
+		t.Fatalf("code=%s err=%v", grpcCode(err), err)
+	}
+	if snap := lab.ingest.Snapshot(); snap.Accepted != 0 {
+		t.Fatalf("unauthenticated transform accepted records: %#v", snap)
+	}
+	auth := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+issued.Token))
+	if _, err := lab.client.Export(auth, checkoutTrace(1, "")); err != nil {
+		t.Fatalf("tenant quota changed by unauthenticated request: %v", err)
 	}
 }
 

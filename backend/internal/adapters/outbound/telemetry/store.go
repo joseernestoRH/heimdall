@@ -44,6 +44,8 @@ type recordRow struct {
 	Timestamp   string            `json:"ts"`
 	Attributes  map[string]string `json:"attributes"`
 	Body        string            `json:"body"`
+	MetricValue *float64          `json:"metric_value,omitempty"`
+	BatchID     string            `json:"batch_id,omitempty"`
 }
 
 // Open constructs a ClickHouse telemetry store.
@@ -81,10 +83,18 @@ func (s *Store) EnsureSchema(ctx context.Context) error {
 		span_id String,
 		ts DateTime64(9),
 		attributes Map(String, String),
-		body String
+		body String,
+		metric_value Nullable(Float64),
+		batch_id String
 	) ENGINE = MergeTree
 	ORDER BY (owner_id, trace_id, ts)
 	TTL `+ttl, nil); err != nil {
+		return err
+	}
+	if _, err := s.query(ctx, `ALTER TABLE heimdall.telemetry_records ADD COLUMN IF NOT EXISTS metric_value Nullable(Float64)`, nil); err != nil {
+		return err
+	}
+	if _, err := s.query(ctx, `ALTER TABLE heimdall.telemetry_records ADD COLUMN IF NOT EXISTS batch_id String`, nil); err != nil {
 		return err
 	}
 	_, err := s.query(ctx, `ALTER TABLE heimdall.telemetry_records MODIFY TTL `+ttl, nil)
@@ -96,10 +106,41 @@ func (s *Store) Write(ctx context.Context, rec ports.Record) error {
 	return s.WriteBatch(ctx, []ports.Record{rec})
 }
 
+// HasBatch reports whether one ingest batch identity is already stored.
+func (s *Store) HasBatch(ctx context.Context, ownerID, batchID string) (bool, error) {
+	if strings.TrimSpace(ownerID) == "" {
+		return false, ErrOwnerRequired
+	}
+	if strings.TrimSpace(batchID) == "" {
+		return false, nil
+	}
+	raw, err := s.query(ctx, `SELECT count() FROM heimdall.telemetry_records
+		WHERE owner_id = {owner:String} AND batch_id = {batch:String}`, map[string]string{
+		"owner": ownerID, "batch": batchID,
+	})
+	if err != nil {
+		return false, err
+	}
+	var n int
+	if _, err := fmt.Sscanf(strings.TrimSpace(string(raw)), "%d", &n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // WriteBatch stores every record of one ingest request in a single insert.
 func (s *Store) WriteBatch(ctx context.Context, recs []ports.Record) error {
 	if len(recs) == 0 {
 		return nil
+	}
+	if batchID := strings.TrimSpace(recs[0].BatchID); batchID != "" {
+		stored, err := s.HasBatch(ctx, recs[0].OwnerID, batchID)
+		if err != nil {
+			return err
+		}
+		if stored {
+			return nil
+		}
 	}
 	var buf bytes.Buffer
 	for _, rec := range recs {
@@ -109,7 +150,11 @@ func (s *Store) WriteBatch(ctx context.Context, recs []ports.Record) error {
 		row := recordRow{
 			OwnerID: rec.OwnerID, Signal: rec.Signal, ServiceName: rec.ServiceName,
 			TraceID: rec.TraceID, SpanID: rec.SpanID, Timestamp: rec.Timestamp.UTC().Format("2006-01-02 15:04:05.000000000"),
-			Attributes: rec.Attributes, Body: rec.Body,
+			Attributes: rec.Attributes, Body: rec.Body, BatchID: rec.BatchID,
+		}
+		if rec.HasMetricValue {
+			value := rec.MetricValue
+			row.MetricValue = &value
 		}
 		if row.Attributes == nil {
 			row.Attributes = map[string]string{}
@@ -132,7 +177,7 @@ func (s *Store) GetTrace(ctx context.Context, ownerID, traceID string, spanLimit
 	if spanLimit <= 0 {
 		spanLimit = 1000
 	}
-	rows, err := s.selectRecords(ctx, `SELECT owner_id, signal, service_name, trace_id, span_id, ts, attributes, body
+	rows, err := s.selectRecords(ctx, `SELECT owner_id, signal, service_name, trace_id, span_id, ts, attributes, body, metric_value
 		FROM heimdall.telemetry_records
 		WHERE owner_id = {owner:String} AND trace_id = {trace:String} AND signal = 'span'
 		ORDER BY ts
@@ -157,7 +202,7 @@ func (s *Store) ListSignals(ctx context.Context, ownerID, traceID string, limit 
 	if limit <= 0 {
 		limit = 1000
 	}
-	return s.selectRecords(ctx, `SELECT owner_id, signal, service_name, trace_id, span_id, ts, attributes, body
+	return s.selectRecords(ctx, `SELECT owner_id, signal, service_name, trace_id, span_id, ts, attributes, body, metric_value
 		FROM heimdall.telemetry_records
 		WHERE owner_id = {owner:String} AND trace_id = {trace:String} AND signal != 'span'
 		ORDER BY ts
@@ -221,10 +266,15 @@ func (s *Store) selectRecords(ctx context.Context, query string, params map[stri
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, ports.Record{
+		rec := ports.Record{
 			OwnerID: row.OwnerID, Signal: row.Signal, ServiceName: row.ServiceName,
 			TraceID: row.TraceID, SpanID: row.SpanID, Timestamp: ts, Attributes: row.Attributes, Body: row.Body,
-		})
+		}
+		if row.MetricValue != nil {
+			rec.MetricValue = *row.MetricValue
+			rec.HasMetricValue = true
+		}
+		out = append(out, rec)
 	}
 	return out, nil
 }
