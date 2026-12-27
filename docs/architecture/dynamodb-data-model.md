@@ -255,7 +255,7 @@ Additive table for hashed owner ingest credentials ([ADR-0013](../adr/0013-telem
 | --- | --- |
 | Get one credential | Consistent `GetItem` by `ownerId` + `credentialId` |
 | List credentials for an owner | Consistent `Query` on `ownerId` |
-| Authenticate ingest | `Query` `SecretHashIndex`, then overlapping `PreviousSecretHashIndex` |
-| Create, rotate or revoke | `PutItem` of the hashed record |
+| Authenticate ingest | `Query` `SecretHashIndex`, then overlapping `PreviousSecretHashIndex`, then consistent `GetItem` of the current stored credential |
+| Create, rotate or revoke | Conditional `PutItem` of the hashed record |
 
-Query authorization does not use this table. A missing, unknown or revoked ingest credential stores nothing.
+Authentication locates a credential by secret hash, then reads the current stored item and verifies the presented hash, overlap window and revocation. Hash indexes may be eventually consistent and are not the source of revocation truth. Query authorization does not use this table. A missing, unknown or revoked ingest credential stores nothing.

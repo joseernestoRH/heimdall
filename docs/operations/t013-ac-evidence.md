@@ -389,6 +389,150 @@ Observed:
 - Playwright, Demo Lab e2e, the Java producer gate, the ClickHouse store gate, the named DynamoDB integration suite and the AC-06 comparison harness were not re-run in this delivery pass.
 - Exact-head GitHub CI for this branch has not been run.
 
+## PR #40 review corrections (2026-12-27)
+
+### FR-019 / SC-012 fail-closed revocation
+
+Commands:
+
+```text
+cd backend && go test ./internal/application/usecases -count=1 -run 'TestAuthenticateRejectsStaleHashIndexAfterRevoke|TestServiceRotateCannotResurrectInterleavedRevoke|TestRotateCannotResurrectConcurrentRevoke|TestIngestCredentialRevokeFailsClosed|TestTelemetryIngestRejectsMissingOrRevokedCredential' -v
+cd backend && HEIMDALL_REQUIRE_DYNAMODB_INTEGRATION=1 go test ./internal/adapters/outbound/dynamodb -count=1 -run TestIngestCredentialRepositoryIntegration -v
+sindri run test --module backend
+sindri run lint --module backend
+```
+
+Observed:
+
+- `TestIngestCredentialRevokeFailsClosed` PASS.
+- `TestAuthenticateRejectsStaleHashIndexAfterRevoke` PASS. A stale hash-index record without `revokedAt` still failed authentication after the current item was revoked. Ingest with that secret stored nothing.
+- `TestServiceRotateCannotResurrectInterleavedRevoke` PASS. Rotate that interleaved with revoke returned denied and left the credential revoked.
+- `TestRotateCannotResurrectConcurrentRevoke` PASS. A stale rotated item could not overwrite a revoked credential.
+- `TestTelemetryIngestRejectsMissingOrRevokedCredential` PASS. Revoked ingest stored nothing.
+- `TestIngestCredentialRepositoryIntegration` PASS with DynamoDB Local. After revoke, `FindByHash` returned the current revoked item and `Matches` failed. A rotate Put after revoke returned conflict and did not resurrect the credential.
+- `sindri run test --module backend` PASS (`go test ./...` and `go test -race ./...`).
+- `sindri run lint --module backend` (`go vet ./...`) PASS.
+
+### FR-020 / FR-021 / SC-013 / SC-014 admission bounds and metric datapoints
+
+Commands:
+
+```text
+cd backend && go test ./internal/adapters/inbound/otlp ./internal/application/usecases -count=1 -run 'TestOTLPHTTPRoundTripsTwoMetricDatapoints|TestOTLPHTTPRejectsForbiddenDatapointLabelAndCardinalityOverflow|TestOTLPHTTPConcurrentLargeRequestsStayAdmittedAndRelease|TestOTLPGRPCRoundTripsTwoMetricDatapoints|TestOTLPGRPCRejectsForbiddenDatapointLabelAndCardinalityOverflow|TestOTLPGRPCUnauthenticatedRequestDoesNotTransformOrConsumeQuota|TestTelemetryIngestKeepsMetricDatapointsAndRejectsLabelCardinality|TestTelemetryIngestRejectsNormalizedBatchOverflowAndReleasesAdmission' -v
+cd backend && HEIMDALL_RUN_JAVA_PRODUCER=1 go test ./internal/adapters/inbound/http -count=1 -run TestJavaProducerTraceRetrieval -v
+sindri run test --module backend
+sindri run lint --module backend
+```
+
+Observed:
+
+- `TestOTLPHTTPRoundTripsTwoMetricDatapoints` PASS. HTTP stored two datapoints with values `1.5` and `9.25`, timestamps and `http.route` labels.
+- `TestOTLPGRPCRoundTripsTwoMetricDatapoints` PASS. gRPC stored the same two datapoints.
+- `TestOTLPHTTPRejectsForbiddenDatapointLabelAndCardinalityOverflow` PASS. `user.id` and a second labeled series were rejected and stored nothing extra.
+- `TestOTLPGRPCRejectsForbiddenDatapointLabelAndCardinalityOverflow` PASS.
+- `TestOTLPHTTPConcurrentLargeRequestsStayAdmittedAndRelease` PASS. A second concurrent large request was not admitted while the first held the in-flight slot; a later request succeeded after release.
+- `TestOTLPGRPCUnauthenticatedRequestDoesNotTransformOrConsumeQuota` PASS. Unauthenticated gRPC returned unauthorized and a later authenticated request still succeeded.
+- `TestTelemetryIngestKeepsMetricDatapointsAndRejectsLabelCardinality` PASS.
+- `TestTelemetryIngestRejectsNormalizedBatchOverflowAndReleasesAdmission` PASS.
+- `TestJavaProducerTraceRetrieval` PASS with `HEIMDALL_RUN_JAVA_PRODUCER=1`. The retrieved metric kept value, timestamp and `http.route=/checkout`.
+- `sindri run test --module backend` PASS (`go test ./...` and `go test -race ./...`).
+- `sindri run lint --module backend` (`go vet ./...`) PASS.
+
+### FR-022 / FR-023 / SC-015 / SC-016 retry deadline and idempotent persistence
+
+Commands:
+
+```text
+cd backend && go test ./internal/application/usecases -count=1 -run 'TestTelemetryIngestSlowStoreStopsAtRetryDeadlineAndReleasesSlot|TestTelemetryIngestLostAckDoesNotDuplicateAndReconcileSucceeds|TestTelemetryIngestUnreachableReconcileFailsClosed|TestTelemetryIngestRetriesStayInsideElapsedBudget|TestTelemetryIngestCancellationReleasesInFlight|TestTelemetryIngestFailedLaterRecordStoresNothing' -v
+cd backend && go test ./internal/adapters/outbound/telemetry -count=1 -run TestClickHouseWriteBatchStoresAllOrNothing -v
+sindri run test --module backend
+sindri run lint --module backend
+```
+
+Observed:
+
+- `TestTelemetryIngestSlowStoreStopsAtRetryDeadlineAndReleasesSlot` PASS. A blocking store returned inside the elapsed budget, recorded a drop, and a later ingest succeeded.
+- `TestTelemetryIngestLostAckDoesNotDuplicateAndReconcileSucceeds` PASS. After a committed write whose acknowledgement was lost, ingest succeeded and the trace still had two spans.
+- `TestTelemetryIngestUnreachableReconcileFailsClosed` PASS. When reconciliation could not reach the store, ingest failed. This evidence does not claim that nothing was stored under that partition.
+- `TestTelemetryIngestRetriesStayInsideElapsedBudget` PASS.
+- `TestTelemetryIngestCancellationReleasesInFlight` PASS.
+- `TestTelemetryIngestFailedLaterRecordStoresNothing` PASS.
+- `TestClickHouseWriteBatchStoresAllOrNothing` PASS, including a repeated write of the same batch identity that left two spans.
+- One earlier `sindri run test --module backend` failed because the ClickHouse idempotency fixture reused batch identity `batch-1` against leftover local rows. The fixture now uses a unique batch identity. After that correction, `sindri run test --module backend` PASS (`go test ./...` and `go test -race ./...`).
+- `sindri run lint --module backend` (`go vet ./...`) PASS.
+- AC-01 through AC-06 remain mandatory. The Java producer, ClickHouse store and DynamoDB credential gates above were re-run during this amendment. Frontend, Playwright, Demo Lab and exact-head GitHub CI were not re-run in this implement pass.
+
+### FR-024 / FR-025 / FR-026 / SC-017 / SC-018 / SC-019 / SC-020 query datapoints, OIDC RBAC and HTTP write timeout
+
+Commands:
+
+```text
+cd backend && go test ./internal/adapters/inbound/http ./internal/adapters/inbound/otlp -count=1 -run 'TestOTLPHTTPWriteTimeoutMatchesRetryElapsedBudget|TestTelemetryQueryReturnsOwnerTraceAndCorrelatedSignals|TestTelemetryQueryOIDCRejectsIngestCredentialAndAllowsMember|TestTelemetryOIDCViewerCanQueryAndCannotManageCredentials|TestTelemetryQueryRejectsIngestCredentialAndForeignOwner|TestTelemetryCredentialCreateListRotateRevoke' -v
+cd backend && go test ./internal/adapters/inbound/http -count=1 -run 'TestTelemetryQueryReturnsOwnerTraceAndCorrelatedSignals|TestTelemetryQueryOIDCRejectsIngestCredentialAndAllowsMember|TestTelemetryOIDCViewerCanQueryAndCannotManageCredentials' -v
+cd backend && HEIMDALL_RUN_JAVA_PRODUCER=1 go test ./internal/adapters/inbound/http -count=1 -run TestJavaProducerTraceRetrieval -v
+sindri run test --module backend
+sindri run lint --module backend
+```
+
+Observed:
+
+- `TestTelemetryQueryReturnsOwnerTraceAndCorrelatedSignals` PASS. Owner `GET /signals` returned metric values `1.5` and `9.25`, the stored timestamp, `http.route` labels and `traceId=tr-java`. A foreign owner received not found.
+- `TestJavaProducerTraceRetrieval` PASS in 7.97s with `HEIMDALL_RUN_JAVA_PRODUCER=1`. Owner `GET /signals` returned `http.server.duration` with a value at least 1, a timestamp and `http.route=/checkout`, plus the log `checkout ok`. Foreign owner `GET /signals` returned 404.
+- `TestTelemetryOIDCViewerCanQueryAndCannotManageCredentials` PASS. An OIDC viewer queried that owner's trace and signals. Viewer create, list, rotate and revoke of ingest credentials returned 403.
+- `TestTelemetryQueryOIDCRejectsIngestCredentialAndAllowsMember` PASS. An ingest credential presented as the OIDC query Bearer returned 401 on the trace and signals routes. A valid member token queried the trace.
+- `TestOTLPHTTPWriteTimeoutMatchesRetryElapsedBudget` PASS. The listener write timeout was at least the configured 20s retry elapsed budget and the 15s default, and remained finite.
+- Previous fail-closed revocation, admission, metric persistence, retry deadline and idempotent batch tests remained in the backend suite.
+- `sindri run test --module backend` PASS (`go test ./...` and `go test -race ./...`).
+- `sindri run lint --module backend` (`go vet ./...`) PASS.
+- AC-01 through AC-06 remain mandatory. ClickHouse store, DynamoDB credential, telemetry comparison, frontend, Playwright, Demo Lab and exact-head GitHub CI were not re-run as separate gated commands in this WU-026 implement pass.
+
+### FR-003 / FR-013 / FR-021 / FR-024 / SC-014 / SC-017 OTLP ingest then owner GET /signals
+
+Commands:
+
+```text
+cd backend && go test ./internal/adapters/inbound/http -count=1 -run TestTelemetryQueryReturnsOTLPMetricDatapointsForOwner -v
+sindri run test --module backend
+sindri run lint --module backend
+```
+
+Observed:
+
+- `TestTelemetryQueryReturnsOTLPMetricDatapointsForOwner` PASS. The test created an owner-a ingest credential, posted two authenticated OTLP/HTTP datapoints with the same trace identity, and did not write the telemetry store directly. Owner `GET /api/v1/telemetry/traces/{traceId}/signals` returned values `1.5` and `9.25`, distinct timestamps, `http.route` labels `/checkout` and `/health`, and the same `traceId`. Owner-b `GET /signals` returned 404.
+- Production code was not changed. The test passed against the existing ingest and query path.
+- Previous WU-023 through WU-026 corrections remained in the backend suite.
+- `sindri run test --module backend` PASS (`go test ./...` and `go test -race ./...`).
+- `sindri run lint --module backend` (`go vet ./...`) PASS.
+- AC-01 through AC-06 remain mandatory. ClickHouse store, DynamoDB credential, telemetry comparison, frontend, Playwright, Demo Lab and exact-head GitHub CI were not re-run as separate gated commands in this WU-027 implement pass.
+
+### FR-007 / FR-019 / FR-021 / FR-027 / SC-021 series reservation, commit and rollback
+
+Commands:
+
+```text
+cd backend && go test ./internal/domain/telemetry ./internal/application/usecases -count=1 -run 'TestSeriesBudget|TestTelemetryIngestRejectedMixedBatchDoesNotConsumeSeriesBudget|TestTelemetryIngestFailedPersistenceReleasesReservedSeries|TestTelemetryIngestConcurrentRequestsCannotExceedMaxSeries|TestTelemetryIngestSuccessfulPersistenceCommitsSeriesReservation|TestTelemetryIngestRepeatedExistingSeriesDoNotConsumeCapacity|TestTelemetryIngestCancellationReleasesReservedSeries' -v
+cd backend && go test ./internal/domain/telemetry ./internal/application/usecases -race -count=1 -run 'TestSeriesBudget|TestTelemetryIngestRejectedMixedBatchDoesNotConsumeSeriesBudget|TestTelemetryIngestFailedPersistenceReleasesReservedSeries|TestTelemetryIngestConcurrentRequestsCannotExceedMaxSeries|TestTelemetryIngestSuccessfulPersistenceCommitsSeriesReservation|TestTelemetryIngestRepeatedExistingSeriesDoNotConsumeCapacity|TestTelemetryIngestCancellationReleasesReservedSeries' -v
+cd backend && go test ./internal/domain/telemetry ./internal/application/usecases -race -count=20 -run 'TestSeriesBudgetConcurrentReserveCannotExceedMax|TestTelemetryIngestConcurrentRequestsCannotExceedMaxSeries|TestTelemetryIngestRejectedMixedBatchDoesNotConsumeSeriesBudget|TestTelemetryIngestFailedPersistenceReleasesReservedSeries|TestTelemetryIngestCancellationReleasesReservedSeries'
+sindri run test --module backend
+sindri run lint --module backend
+```
+
+Observed:
+
+- `TestTelemetryIngestRejectedMixedBatchDoesNotConsumeSeriesBudget` PASS. A mixed batch with a valid `/checkout` series and forbidden `user.id` was denied and stored nothing. A later valid `/health` series succeeded with `MaxSeries=1`.
+- `TestTelemetryIngestFailedPersistenceReleasesReservedSeries` PASS. Failed persistence stored nothing, and a later distinct series succeeded with `MaxSeries=1`.
+- `TestTelemetryIngestConcurrentRequestsCannotExceedMaxSeries` PASS. Two concurrent distinct series with `MaxSeries=1` stored exactly one series.
+- `TestTelemetryIngestSuccessfulPersistenceCommitsSeriesReservation` PASS. After a successful persist, a second distinct series was denied with `MaxSeries=1`.
+- `TestTelemetryIngestRepeatedExistingSeriesDoNotConsumeCapacity` PASS. Repeating the committed series succeeded, and a new series was denied.
+- `TestTelemetryIngestCancellationReleasesReservedSeries` PASS. A canceled metric ingest released the reserved series, and a later distinct series succeeded.
+- Domain tests `TestSeriesBudgetRollbackReleasesReservation`, `TestSeriesBudgetCommitKeepsSeries`, `TestSeriesBudgetRollbackDoesNotRemoveCommitted`, `TestSeriesBudgetRepeatDoesNotConsumeCapacity` and `TestSeriesBudgetConcurrentReserveCannotExceedMax` PASS.
+- The race-enabled cardinality commands PASS, including 20 repeats of the concurrent and leak regressions.
+- `docs/architecture/dynamodb-data-model.md` now records hash-index lookup followed by a consistent current credential read.
+- Previous WU-023 through WU-027 corrections remained in the backend suite.
+- `sindri run test --module backend` PASS (`go test ./...` and `go test -race ./...`).
+- `sindri run lint --module backend` (`go vet ./...`) PASS.
+- AC-01 through AC-06 remain mandatory. ClickHouse store, DynamoDB credential, telemetry comparison, frontend, Playwright, Demo Lab and exact-head GitHub CI were not re-run as separate gated commands in this WU-028 implement pass.
+
 ## Contracts
 
 - [ADR-0013](../adr/0013-telemetry-ingestion.md) records transport, credentials, budgets and tenant binding.

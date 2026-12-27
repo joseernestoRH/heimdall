@@ -78,10 +78,12 @@ These are proposed local defaults for the plan. They are not T013 measurements. 
 |---|---|---|
 | Max ingest payload | 4 MiB compressed and decompressed | Typical gRPC receive default in the OTLP spec; tighter than Collector HTTP default 20 MiB; below the spec's 64 MiB recommendation |
 | Max decoded records per request | 10,000 | Stops a small compressed body from exploding memory. Proposed, not measured |
+| Max normalized batch bytes | 4 MiB | Caps resource-attribute copy and JSON expansion after decode. Same proposed lab cap as the payload budget, not a measurement |
 | Per-owner ingest rate | 50 requests/s, burst 100 | Separate from the 20/40 API limiter; telemetry is burstier. Proposed |
 | In-flight ingest requests per owner | 32 | Caps concurrent decode/export. Proposed |
 | Export queue | 1,000 batches | Collector exporter helper default `queue_size` is 1000 |
 | Retry budget | 3 attempts, `max_elapsed_time` 15s | Collector helper defaults retry enabled with `max_elapsed_time` 300s; T013 starts tighter and finite |
+| OTLP HTTP write timeout | At least the configured retry elapsed budget; default 15s | HTTP ingest retries must be able to use the configured elapsed budget. The timeout stays finite |
 | Active metric series per owner | 10,000 | Cardinality cap. ADR-0009 already forbids owner IDs and raw URLs as labels. Proposed |
 | Trace retrieval page | 1 trace by ID; span list capped at 1,000 | Enough for AC-04, not an APM UI. Proposed |
 | Retention | 7 days default, max 30 days for local lab | Aligns with current check-retention default; AC-05 tests a short fixture window |

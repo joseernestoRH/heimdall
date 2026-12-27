@@ -15,7 +15,7 @@ Approved architecture kept in this plan:
 
 ## Summary
 
-T013 adds a tenant-safe OpenTelemetry ingest and query foundation for metrics, traces and logs. Producers send OTLP to an authenticated Heimdall gateway. The gateway derives `ownerId` from a revocable ingest credential, rejects spoofed tenant fields, redacts sensitive attributes, applies bounded budgets and writes accepted records to a telemetry store isolated behind ports. Query uses the existing owner membership model and returns one stored trace plus correlated signals. DynamoDB remains the control plane. The telemetry store is selected only after the AC-06 local comparison and ADR. Review corrections keep this implemented gateway-to-store path and unpublish unauthenticated comparison ingest. The 2026-12-27 amendment adds OTLP/HTTP gzip after authentication, stored-trace retrieval up to the span cap, atomic persistence of one ingest request, and exclusion of unrelated dirty files from delivery. The later 2026-12-27 correction restores `feat/t013-otlp`, isolates unrelated dirty files without deleting them, and authenticates OTLP/gRPC before application limits.
+T013 adds a tenant-safe OpenTelemetry ingest and query foundation for metrics, traces and logs. Producers send OTLP to an authenticated Heimdall gateway. The gateway derives `ownerId` from a revocable ingest credential, rejects spoofed tenant fields, redacts sensitive attributes, applies bounded budgets and writes accepted records to a telemetry store isolated behind ports. Query uses the existing owner membership model and returns one stored trace plus correlated signals. DynamoDB remains the control plane. The telemetry store is selected only after the AC-06 local comparison and ADR. Review corrections keep this implemented gateway-to-store path and unpublish unauthenticated comparison ingest. The 2026-12-27 amendment adds OTLP/HTTP gzip after authentication, stored-trace retrieval up to the span cap, atomic persistence of one ingest request, and exclusion of unrelated dirty files from delivery. The later 2026-12-27 correction restores `feat/t013-otlp`, isolates unrelated dirty files without deleting them, and authenticates OTLP/gRPC before application limits. The PR #40 review amendment adds fail-closed revocation against current credential state, admission before expensive decode, metric datapoint fidelity, a single retry elapsed deadline, and idempotent persistence of one ingest request. The later 2026-12-27 review amendment adds owner `GET /signals` proof of metric datapoints, OIDC viewer and ingest-token query tests, and OTLP HTTP write-timeout alignment with the configured retry budget. The remaining 2026-12-27 review amendment adds an end-to-end proof that two distinct metric datapoints ingested over authenticated OTLP/HTTP are returned by owner `GET /signals` without writing the telemetry store directly. The cardinality 2026-12-27 review amendment validates a complete ingest batch before changing the committed series budget, reserves new series concurrently, commits those reservations only after successful persistence, and rolls reservations back without removing previously committed series.
 
 ## Technical Context
 
@@ -49,13 +49,20 @@ Java agent / SDK
     v
 Heimdall OTLP gateway
     apply transport receive-size limits
-    authenticate credential before decode on HTTP, and before application limits on gRPC
+    authenticate credential before decode on HTTP, and before application transformation on gRPC
+    read the current stored credential after hash-index lookup
+    reserve admission before expensive decode or record expansion
     accept HTTP gzip after authentication and bound decompressed size
     derive ownerId
     reject spoofed tenant attributes/headers
-    enforce configured payload, rate, in-flight and cardinality budgets
+    enforce configured payload, rate, in-flight, cardinality and normalized batch budgets
+    keep metric datapoint values, timestamps and redacted labels
+    validate the complete batch before changing the committed series budget
+    reserve new series concurrently, commit only after successful persistence, and roll back without removing committed series
     redact sensitive attributes
-    persist one ingest request atomically
+    persist one ingest request atomically with a stable batch identity
+    retry only inside one elapsed deadline and reconcile ambiguous store outcomes
+    keep the OTLP HTTP write timeout at least the configured retry elapsed budget
     v
 Telemetry store port
     every write and read includes ownerId
@@ -63,7 +70,9 @@ Telemetry store port
     v
 Heimdall query API
     existing OIDC or loopback owner auth
-    GET one trace and correlated metrics/logs
+    GET one trace and correlated metrics/logs, including metric value, timestamp, labels and trace correlation
+    viewers may query; viewers may not manage ingest credentials
+    ingest credentials cannot query
 ```
 
 Control-plane credential management stays on the existing `/api/v1` owner-authenticated API.
@@ -76,16 +85,23 @@ Paths below are the planned implementation surface after the plan is approved. I
 |---|---|---|---|
 | `backend/internal/domain/telemetry/` | create | Tenant binding, redaction policy, cardinality and retention rules | FR-002, FR-003, FR-007, FR-009, FR-011 |
 | `backend/internal/domain/ingestcred/` | create | Credential identity, hash, rotate/revoke state | FR-001, FR-006 |
-| `backend/internal/application/ports/telemetry.go` | modify | Add atomic batch write for one ingest request | FR-004, FR-005, FR-010, FR-017, NFR-001 |
-| `backend/internal/application/usecases/telemetry_ingest.go` | modify | Authenticated ingest use case and atomic request persistence | FR-001–FR-004, FR-007–FR-009, FR-017 |
-| `backend/internal/application/usecases/telemetry_query.go` | create | Owner-scoped query and trace retrieval | FR-005, FR-010, FR-013 |
-| `backend/internal/application/usecases/ingest_credentials.go` | create | Create, list, rotate, revoke | FR-006 |
-| `backend/internal/adapters/inbound/otlp/` | modify | OTLP HTTP and gRPC ingest adapters, including HTTP gzip and gRPC authentication before application limits | FR-001, FR-004, FR-007, FR-016, FR-018, NFR-003 |
-| `backend/internal/adapters/inbound/http/telemetry.go` | create | Credential and query HTTP API | FR-005, FR-006, FR-010, FR-013 |
+| `backend/internal/application/ports/telemetry.go` | modify | Metric datapoint fields, admission, and idempotent batch write for one ingest request | FR-004, FR-005, FR-010, FR-017, FR-020, FR-021, FR-023, NFR-001 |
+| `backend/internal/application/usecases/telemetry_ingest.go` | modify | Authenticated ingest, admission, metric cardinality reservation/commit/rollback, retry deadline and idempotent request persistence | FR-001–FR-004, FR-007–FR-009, FR-017, FR-020–FR-023, FR-027 |
+| `backend/internal/domain/telemetry/cardinality.go` | modify | Concurrency-safe series reservation, commit and rollback | FR-007, FR-021, FR-027 |
+| `backend/internal/domain/telemetry/cardinality_test.go` | modify | Reservation, commit, rollback and concurrent `MaxSeries` tests | FR-007, FR-027, SC-021 |
+| `backend/internal/application/usecases/telemetry_ingest_test.go` | modify | Rejected-batch, failed-persist and repeated-series cardinality regression | FR-007, FR-027, SC-021 |
+| `docs/architecture/dynamodb-data-model.md` | modify | Record hash lookup followed by a current credential read | FR-019 |
+| `backend/internal/application/usecases/telemetry_query.go` | create | Owner-scoped query and trace retrieval, including metric datapoints | FR-005, FR-010, FR-013, FR-021 |
+| `backend/internal/application/usecases/ingest_credentials.go` | modify | Create, list, rotate, revoke with conditional lifecycle updates | FR-006, FR-019 |
+| `backend/internal/adapters/inbound/otlp/` | modify | OTLP HTTP and gRPC ingest adapters, including HTTP gzip, gRPC authentication before application transformation, metric datapoint decode, admission and HTTP write timeout aligned to the retry budget | FR-001, FR-004, FR-007, FR-016, FR-018, FR-020, FR-021, FR-026, NFR-003 |
+| `backend/internal/adapters/inbound/http/telemetry.go` | modify | Credential and query HTTP API, including metric datapoint fields | FR-005, FR-006, FR-010, FR-013, FR-021, FR-024 |
+| `backend/internal/adapters/inbound/http/telemetry_query_test.go` | modify | Owner `GET /signals` metric proof, OIDC ingest-token query rejection, and OTLP/HTTP ingest then `GET /signals` round-trip of two distinct datapoints | FR-005, FR-013, FR-021, FR-024, NFR-002 |
+| `backend/internal/adapters/inbound/http/telemetry_credentials_test.go` | modify | OIDC viewer query allowance and credential-management denial | FR-005, FR-006, FR-025, NFR-002 |
+| `backend/internal/adapters/inbound/http/java_producer_integration_test.go` | modify | Owning operator `GET /signals` of the Java producer metric and log | FR-010, FR-024, SC-005 |
 | `backend/internal/adapters/inbound/http/server.go` | modify | Register telemetry query/credential routes | FR-005, FR-013, NFR-005 |
-| `backend/internal/adapters/outbound/memory/` | modify | In-memory credential and telemetry fakes, including atomic batch write | FR-017, NFR-001 |
-| `backend/internal/adapters/outbound/dynamodb/ingest_credential_repository.go` | create | Additive credential hash persistence | FR-006, FR-012 |
-| `backend/internal/adapters/outbound/telemetry/` | modify | Store adapters selected after AC-06, full retrieval up to the span cap, atomic batch write | FR-003, FR-010, FR-011, FR-014, FR-017 |
+| `backend/internal/adapters/outbound/memory/` | modify | In-memory credential and telemetry fakes, including conditional credential updates and idempotent batch write | FR-017, FR-019, FR-023, NFR-001 |
+| `backend/internal/adapters/outbound/dynamodb/ingest_credential_repository.go` | modify | Hash-index lookup followed by a current credential read; conditional rotate and revoke | FR-006, FR-012, FR-019 |
+| `backend/internal/adapters/outbound/telemetry/` | modify | Store adapters selected after AC-06, full retrieval up to the span cap, metric datapoints, atomic and idempotent batch write | FR-003, FR-010, FR-011, FR-014, FR-017, FR-021, FR-023 |
 | `backend/internal/platform/config/config.go` | modify | Telemetry budgets, bind addresses, store endpoints | FR-007, NFR-003 |
 | `backend/cmd/heimdall/main.go` | modify | Wire gateway, query API, configured budgets, retention and store | FR-001–FR-013 |
 | `backend/go.mod` | modify | Add only verified OTLP receive/store client modules if the existing module set is insufficient | FR-004, NFR-001 |
@@ -138,6 +154,21 @@ Recommended, pending plan approval:
 | Keep unrelated dirty files out of T013 | Scope of this feature | Include T011 screenshots, `frontend/AGENTS.md`, T012 leftovers or Sindri workflow files |
 | Authenticate OTLP/gRPC before application limits | FR-018; unauthenticated oversize batches must not count as tenant rejections | Apply decoded record limits before credential validation |
 | Restore `feat/t013-otlp` from `main` | Review 2026-12-27; work must not be committed on `main` | Continue implementation on `main` |
+| Read the current credential after hash-index lookup | FR-019; GSI updates are asynchronous | Authenticate from the projected index item alone |
+| Conditional credential rotate and revoke | FR-019; a concurrent rotate must not resurrect a revoked credential | Unconditional read-modify-write |
+| Reserve admission before expensive decode | FR-020; concurrent large requests must not allocate without a bound | Apply quotas only after decode |
+| Authenticate gRPC before transforming records | FR-018 and FR-020 | Build application records before credential validation |
+| Persist metric datapoint values, timestamps and labels | FR-021; AC-04 requires real metric data | Store only the metric name and ingest time |
+| Count cardinality by canonical series including labels | FR-021 | Count only service name plus metric name |
+| One elapsed deadline for the whole store retry | FR-022 | Check remaining time only after a failed call |
+| Stable batch identity and idempotent retries | FR-023; a lost acknowledgement must not duplicate rows | Retry ordinary inserts with no request identity |
+| Reconcile ambiguous store outcomes | FR-017 and FR-023 | Treat every store error as a definite failed write |
+| Prove owner `GET /signals` metric datapoints | FR-024; AC-04 requires operator retrieval | Store-only assertions of metric value |
+| Prove OIDC viewer query and credential denial | FR-025; ADR-0006 viewer is read-only | Dev-mode admin tests as the only telemetry HTTP proof |
+| Reject ingest credentials on the OIDC query API | FR-005 and NFR-002 | Dev-mode 401 from a missing owner header |
+| Align OTLP HTTP write timeout with the retry budget | FR-026; HTTP ingest must be able to use the configured retry elapsed budget | Keep a 10s write timeout under a 15s retry budget |
+| Prove OTLP ingest then owner `GET /signals` for two datapoints | US4 scenario 4 and SC-014; store-only or store-write query tests do not prove the operator retrieval path | Populate the telemetry store directly, or assert only `ListSignals` after OTLP ingest |
+| Reserve series only after full-batch validation and commit after persistence | FR-027 and SC-021; a rejected or failed ingest must not consume `MaxSeries` | Count a series as committed during per-record validation |
 
 Open decisions that the approval of this plan should close:
 
@@ -150,13 +181,23 @@ Open decisions that the approval of this plan should close:
 
 - Domain/application unit tests: tenant bind, spoof rejection, redaction, credential revoke/rotate, quota decisions, fail-closed auth. TDD for isolation and redaction. Covers FR-001–FR-003, FR-006, FR-009, NFR-002.
 - Adapter tests: OTLP HTTP and gRPC ingest; oversized payload; missing, invalid or revoked credential; cancellation; authenticated HTTP gzip; decompressed gzip above the payload budget; unauthenticated gRPC oversize batches; authenticated gRPC over-limit requests; unauthenticated gRPC must not persist telemetry or change a tenant quota. Covers FR-001, FR-004, FR-007, FR-016, FR-018, NFR-004, SC-011.
+- Credential tests: stale hash-index read after revoke; interleaved rotate and revoke; no persistence after revocation. Covers FR-006, FR-019, NFR-002, SC-012.
+- Resource tests: concurrent large valid requests; admission before decode; normalized batch expansion; reservation release; gRPC authentication before record transformation. Covers FR-007, FR-008, FR-020, SC-013.
+- Metric tests: two distinct datapoints round-trip over HTTP and gRPC; forbidden datapoint labels; cardinality overflow including labels; Java producer metric value, timestamp and labels. Covers FR-004, FR-007, FR-021, SC-005, SC-014.
+- Cardinality reservation tests: rejected mixed batch does not consume the series budget; a valid request succeeds after that rejected batch; failed persistence releases reserved series; concurrent requests cannot exceed `MaxSeries`; successful persistence commits the reservation; repeating an existing series does not consume additional capacity; rollback does not remove a previously committed series. Run `go test -race`. Covers FR-007, FR-021, FR-027, SC-021.
+- Query contract tests: owner `GET /signals` returns metric value, timestamp, redacted labels and trace correlation; Java producer metric and log are retrieved through that owner API; a foreign owner receives not found. Covers FR-013, FR-024, SC-005, SC-017.
+- End-to-end metric query test: create an owner A ingest credential, ingest two distinct datapoints with the same trace identity over authenticated OTLP/HTTP, retrieve both through owner `GET /api/v1/telemetry/traces/{traceId}/signals`, assert distinct values, timestamps, labels and trace correlation, and confirm owner B cannot retrieve the telemetry. The test must not write the telemetry store directly. Production code stays unchanged unless the test exposes a functional defect. Covers FR-003, FR-013, FR-021, FR-024, SC-001, SC-014, SC-017.
+- OIDC RBAC tests: a viewer can query that owner's trace and signals; a viewer is forbidden on credential create, list, rotate and revoke; an ingest credential presented as the query Bearer token is unauthorized. Covers FR-005, FR-006, FR-025, NFR-002, SC-018, SC-020.
+- Listener timeout tests: the OTLP HTTP write timeout is at least the configured retry elapsed budget and remains finite. Covers FR-022, FR-026, SC-019.
+- Retry tests: blocking or slow store; no attempt after the elapsed deadline; slot release and counters. Covers FR-007, FR-022, NFR-004, SC-015.
+- Idempotency tests: store commits then loses acknowledgement; retry does not duplicate rows; confirmed stored batch returns success. Covers FR-017, FR-023, SC-010, SC-016.
 - Regression after this correction: backend and frontend gates, Playwright and Demo Lab. Covers NFR-005.
 - Store tests: retrieve a stored owner trace whose serialized ClickHouse response exceeds 4 MiB, up to the span cap. Covers FR-010, SC-009.
 - Ingest tests: a later store failure leaves none of that request stored. Covers FR-017, SC-010.
 - Local integration: two owners, identical `service.name`, spoofed attributes/headers, overload counters, retention expiry, trace retrieval. Authenticated OTLP isolation against the selected store. Covers AC-01, AC-02, AC-03, AC-05, SC-001–SC-004, SC-006.
 - Java agent fixture: correlated metrics, spans and logs; owning operator retrieves one trace plus the related metric and log; foreign owner gets not found. Covers AC-04, SC-005.
 - AC-06 harness: same synthetic workload against both candidate stacks on the Compose network; record ingest rate/latency, query latency, disk, CPU/memory, retention behavior, license and operational cost. Covers FR-014, SC-007.
-- Negative security tests: foreign credential, foreign query, ingest credential used as query auth, payload/secret logging. Covers FR-005, FR-009, NFR-002.
+- Negative security tests: foreign credential, foreign query, ingest credential used as OIDC query auth, payload/secret logging. Covers FR-005, FR-009, NFR-002, SC-020.
 - Regression: `go test ./...`, `go test -race ./...`, DynamoDB integration, frontend lint/typecheck/unit/e2e, Demo Lab. Covers NFR-005.
 - Evidence records only commands that ran. Covers NFR-006.
 
@@ -166,13 +207,20 @@ See [security.md](security.md).
 
 - Ingest input is untrusted OTLP. Validate size before unbounded decode. Authenticate the ingest credential before decode on HTTP. On gRPC, keep transport receive-size limits, then authenticate before application limits and rejection accounting. After authentication, accept HTTP gzip and reject a decompressed body above the payload budget.
 - Authenticate every ingest request. Derive tenant from the credential hash lookup.
-- Query uses existing membership. Ingest credentials cannot read telemetry.
-- Admin/operator of the owning `ownerId` manages credentials. Viewer can query. Cross-owner access returns not found.
+- Query uses existing membership. Ingest credentials cannot read telemetry. OIDC tests prove that an ingest credential presented as the query Bearer token is unauthorized.
+- Admin/operator of the owning `ownerId` manages credentials. Viewer can query. Viewer cannot create, list, rotate or revoke ingest credentials. Cross-owner access returns not found.
 - Hash credentials at rest. Show plaintext once. Never log tokens, payloads or raw personal data.
 - Redact configured sensitive attributes before persistence.
 - Bind local ingest ports to loopback. Do not publish unauthenticated telemetry ports, including comparison ingest.
 - Bound rate, payload, decode, in-flight work, queues, retries, cardinality and retention.
 - Persist one ingest request atomically. Query reads are not truncated at the ingest payload size.
+- Authenticate from the current stored credential after hash-index lookup. Conditional rotate and revoke cannot resurrect a revoked credential.
+- Reserve admission before expensive decode. Authenticate gRPC before transforming application records.
+- Persist metric datapoint values, timestamps and redacted labels. Cardinality includes canonical labels.
+- Enforce one elapsed deadline for the whole store retry. Reconcile ambiguous writes by stable batch identity.
+- Return metric datapoint value, timestamp, redacted labels and trace correlation on owner `GET /signals`.
+- Keep the OTLP HTTP write timeout at least the configured retry elapsed budget and finite.
+- Validate the complete ingest batch before changing the committed series budget. Reserve new series concurrently, commit only after successful persistence, and roll back without removing previously committed series.
 
 ## Risks and Rollback
 
@@ -184,6 +232,17 @@ See [security.md](security.md).
 - Risk: adding an ingest-credential table could be read as a control-plane migration. Existing tables stay unchanged; rollback deletes only the additive credential records and local telemetry volumes.
 - Risk: collector retry default of 300s would hide overload. T013 sets a finite 15s elapsed retry budget.
 - Risk: the T013 working tree was found on `main`. The correction restores `feat/t013-otlp` and does not commit on `main`.
+- Risk: a hash index can still show a revoked credential. Authentication must read the current stored item.
+- Risk: concurrent large requests can allocate before quotas. Admission must be reserved first.
+- Risk: dropping metric datapoint values hides AC-04 data and under-counts cardinality.
+- Risk: a ClickHouse insert can commit while the acknowledgement is lost. Retries must be idempotent and reconciled by batch identity.
+- Risk: if the store cannot be reached for reconciliation, ingest fails closed and must not claim that nothing was stored.
+- Risk: store-only metric assertions can hide a query API that drops datapoint values.
+- Risk: telemetry HTTP tests that run as the loopback admin stub can hide viewer credential management or ingest-token query access.
+- Risk: an OTLP HTTP write timeout shorter than the retry elapsed budget can cut a bounded retry before that budget expires.
+- Risk: store-only datapoint assertions, or `GET /signals` tests that write the telemetry store directly, can hide a query path that drops ingested metric values, timestamps, labels or trace correlation.
+- Risk: counting a series as committed during per-record validation can exhaust `MaxSeries` even when the ingest request is later rejected or fails to persist.
+- Risk: concurrent metric ingest can exceed `MaxSeries` unless committed and reserved series are counted together.
 - Rollback: stop the `telemetry` Compose profile, delete local telemetry volumes and additive credential records, revert T013 commits. Monitors, checks, incidents, agents and secrets remain.
 - No AWS deploy, merge or T014 work is part of rollback or delivery.
 

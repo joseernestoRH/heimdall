@@ -16,13 +16,18 @@ Java agent / SDK
     v
 Heimdall OTLP gateway
     apply transport receive-size limits
-    authenticate credential before decode on HTTP, and before application limits on gRPC
+    authenticate credential before decode on HTTP, and before transforming gRPC records
+    reserve admission before expensive decode or record expansion
     accept HTTP gzip after authentication and bound decompressed size
     derive ownerId
     reject spoofed tenant attributes/headers
-    enforce payload, rate, in-flight, queue and cardinality budgets
+    enforce payload, normalized batch, rate, in-flight, queue and label-aware cardinality budgets
+    validate the complete batch, reserve new series, then commit after successful persistence or roll back on failure
+    keep metric datapoint values, timestamps and redacted labels
     redact sensitive attributes
-    persist one ingest request atomically
+    persist one ingest request atomically with a stable batch identity
+    retry store writes inside one elapsed deadline and reconcile ambiguous outcomes
+    keep the OTLP HTTP write timeout at least the configured retry elapsed budget
     v
 TelemetryStore port
     every write and read includes ownerId
@@ -31,7 +36,7 @@ TelemetryStore port
 Heimdall query API
     existing OIDC or loopback owner auth
     GET /api/v1/telemetry/traces/{traceId}
-    GET /api/v1/telemetry/traces/{traceId}/signals
+    GET /api/v1/telemetry/traces/{traceId}/signals, including metric value, timestamp, labels and trace correlation
 ```
 
 The OpenTelemetry Collector in `infrastructure/local/telemetry/collector.yaml` is an internal Compose pipeline with `memory_limiter` first, a 512 MiB lab cap, batching, a 1000-item sending queue and a 15s retry budget. It publishes no host ports. The authenticated runtime path is the Heimdall gateway writing to `TelemetryStore`. The comparison collector used for AC-06 remains lab evidence and is not the public ingest face.
@@ -43,7 +48,7 @@ Local development listeners bind loopback only:
 - OTLP/HTTP `127.0.0.1:4318` with `/v1/traces`, `/v1/metrics` and `/v1/logs`
 - OTLP/gRPC `127.0.0.1:4317`
 
-Config rejects a non-loopback ingest bind. Java agent 2.34.0 uses HTTP/protobuf by default; gRPC remains available for SDK producers. HTTP authenticates before reading the body. After authentication, OTLP/HTTP accepts `Content-Encoding` absent or `gzip` and rejects unsupported encodings. Compressed and decompressed HTTP bodies must both stay within the 4 MiB payload budget. gRPC `MaxRecvMsgSize` is 4 MiB and may reject an oversized message before authentication. After that transport limit, gRPC authenticates the ingest credential before decoded record count, rate, in-flight work or cardinality. Unauthenticated gRPC ingest stores nothing and does not change a tenant quota.
+Config rejects a non-loopback ingest bind. Java agent 2.34.0 uses HTTP/protobuf by default; gRPC remains available for SDK producers. HTTP authenticates before reading the body, then reserves admission before decode. After authentication, OTLP/HTTP accepts `Content-Encoding` absent or `gzip` and rejects unsupported encodings. Compressed and decompressed HTTP bodies must both stay within the 4 MiB payload budget. gRPC `MaxRecvMsgSize` is 4 MiB and may reject an oversized message before authentication. After that transport limit, gRPC authenticates the ingest credential and reserves admission before transforming the request into application records. Unauthenticated gRPC ingest stores nothing and does not change a tenant quota. Admission reservations are released on every path. Normalized batches stay within 4 MiB after resource-attribute expansion.
 
 ### Credentials
 
@@ -54,7 +59,7 @@ Owner operators and admins manage credentials on the existing `/api/v1` identity
 - `POST /api/v1/telemetry/credentials/{id}/rotate` issues a new secret; the previous secret stays valid for 5 minutes
 - `POST /api/v1/telemetry/credentials/{id}/revoke` fails closed immediately
 
-Tokens are 32 random bytes, stored as SHA-256. Viewers may query. Viewers may not manage credentials. Cross-owner credential access returns not found. Missing, unknown or revoked ingest credentials store nothing.
+Tokens are 32 random bytes, stored as SHA-256. Viewers may query. Viewers may not manage credentials. Cross-owner credential access returns not found. Missing, unknown or revoked ingest credentials store nothing. Hash-index lookup locates the credential; authentication then reads the current stored item and verifies the presented hash, overlap and revocation. Rotate and revoke are conditional so a concurrent rotate cannot resurrect a revoked credential.
 
 ### Tenant binding
 
@@ -62,7 +67,7 @@ Tokens are 32 random bytes, stored as SHA-256. Viewers may query. Viewers may no
 
 ### Query
 
-Query authorization is independent of ingest credentials. The existing OIDC membership or loopback owner stub authorizes `ActionRead`. Trace retrieval returns at most 1,000 spans, including when the serialized ClickHouse response exceeds the 4 MiB ingest payload budget. Responses use redacted attributes only. T013 does not add an APM UI.
+Query authorization is independent of ingest credentials. The existing OIDC membership or loopback owner stub authorizes `ActionRead`. An ingest credential presented as the query Bearer token is unauthorized. Viewers of that `ownerId` may query traces and signals. Trace retrieval returns at most 1,000 spans, including when the serialized ClickHouse response exceeds the 4 MiB ingest payload budget. Owner `GET /signals` returns stored metric datapoint values, timestamps, redacted labels and trace correlation. Responses use redacted attributes only. T013 does not add an APM UI.
 
 ### Budgets
 
@@ -72,6 +77,7 @@ These are the implemented local defaults. They are proposed lab limits, not meas
 | --- | --- |
 | Max ingest payload | 4 MiB compressed and decompressed |
 | Max decoded records per request | 10,000 |
+| Max normalized batch bytes | 4 MiB |
 | Per-owner ingest rate | 50 requests/s, burst 100 |
 | In-flight ingest requests per owner | 32 |
 | Export/ingest queue | 1,000 |
@@ -81,7 +87,7 @@ These are the implemented local defaults. They are proposed lab limits, not meas
 | Retention | 7 days default, max 30 days |
 | Collector memory | `memory_limiter` 512 MiB, `check_interval` 1s |
 
-Overload records accepted, rejected, retried and dropped counts. Cancellation releases the in-flight slot. One ingest request is persisted with a single `WriteBatch`. A failed request stores none of that request. Forbidden metric labels include user identifiers, raw URLs and owner IDs.
+Overload records accepted, rejected, retried and dropped counts. Cancellation releases the in-flight slot. One ingest request is persisted with a single `WriteBatch` and a stable batch identity. Store retries share one elapsed deadline; no attempt starts after that deadline. The OTLP HTTP listener write timeout is at least that configured retry elapsed budget and remains finite; the default is 15s. An ambiguous store outcome is reconciled by batch identity before another write. If reconciliation confirms the batch is stored, ingest succeeds without duplicating rows. A failed request that the store confirms is absent stores none of that request. If the store cannot be reached for reconciliation, ingest fails closed and does not claim that nothing was stored. Forbidden metric labels include user identifiers, raw URLs and owner IDs. Series identity is the canonical service, metric name and labels. After the complete batch is validated, ingest reserves new series so committed plus reserved series cannot exceed `MaxSeries`. The reservation is committed only after successful persistence. Validation failure, storage failure, exhausted retries or cancellation roll the reservation back. Rollback never removes a previously committed series. Repeating an already committed series does not consume additional capacity. Concurrent requests cannot exceed `MaxSeries`.
 
 ### Redaction
 

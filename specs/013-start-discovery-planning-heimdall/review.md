@@ -8,20 +8,14 @@
 
 ## Summary
 
-Independent review of uncommitted T013 work on `feat/t013-otlp` at `ee426bb`, the same commit as `main`. `sindri check --stage implement` passed. `sindri context` and the backend and frontend module contexts were read. `validation.md` is PASSED. `sindri status` reports 22 Work Units done.
-
-The difference against `main` contains 13 tracked modifications and 63 untracked files. Those paths stay inside T013 backend, docs, Compose, CI and `specs/013-start-discovery-planning-heimdall/`. The previous unrelated paths are absent: T011 screenshots and `frontend/AGENTS.md` match `HEAD`, and `specs/012-advanced-synthetics/review.md` plus `.sindri/workflows/WF-003`–`WF-006` are not in the working tree. Stash `t013-scope-isolation-unrelated-2026-12-27` and backup `/Users/joserodriguezhenriquez/Documents/workspace/LABS/heimdall-t013-unrelated-backup-20261227` still hold those files, with matching SHA-256 hashes.
-
-This review re-read the ingest, query, credential, store, config, Compose and CI paths, and re-ran the targeted tests listed under Checks. It did not re-run Playwright, Demo Lab e2e, the full backend race suite, or the AC-06 comparison harness. Demo Lab was running: container ingest on `127.0.0.1:4318` returned 401 without a credential, and host ports `4317`, `4318`, `14317`, `14318`, `19092` and `13100` refused connections.
-
-An AI review does not replace the human review that the team requires.
+Reviewed the T013 difference against `main` @ `ee426bb`, including uncommitted WU-023 through WU-028 work on `feat/t013-otlp`. The previous Major finding, series budget consumed by a rejected or failed metric ingest, is closed. Complete-batch validation now happens before reservation, reservations commit only after successful persistence, and rollback releases only the failed request. Isolation, fail-closed revocation, admission, retry/idempotency, OIDC RBAC, metric datapoint retrieval and cardinality overflow remain in place. No critical or major findings were verified.
 
 ## Findings
 
 | Severity | File and line | Finding | Required change |
 |---|---|---|---|
-
-No critical, major or minor findings. The earlier scope, branch and gRPC authentication findings are closed on this working tree.
+| Minor | `docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md:550` | Module 3 still describes cardinality as a label-aware series budget. It does not record that a complete batch is validated first, new series are reserved, and the reservation is committed only after successful persistence or rolled back on failure. | Update the handbook cardinality paragraph to the implemented reserve/commit/rollback path. |
+| Minor | `docs/adr/0013-telemetry-ingestion.md:89` | ADR-0013 still says cardinality counts each decoded metric point by canonical series identity. FR-027 and the WU-028 tests treat a repeated existing series as capacity-neutral. | Align the ADR cardinality sentence with unique series identity, reservation, commit after persistence, and rollback that keeps committed series. |
 
 ## Checks
 
@@ -32,22 +26,22 @@ No critical, major or minor findings. The earlier scope, branch and gRPC authent
 - [x] Quality: readable, no duplication, errors handled
 - [x] Scope: no unrelated changes
 
-Verified in this review:
+Verified:
 
-- Scope: `git status --porcelain=v1 -u` and the name-only difference against `main` list only T013 files. Isolated copies remain in stash and backup. Checkout is `feat/t013-otlp`.
-- FR-001 / FR-002 / FR-018 / SC-011: HTTP authenticates in `http.go` line 49 before `readPayload`. gRPC authenticates in `grpc.go` line 68 before the decoded record limit and `Reject()` at lines 77–79. Transport `MaxRecvMsgSize` remains in `server.go` line 32. `Ingest` binds `ownerId` from the verified credential. `TestOTLPGRPCRejectsMissingInvalidAndRevokedCredentialsAndStoresNothing`, `TestOTLPGRPCUnauthenticatedRecordOverflowReturnsUnauthorizedAndLeavesQuota`, `TestOTLPGRPCUnauthenticatedOversizedRequestDoesNotPersistOrConsumeQuota` and `TestOTLPGRPCAuthenticatedRecordOverflowRejectedAfterCredentialCheck` PASS.
-- FR-003 / SC-001 / SC-002: `TestTwoOwnersWithCheckoutStayIsolated`, `TestTwoOwnersStayIsolatedOnClickHouse` and `TestOTLPGRPCTwoOwnersWithCheckoutStayIsolated` PASS. `BindOwner` keeps the credential owner.
-- FR-004 / SC-005: `HEIMDALL_RUN_JAVA_PRODUCER=1 TestJavaProducerTraceRetrieval` PASS in 3.93s.
-- FR-005 / FR-013: query routes use membership `ActionRead`. Query handlers read owner from request context.
-- FR-006: credential routes require `ActionWriteMonitor`. `TestIngestCredentialRepositoryIntegration` PASS.
-- FR-007 / FR-016 / SC-008: gzip accept, decompressed oversize, unsupported encoding and unauthenticated gzip tests PASS.
-- FR-010 / SC-009: `TestClickHouseGetTraceReturnsSpansWhenSerializedResponseExceedsIngestBudget` PASS. Store reads use ClickHouse parameters and include `owner_id`.
-- FR-011 / SC-006: ClickHouse TTL and expire tests PASS. Retention starts independently of the check scheduler in `main.go`.
-- FR-012: ingest credentials use an additive DynamoDB table. Existing control-plane tables are not migrated in this diff.
-- FR-014 / SC-007: ADR-0014 cites the recorded comparison table. This review did not re-run the comparison harness.
-- FR-015: handbook, backlog and roadmap record T013 implemented and pending acceptance, with T014 blocked.
-- FR-017 / SC-010: `TestClickHouseWriteBatchStoresAllOrNothing` PASS. `WriteBatch` rejects a missing owner before insert.
-- NFR-001: domain and application telemetry files import no HTTP, gRPC, AWS or ClickHouse clients. `TestDomainAndApplicationImportBoundaries` ran with the application package PASS.
-- NFR-003: config rejects a non-loopback ingest bind. Demo Lab logs show authenticated OTLP on loopback. Host comparison ingest ports refused connections. Comparison collector, Prometheus and Loki publish no host ingest ports.
-- NFR-005: `.github/workflows/go.yml` keeps the DynamoDB integration gate and adds the ClickHouse store gate.
-- Architecture and constitution: hexagonal ports, additive telemetry store, DynamoDB control plane unchanged. `go.mod` promotes existing `go.opentelemetry.io/proto/otlp` from indirect to direct.
+- FR-027 / US2.11: `IngestAdmitted` validates every record, then `SeriesBudget.Reserve`, then persists, then `Commit`. Failure paths `Rollback`. Re-ran the WU-028 tests; they passed. Mixed rejected batch, failed persistence, cancellation, concurrent `MaxSeries=1`, successful commit and repeated series are covered.
+- Tenant isolation and spoof rejection on HTTP and gRPC; query remains owner-scoped and independent of ingest credentials.
+- Fail-closed revoke: hash lookup then current `Get`; conditional rotate/revoke.
+- HTTP authenticates and reserves admission before decode; gRPC authenticates before transforming records.
+- OIDC viewer can query and cannot manage credentials; ingest Bearer on the OIDC query API is unauthorized.
+- Owner `GET /signals` returns two OTLP/HTTP datapoints without writing the store directly.
+- ClickHouse reads and writes include `ownerId` and use parameterized query parameters.
+- `docs/architecture/dynamodb-data-model.md` now records hash lookup followed by a current credential read.
+- `sindri check --stage implement` passed. `validation.md` is PASSED.
+
+Residual, not blocking:
+
+- `TestJavaProducerTraceRetrieval` and `TestCompareCandidatesWhenEnabled` skip unless their environment gates are set. Earlier evidence records those runs.
+- US4 scenario 2 proof of a >4 MiB serialized retrieval is store-level `GetTrace`, not the HTTP operator route. The query path uses the same store method and does not apply the ingest 4 MiB cap.
+- Retention expiry is proved on ClickHouse `Expire`. The poller itself has no dedicated test.
+- OpenAPI contract tests cover credential create/list, not the trace or signals routes. Those routes are published in `docs/api/openapi.yaml` and covered by query tests.
+- gRPC two-datapoint round-trip is proved at `ListSignals`. Operator `GET /signals` is proved for OTLP/HTTP.

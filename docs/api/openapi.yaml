@@ -1301,6 +1301,9 @@ components:
           type: object
           additionalProperties: {type: string}
         body: {type: string}
+        value:
+          type: number
+          description: Metric datapoint value when the record is a metric
     TelemetryTrace:
       type: object
       required: [ownerId, traceId, spans]

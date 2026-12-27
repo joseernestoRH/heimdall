@@ -119,6 +119,32 @@
 
 - [x] T046 [US1] Restore `feat/t013-otlp`, isolate unrelated dirty files, authenticate OTLP/gRPC before application limits, add gRPC regression tests, update ADR-0013, the handbook and evidence, and run pending Playwright and Demo Lab checks in `backend/internal/adapters/inbound/otlp/grpc.go`, `backend/internal/adapters/inbound/otlp/grpc_test.go`, `docs/adr/0013-telemetry-ingestion.md`, `docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md` and `docs/operations/t013-ac-evidence.md`, changing T001, T018, T038 and T045 (FR-001) (FR-003) (FR-007) (FR-015) (FR-018) (NFR-002) (NFR-005) (NFR-006) (SC-011)
 
+## Phase 12: PR #40 review corrections 2026-12-27
+
+**Goal**: Close the PR #40 NEEDS_REVISION findings without rewriting completed Work Units.
+
+- [x] T047 [US1] Make ingest-credential revocation fail closed against current stored state and concurrent rotate/revoke in `backend/internal/application/usecases/ingest_credentials.go`, `backend/internal/application/usecases/ingest_credentials_test.go`, `backend/internal/adapters/outbound/dynamodb/ingest_credential_repository.go`, `backend/internal/adapters/outbound/dynamodb/ingest_credential_integration_test.go`, `backend/internal/adapters/outbound/memory/ingest_credential_repository.go`, `docs/adr/0013-telemetry-ingestion.md` and `docs/operations/t013-ac-evidence.md`, changing T015 (FR-006) (FR-019) (NFR-002) (SC-012)
+- [x] T048 [US2] Reserve ingest admission before expensive decode, bound normalized batch expansion, persist metric datapoint values and label-aware cardinality, and add HTTP/gRPC/Java regression tests in `backend/internal/adapters/inbound/otlp/decode.go`, `backend/internal/adapters/inbound/otlp/http.go`, `backend/internal/adapters/inbound/otlp/grpc.go`, `backend/internal/adapters/inbound/otlp/http_test.go`, `backend/internal/adapters/inbound/otlp/grpc_test.go`, `backend/internal/application/ports/telemetry.go`, `backend/internal/application/usecases/telemetry_ingest.go`, `backend/internal/application/usecases/telemetry_ingest_test.go`, `backend/internal/domain/telemetry/cardinality.go`, `backend/internal/adapters/outbound/telemetry/store.go`, `backend/internal/adapters/outbound/memory/telemetry_repository.go`, `backend/internal/adapters/inbound/http/java_producer_integration_test.go`, `backend/internal/adapters/inbound/http/telemetry.go`, `docs/api/openapi.yaml`, `docs/adr/0013-telemetry-ingestion.md` and `docs/operations/t013-ac-evidence.md`, changing T018, T022, T028, T036 and T046 (FR-004) (FR-007) (FR-008) (FR-018) (FR-020) (FR-021) (SC-005) (SC-013) (SC-014)
+- [x] T049 [US2] Enforce one retry elapsed deadline on store attempts and make persistence of one ingest request idempotent after a lost acknowledgement in `backend/internal/application/usecases/telemetry_ingest.go`, `backend/internal/application/usecases/telemetry_ingest_test.go`, `backend/internal/application/ports/telemetry.go`, `backend/internal/adapters/outbound/telemetry/store.go`, `backend/internal/adapters/outbound/telemetry/store_integration_test.go`, `backend/internal/adapters/outbound/memory/telemetry_repository.go`, `docs/adr/0013-telemetry-ingestion.md`, `docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md` and `docs/operations/t013-ac-evidence.md`, changing T022, T023 and T044 (FR-007) (FR-008) (FR-017) (FR-022) (FR-023) (NFR-004) (SC-003) (SC-010) (SC-015) (SC-016)
+
+## Phase 13: Review corrections 2026-12-27 later
+
+**Goal**: Close the remaining T013 review findings without rewriting completed Work Units.
+
+- [x] T050 [US1] Prove owner `GET /signals` metric datapoints, OIDC viewer query and credential denial, OIDC rejection of ingest-token query auth, and OTLP HTTP write-timeout alignment with the retry budget in `backend/internal/adapters/inbound/http/telemetry_query_test.go`, `backend/internal/adapters/inbound/http/telemetry_credentials_test.go`, `backend/internal/adapters/inbound/http/java_producer_integration_test.go`, `backend/internal/adapters/inbound/otlp/server.go`, `backend/internal/adapters/inbound/otlp/http_test.go`, `docs/adr/0013-telemetry-ingestion.md`, `docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md` and `docs/operations/t013-ac-evidence.md`, changing T020, T028, T047, T048 and T049 (FR-005) (FR-006) (FR-013) (FR-021) (FR-022) (FR-024) (FR-025) (FR-026) (NFR-002) (NFR-004) (NFR-006) (SC-005) (SC-017) (SC-018) (SC-019) (SC-020)
+
+## Phase 14: Review corrections 2026-12-27 remaining
+
+**Goal**: Close the remaining US4 scenario 4 acceptance gap without rewriting completed Work Units.
+
+- [x] T051 [US4] Prove that two distinct metric datapoints ingested over authenticated OTLP/HTTP round-trip through owner `GET /api/v1/telemetry/traces/{traceId}/signals` and stay hidden from a foreign owner in `backend/internal/adapters/inbound/http/telemetry_query_test.go` and `docs/operations/t013-ac-evidence.md`, changing T048 and T050 (FR-003) (FR-013) (FR-021) (FR-024) (NFR-002) (NFR-006) (SC-001) (SC-014) (SC-017)
+
+## Phase 15: Review corrections 2026-12-27 cardinality
+
+**Goal**: Close the remaining cardinality accounting defect without rewriting completed Work Units.
+
+- [x] T052 [US2] Validate the complete ingest batch before changing the committed series budget, reserve new series concurrently, commit reservations only after successful persistence, and roll reservations back without removing previously committed series in `backend/internal/domain/telemetry/cardinality.go`, `backend/internal/domain/telemetry/cardinality_test.go`, `backend/internal/application/usecases/telemetry_ingest.go`, `backend/internal/application/usecases/telemetry_ingest_test.go`, `docs/architecture/dynamodb-data-model.md` and `docs/operations/t013-ac-evidence.md`, changing T006, T022 and T048 (FR-007) (FR-019) (FR-021) (FR-027) (NFR-006) (SC-021)
+
 ## Dependencies
 
 - T001 before T002 and every later task.
@@ -132,3 +158,7 @@
 - T036 depends on T028. T037 depends on T013. T038 depends on T018 and T022. T039 depends on T030. T040 depends on T019, T020 and T023. T041 depends on T036–T040.
 - T042 depends on T018 and T038. T043 depends on T016 and T028. T044 depends on T018 and T022. T045 depends on T042–T044.
 - T046 depends on T018, T038 and T045.
+- T047 depends on T015. T048 depends on T018, T022, T028, T036 and T046. T049 depends on T022, T023, T044 and T048.
+- T050 depends on T020, T028, T047, T048 and T049.
+- T051 depends on T048 and T050.
+- T052 depends on T006, T022 and T048.

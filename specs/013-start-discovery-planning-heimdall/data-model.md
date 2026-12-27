@@ -24,6 +24,8 @@ Existing DynamoDB control-plane tables are not redesigned. New records are addit
 
 Plaintext is returned only on create or rotate. Persistence is an additive control-plane table or the in-memory adapter. Existing monitor, check, incident, agent and secret tables stay unchanged.
 
+Authentication locates a credential by secret hash, then reads the current stored item and verifies the presented hash, overlap window and revocation. Hash indexes may be eventually consistent and are not the source of revocation truth. Rotate and revoke are conditional so a revoked credential cannot be resurrected.
+
 ## Telemetry record
 
 Common fields after policy:
@@ -34,10 +36,15 @@ Common fields after policy:
 - timestamps
 - redacted attributes
 - optional `traceId` / `spanId`; a metric keeps the producer trace identity when the payload supplies one
+- metric datapoint value, datapoint timestamp and redacted label set
+- owner `GET /signals` returns those metric fields and the correlated trace identity
+- two distinct metric datapoints ingested over authenticated OTLP keep their values, timestamps, labels and shared trace identity on that owner query
 
-A client-supplied tenant attribute is rejected; it never replaces `ownerId`.
+A client-supplied tenant attribute is rejected; it never replaces `ownerId`. Series identity is the canonical combination of service, metric name and labels.
 
-One ingest request is the persistence unit. Every accepted record of that request is stored together. A failed request leaves none of its records stored.
+The complete ingest batch is validated before the committed series budget changes. New series are reserved concurrently so committed plus reserved series cannot exceed `MaxSeries`. Reservations are committed only after successful batch persistence and released on validation failure, storage failure, exhausted retries or cancellation. Rollback never removes a previously committed series. Repeating an already committed series does not consume additional capacity.
+
+One ingest request is the persistence unit. Every accepted record of that request is stored together under a stable batch identity. Retries of that request are idempotent. A failed request that the store confirms is absent leaves none of its records stored.
 
 ## Trace
 
