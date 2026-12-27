@@ -1,6 +1,6 @@
 # DynamoDB access patterns
 
-**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local; T007 adds history/summary range queries on the checks table. T008 implements incidents + alert outbox tables (atomic transition + delivery GSI). T009 adds sparse owner GSIs on incidents for console reads.
+**Status:** Monitors table (T003) plus due GSI and checks table (T006) are implemented against DynamoDB Local; T007 adds history/summary range queries on the checks table. T008 implements incidents + alert outbox tables (atomic transition + delivery GSI). T009 adds sparse owner GSIs on incidents for console reads. T013 adds an additive ingest-credential table. Existing control-plane tables are not migrated. Telemetry records live in ClickHouse, not DynamoDB ([ADR-0014](../adr/0014-telemetry-storage.md)).
 
 Avoid porting SQL tables blindly: DynamoDB keys must be selected from known read/write patterns.
 
@@ -237,3 +237,25 @@ Single-table design for agent registration, hashed enrollment grants and remote 
 **TTL:** terminal jobs (`completed`/`expired`/`canceled`) and consumed grant tombstones set `expiresAt` ≈ now + `TerminalJobTTL` (7d) for eventual cleanup; TTL is never authorization.
 
 **Rollback:** stop private dispatch, drain/revoke agents, delete private monitors through quota-aware paths, then retire the agents table. Do not start a pre-T011 scheduler against private monitor rows.
+
+## T013 — Ingest credentials (`heimdall-ingest-credentials`)
+
+Additive table for hashed owner ingest credentials ([ADR-0013](../adr/0013-telemetry-ingestion.md)). Existing monitor, check, incident, membership, agent and secret tables stay unchanged. Default table name: `heimdall-ingest-credentials`. Override with `HEIMDALL_DYNAMODB_INGEST_CREDENTIALS_TABLE`. `EnsureIngestCredentialsTable` creates the table for DynamoDB Local and tests only. Production tables stay provisioned externally.
+
+| Key / index | Definition |
+| --- | --- |
+| Table PK | `ownerId` (S) |
+| Table SK | `credentialId` (S) |
+| GSI `SecretHashIndex` | PK `secretHash` (S) |
+| GSI `PreviousSecretHashIndex` | PK `previousSecretHash` (S) |
+
+**Attributes:** `ownerId`, `credentialId`, `name`, `secretHash`, optional `previousSecretHash` and `previousUntil`, `createdAt`, optional `rotatedAt` and `revokedAt`, `scopes`. Plaintext tokens are never stored.
+
+| Access | Operation |
+| --- | --- |
+| Get one credential | Consistent `GetItem` by `ownerId` + `credentialId` |
+| List credentials for an owner | Consistent `Query` on `ownerId` |
+| Authenticate ingest | `Query` `SecretHashIndex`, then overlapping `PreviousSecretHashIndex` |
+| Create, rotate or revoke | `PutItem` of the hashed record |
+
+Query authorization does not use this table. A missing, unknown or revoked ingest credential stores nothing.

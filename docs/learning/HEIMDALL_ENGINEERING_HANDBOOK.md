@@ -1,8 +1,8 @@
 # Heimdall Engineering Handbook
 
-Canonical tutorials for every implemented Heimdall module (T001–T012) live in this file. Planned T013–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
+Canonical tutorials for every implemented Heimdall module (T001–T013) live in this file. T013 is implemented on `feat/t013-otlp` and stays pending acceptance. Planned T014–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
 
-## Index (T001–T012)
+## Index (T001–T013)
 
 | Task | Theme | Primary material |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ Canonical tutorials for every implemented Heimdall module (T001–T012) live in 
 | T010 | Production readiness | This handbook, T010 module |
 | T011 | Private monitoring agents | This handbook, T011 modules; ADR-0011 |
 | T012 | Advanced synthetics | This handbook, T012 modules; ADR-0012 |
+| T013 | OpenTelemetry ingestion | This handbook, T013 modules; ADR-0013; ADR-0014 |
 
 ## T001 — Hexagonal Go foundation
 
@@ -470,12 +471,167 @@ rec, err := check.NewRecordAt(m.ID, loc.ID(), scheduledAt, res, retention)
 
 **Capacity carryover:** Agent `advertisedFree` transfers queued→busy by incrementing busy before decrementing queued so heartbeats never briefly undercount in-flight work.
 
-## Planned topics (T013–T021) — not implemented
+## T013 — OpenTelemetry ingestion platform
+
+T013 is implemented on `feat/t013-otlp` and is pending acceptance. T014 stays blocked until T013 is accepted. ADR-0009 remains Heimdall's own process telemetry. Producer ingest is a separate authenticated path.
+
+### Module 1 — OTLP gateway and collector pipeline
+
+**Problem.** A collector listening on `4317`/`4318` without authentication would accept telemetry from anyone who can reach the port and would treat resource attributes as tenant identity. Heimdall needs a policy owner in front of storage.
+
+**Decision.** Heimdall authenticates OTLP HTTP on loopback `127.0.0.1:4318` (`/v1/traces`, `/v1/metrics`, `/v1/logs`) and OTLP gRPC on `127.0.0.1:4317`. Config rejects a non-loopback ingest bind. HTTP authenticates the ingest credential before decode. gRPC keeps `MaxRecvMsgSize` as a transport limit, then authenticates the ingest credential before decoded record count and other application limits. Unauthenticated gRPC ingest stores nothing and does not change a tenant quota. After authentication, OTLP/HTTP accepts `Content-Encoding` absent or `gzip`. Compressed and decompressed bodies must both stay within the payload budget. Unsupported encodings are rejected. After tenant bind, configured budgets and redaction, records go to the `TelemetryStore` port as one atomic batch. ClickHouse is used when `HEIMDALL_CLICKHOUSE_ENDPOINT` is set; otherwise the process uses the in-memory store. The Compose collector in `infrastructure/local/telemetry/collector.yaml` keeps `memory_limiter` first, a 512 MiB lab cap, batching, a 1000-item queue and a 15s retry budget, and publishes no host ports. The AC-06 comparison stack is lab evidence: unauthenticated comparison ingest stays on the Compose network and is not published on the host.
+
+**Java/Spring equivalent.** A servlet filter that authenticates a machine token before a controller, similar to a Spring Security `OncePerRequestFilter` that never trusts a request attribute as the tenant.
+
+```java
+if (token == null || credentials.authenticate(token).isEmpty()) {
+  response.sendError(401);
+  return;
+}
+```
+
+**Alternatives.** An unauthenticated collector is simpler and fails the trust model. HTTP-only ingest would miss SDK producers that still default to gRPC. Publishing collector host ports would create a second public face.
+
+**Code.**
+
+```go
+ingest := usecases.NewTelemetryIngest(creds, store).WithLimits(usecases.IngestLimits{
+    MaxPayloadBytes: cfg.TelemetryMaxPayloadBytes,
+    MaxRecords:      cfg.TelemetryMaxRecords,
+    RateRPS:         cfg.TelemetryRateRPS,
+    Burst:           cfg.TelemetryRateBurst,
+    InFlight:        cfg.TelemetryInFlight,
+    Queue:           cfg.TelemetryQueue,
+    Retries:         cfg.TelemetryRetries,
+    RetryElapsed:    cfg.TelemetryRetryElapsed,
+    MaxSeries:       cfg.TelemetryMaxSeries,
+})
+otlpSrv := otlpingest.NewServer(cfg.OTLPHTTPAddr, cfg.OTLPGRPCAddr, ingest)
+```
+
+**Solved exercise.** POST an OTLP JSON trace to `/v1/traces` with no `Authorization` header. `TestOTLPHTTPRejectsMissingCredentialAndStoresNothing` expects rejection and an empty store. Repeat with a valid ingest token (`TestOTLPHTTPAcceptsAuthenticatedTrace`). Send the same trace gzip-compressed with a valid token (`TestOTLPHTTPAcceptsAuthenticatedGzipTrace`). Unauthenticated gzip still returns unauthorized. gRPC coverage includes `TestOTLPGRPCAcceptsAuthenticatedTraceAndRejectsMissingCredential`, `TestOTLPGRPCRejectsMissingInvalidAndRevokedCredentialsAndStoresNothing`, `TestOTLPGRPCUnauthenticatedRecordOverflowReturnsUnauthorizedAndLeavesQuota` and `TestOTLPGRPCTwoOwnersWithCheckoutStayIsolated`. An unauthenticated gRPC export above the decoded record limit returns unauthorized, not a record-limit error.
+
+**Interview.** EN: Why is Heimdall the ingest face instead of the collector? The collector can batch and export; it does not own credential authentication or tenant binding. ES: ¿Por qué Heimdall es la cara de ingesta y no el collector? El collector puede agrupar y exportar; no autentica credenciales ni fija el tenant.
+
+**Refs.** [OTLP](https://opentelemetry.io/docs/specs/otlp/), [Collector architecture](https://opentelemetry.io/docs/collector/architecture/), [ADR-0013](../adr/0013-telemetry-ingestion.md).
+
+### Module 2 — Tenant boundaries and credential lifecycle
+
+**Problem.** Two owners can emit `service.name=checkout`. A payload or header that names another owner must not move the record. Query must stay independent of the ingest token.
+
+**Decision.** Tenant is the existing `ownerId`. Ingest tokens are 32 random bytes, stored as SHA-256, shown once, rotatable with a 5-minute overlap, and revocable immediately. `BindOwner` derives the tenant from the credential. Spoofed `heimdall.owner_id`, `tenant.id`, `ownerId` or `X-Heimdall-Owner-Id` is rejected. Query uses OIDC membership or the loopback owner stub. An ingest Bearer token cannot query. Operators and admins manage credentials; viewers may query. Cross-owner reads return not found.
+
+**Java/Spring equivalent.** Machine credentials in a dedicated table, hashed like a password encoder, plus `@PreAuthorize` on the query API that uses the user session rather than the producer token.
+
+```java
+String owner = credentials.authenticate(bearer).ownerId();
+if (claimedOwner != null && !claimedOwner.equals(owner)) throw denied();
+```
+
+**Alternatives.** Reusing console JWTs for a Java agent mixes browser lifetime with producer lifetime. Trusting resource attributes is the AC-01 spoof. T011 mTLS identifies agents, not arbitrary application producers.
+
+**Code.**
+
+```go
+owner, err := telemetry.BindOwner(cred.OwnerID, rec.Attributes)
+rec.OwnerID = owner
+```
+
+**Solved exercise.** Issue credentials for `owner-a` and `owner-b`, ingest `checkout` spans for both, then query each owner. `TestTwoOwnersWithCheckoutStayIsolated` also posts a spoofed owner attribute and a spoofed `X-Heimdall-Owner-Id` header and expects 403 with nothing stored for the other owner. `TestTelemetryQueryRejectsIngestCredentialAndForeignOwner` proves the ingest token cannot read a trace and that `owner-b` receives not found.
+
+**Interview.** EN: Why hash ingest tokens? A stolen database row must not yield a usable producer secret. ES: ¿Por qué se hashean los tokens de ingesta? Una fila robada no debe entregar un secreto usable. EN: Why keep query on membership? A leaked ingest token must not become a read credential. ES: ¿Por qué la consulta sigue en membership? Un token de ingesta filtrado no debe convertirse en credencial de lectura.
+
+**Refs.** [ADR-0006](../adr/0006-rbac-tenant-isolation.md), [ADR-0013](../adr/0013-telemetry-ingestion.md).
+
+### Module 3 — Cardinality, batching and backpressure
+
+**Problem.** Telemetry can exhaust memory with large bodies, high series counts or unbounded retries. User IDs and raw URLs explode metric cardinality.
+
+**Decision.** Local defaults: 4 MiB payload compressed and decompressed, 10,000 decoded records, 50 rps / burst 100, 32 in-flight requests, queue 1000, 3 retries / 15s, 10,000 series per owner, span retrieval cap 1,000. `main` loads those budgets from configuration and applies them to the ingest use case and OTLP adapters. HTTP authenticates before decode, then rejects an oversized or gzip-expanded body. gRPC keeps the transport receive-size limit, then authenticates before the decoded record limit. An authenticated gRPC request that exceeds that limit is rejected and counted. Store-write retries wait between attempts and stay inside the elapsed retry budget. One ingest request is written with `WriteBatch`; a failed request stores none of that request. Forbidden metric labels include `user_id`, `url` and owner IDs. Overload counters record accepted, rejected, retried and dropped work. Cancellation releases the in-flight slot. T013 stores accepted records after policy; it does not sample. These numbers are lab defaults, not measured production capacity.
+
+**Java/Spring equivalent.** A bounded `ThreadPoolExecutor` plus a Resilience4j rate limiter. An unbounded `LinkedBlockingQueue` is the failure mode this module avoids.
+
+```java
+if (payload.length > 4 * 1024 * 1024) throw new PayloadTooLarge();
+if (!rateLimiter.tryAcquire(owner)) throw new Denied();
+```
+
+**Alternatives.** Collector HTTP default 20 MiB is larger than the 4 MiB lab cap. Collector retry default 300s would hide overload; T013 keeps 15s. Unlimited queues are out of scope.
+
+**Code.**
+
+```go
+if len(records) > uc.limits.MaxRecords {
+    uc.addRejected()
+    return telemetry.ErrInvalid
+}
+```
+
+**Solved exercise.** POST invalid JSON with no credential and confirm `TestOTLPHTTPUnauthenticatedInvalidJSONReturnsUnauthorized`. Submit a body larger than 4 MiB and confirm `TestOTLPHTTPRejectsOversizedPayloadBeforeStorage`. Submit authenticated gzip whose decompressed size exceeds the budget and confirm `TestOTLPHTTPRejectsGzipDecompressedOversizeBeforeStorage`. Lower the configured payload or record limit and confirm `TestOTLPHTTPEnforcesConfiguredPayloadAndRecordLimits`. Export an unauthenticated gRPC batch above the record limit and confirm `TestOTLPGRPCUnauthenticatedRecordOverflowReturnsUnauthorizedAndLeavesQuota`. Export an authenticated gRPC batch above the record limit and confirm `TestOTLPGRPCAuthenticatedRecordOverflowRejectedAfterCredentialCheck`. Drive a burst-1 limiter and a flaky store; `TestTelemetryIngestAccountsOverloadAndRetries` expects accepted, rejected and retried counts. Fail a later record of one request; `TestTelemetryIngestFailedLaterRecordStoresNothing` expects an empty store. Fill the in-flight slot; `TestTelemetryIngestOverloadIncrementsDropped` expects a non-zero dropped counter. Cancel an in-flight write; `TestTelemetryIngestCancellationReleasesInFlight` expects the next ingest to succeed.
+
+**Interview.** EN: Why reject oversized payloads before decode? Decode is the expensive step that an attacker can force with a large body. ES: ¿Por qué rechazar payloads grandes antes de decodificar? Decodificar es el paso caro que un cuerpo grande puede forzar. EN: Why cap series per owner? One tenant must not exhaust memory with high-cardinality labels. ES: ¿Por qué limitar series por owner? Un tenant no debe agotar memoria con etiquetas de alta cardinalidad.
+
+**Refs.** [ADR-0009](../adr/0009-opentelemetry.md) forbidden labels, [ADR-0013](../adr/0013-telemetry-ingestion.md).
+
+### Module 4 — Storage design and retention
+
+**Problem.** Metrics, traces and logs need owner-scoped reads and a deletion policy. DynamoDB remains the control plane and is the wrong hot path for telemetry.
+
+**Decision.** ADR-0014 selects ClickHouse behind `TelemetryStore`. The live write path is the Heimdall gateway, not the collector. Every write and read includes `ownerId`. One ingest request is stored with `WriteBatch`. The additive table is `heimdall.telemetry_records`. Trace retrieval streams the ClickHouse response up to the 1,000-span cap; the 4 MiB ingest payload budget is not a query-response cap. Retention defaults to 7 days and is capped at 30. ClickHouse TTL follows the configured window, including values above 7 days. The retention poller starts even when the check scheduler is disabled. In-window records stay queryable. Control-plane monitors, checks and incidents stay in DynamoDB. Sensitive attributes are removed before persistence.
+
+**Java/Spring equivalent.** A repository method that always takes `ownerId`, like a Spring Data query `findByOwnerIdAndTraceId`. A scheduled expiry job is `@Scheduled` plus a retention window, not a table scan in the controller.
+
+```java
+traceRepository.findByOwnerIdAndTraceId(ownerId, traceId);
+```
+
+**Alternatives.** Prometheus + Tempo + Loki was measured and rejected as the T013 store because it needs three services and Tempo/Loki are AGPL-3.0-only. DynamoDB telemetry items were rejected for access-pattern mismatch.
+
+**Code.**
+
+```go
+got, err := store.GetTrace(ctx, ownerID, traceID, spanLimit)
+removed, err := store.Expire(ctx, ownerID, cutoff)
+```
+
+**Solved exercise.** Write records on both sides of a 2-second fixture window. `TestClickHouseExpireRemovesOldRecordsAndKeepsInWindow` expects the old trace to disappear and the in-window trace to remain. Set retention to 14 days and confirm `TestClickHouseTTLMatchesConfiguredRetentionWindow`. Store a trace whose serialized ClickHouse response exceeds 4 MiB; `TestClickHouseGetTraceReturnsSpansWhenSerializedResponseExceedsIngestBudget` expects the owning operator to retrieve the spans up to the cap, and a foreign owner to receive not found. Ingest a span with `password` and `authorization` attributes; `TestTelemetryIngestRedactsSensitiveAttributesBeforeStore` expects those keys absent from storage. A foreign owner listing signals for another owner's trace receives not found (`TestTelemetryQueryReturnsOwnerTraceAndCorrelatedSignals`).
+
+**Interview.** EN: Why keep DynamoDB off the telemetry hot path? Control-plane items and high-volume spans have different access patterns. ES: ¿Por qué DynamoDB no es el hot path de telemetría? Los ítems de control y los spans de alto volumen tienen patrones de acceso distintos. EN: Why redact before persistence? Query and logs must not reintroduce a secret that already landed in storage. ES: ¿Por qué redactar antes de persistir? La consulta y los logs no deben reintroducir un secreto que ya se guardó.
+
+**Refs.** [ADR-0014](../adr/0014-telemetry-storage.md), [t013-ac-evidence.md](../operations/t013-ac-evidence.md).
+
+### Module 5 — Operational benchmarks and Java producer proof
+
+**Problem.** Storage must be chosen with measured local evidence, and T014 needs a basic owner-scoped trace retrieval path rather than an APM UI.
+
+**Decision.** AC-06 ran the same 240-record synthetic workload against ClickHouse and Prometheus+Tempo+Loki. ClickHouse ingested faster on the original selection run; the Prometheus stack queried faster and used less disk. Licenses and the one-store footprint selected ClickHouse. Later AC-06 re-runs keep ingest on the Compose network after comparison ports were unpublished. AC-04 runs a local Java agent 2.34.0 producer that emits correlated metrics, spans and logs. The owning operator retrieves the trace together with `http.server.duration` and `checkout ok`; another owner receives not found.
+
+**Java/Spring equivalent.** `-javaagent:opentelemetry-javaagent.jar` plus `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer …`. The producer uses `GlobalOpenTelemetry` from the agent.
+
+```java
+Span span = GlobalOpenTelemetry.getTracer("heimdall.demo").spanBuilder("GET /checkout").startSpan();
+```
+
+**Alternatives.** Choosing ClickHouse without the comparison would violate AC-06. A final APM UI is T014.
+
+**Code.**
+
+```text
+HEIMDALL_RUN_JAVA_PRODUCER=1 go test ./internal/adapters/inbound/http -count=1 -run TestJavaProducerTraceRetrieval -v
+HEIMDALL_RUN_TELEMETRY_COMPARE=1 go test ./internal/telemetrycompare -count=1 -v
+```
+
+**Solved exercise.** Run the Java producer fixture with ClickHouse on `127.0.0.1:18123`. `TestJavaProducerTraceRetrieval` expects owner query 200, foreign owner 404, and both the metric `http.server.duration` and the log `checkout ok` on that trace. Re-run the comparison harness only with `HEIMDALL_RUN_TELEMETRY_COMPARE=1`. The harness posts to Compose-network ingest endpoints and asserts that host ports `4317`, `4318`, `14317`, `14318`, `19092` and `13100` refuse unauthenticated comparison ingest. Record the printed ingest, query, disk and memory lines.
+
+**Interview.** EN: Why measure both stores before freezing the adapter? License preference is not a substitute for ingest, query, disk and retention evidence. ES: ¿Por qué medir ambos almacenes antes de fijar el adaptador? La preferencia de licencia no sustituye la evidencia de ingesta, consulta, disco y retención.
+
+**Refs.** [Issue #26](https://github.com/joseernestoRH/heimdall/issues/26), [research.md](../../specs/013-start-discovery-planning-heimdall/research.md), [ADR-0014](../adr/0014-telemetry-storage.md).
+
+## Planned topics (T014–T021) — not implemented
 
 | Task | Planned theme (mark as planned until authorized) |
 | --- | --- |
-| T013 | OpenTelemetry ingestion platform — **planned** |
-| T014 | APM — **planned** |
+| T014 | APM — **planned**; blocked until T013 is accepted |
 | T015 | Infrastructure / Kubernetes monitoring — **planned** |
 | T016 | Distributed tracing / service maps — **planned** |
 | T017 | Centralized log management — **planned** |
@@ -484,7 +640,7 @@ rec, err := check.NewRecordAt(m.ID, loc.ID(), scheduledAt, res, retention)
 | T020 | (see roadmap) — **planned** |
 | T021 | (see roadmap) — **planned** |
 
-See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement later tasks in a T012 PR.
+See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement later tasks in a T013 branch.
 
 ## Code examples (T011)
 

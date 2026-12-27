@@ -1,11 +1,13 @@
 openapi: 3.0.3
 info:
   title: Heimdall API
-  version: 0.7.0
+  version: 0.8.0
   description: |
     Monitor CRUD REST API (T004), check history and summary (T007),
     owner-scoped incident and overview read models (T009), private
-    monitoring agents (T011), and advanced synthetics (T012). Production identity is out of scope.
+    monitoring agents (T011), advanced synthetics (T012), owner
+    ingest credentials and owner-scoped telemetry query (T013).
+    Production identity is out of scope.
     Local/dev owner stub requires header X-Heimdall-Owner-Id, process flag
     HEIMDALL_DEV_OWNER_AUTH=true, and a loopback HEIMDALL_HTTP_ADDR.
     Without the stub, only health endpoints are served.
@@ -416,6 +418,132 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /telemetry/credentials:
+    get:
+      summary: List owner ingest credential metadata
+      operationId: listTelemetryCredentials
+      responses:
+        '200':
+          description: Credential metadata without plaintext
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IngestCredential'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      summary: Create an owner ingest credential
+      operationId: createTelemetryCredential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string}
+      responses:
+        '201':
+          description: Credential metadata plus one-time plaintext token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedIngestCredential'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /telemetry/credentials/{credentialId}/rotate:
+    post:
+      summary: Rotate an ingest credential
+      operationId: rotateTelemetryCredential
+      parameters:
+        - name: credentialId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: New one-time plaintext token; previous secret remains valid for five minutes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedIngestCredential'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /telemetry/credentials/{credentialId}/revoke:
+    post:
+      summary: Revoke an ingest credential
+      operationId: revokeTelemetryCredential
+      parameters:
+        - name: credentialId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '204':
+          description: Revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /telemetry/traces/{traceId}:
+    get:
+      summary: Retrieve one owner-scoped trace
+      operationId: getTelemetryTrace
+      parameters:
+        - name: traceId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Trace spans for the authenticated owner
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelemetryTrace'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /telemetry/traces/{traceId}/signals:
+    get:
+      summary: Retrieve correlated metrics and logs for one owner-scoped trace
+      operationId: listTelemetryTraceSignals
+      parameters:
+        - name: traceId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Correlated metrics and logs for the authenticated owner
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelemetrySignalList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /agents:
     get:
       summary: List private agents for the authenticated owner
@@ -1130,6 +1258,68 @@ components:
         nextCursor:
           type: string
           description: Opaque cursor when complete is false; empty otherwise
+    IngestCredential:
+      type: object
+      required: [id, ownerId, name, createdAt, scopes]
+      properties:
+        id: {type: string}
+        ownerId: {type: string}
+        name: {type: string}
+        createdAt: {type: string, format: date-time}
+        rotatedAt: {type: string, format: date-time}
+        revokedAt: {type: string, format: date-time}
+        scopes:
+          type: array
+          items: {type: string}
+    IssuedIngestCredential:
+      type: object
+      required: [id, ownerId, name, createdAt, scopes, token]
+      properties:
+        id: {type: string}
+        ownerId: {type: string}
+        name: {type: string}
+        createdAt: {type: string, format: date-time}
+        rotatedAt: {type: string, format: date-time}
+        revokedAt: {type: string, format: date-time}
+        scopes:
+          type: array
+          items: {type: string}
+        token:
+          type: string
+          description: Plaintext ingest token shown only on create or rotate
+    TelemetryRecord:
+      type: object
+      required: [ownerId, signal, serviceName, traceId, spanId, timestamp]
+      properties:
+        ownerId: {type: string}
+        signal: {type: string}
+        serviceName: {type: string}
+        traceId: {type: string}
+        spanId: {type: string}
+        timestamp: {type: string, format: date-time}
+        attributes:
+          type: object
+          additionalProperties: {type: string}
+        body: {type: string}
+    TelemetryTrace:
+      type: object
+      required: [ownerId, traceId, spans]
+      properties:
+        ownerId: {type: string}
+        traceId: {type: string}
+        spans:
+          type: array
+          items:
+            $ref: '#/components/schemas/TelemetryRecord'
+    TelemetrySignalList:
+      type: object
+      required: [traceId, items]
+      properties:
+        traceId: {type: string}
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TelemetryRecord'
     Error:
       type: object
       required: [error]

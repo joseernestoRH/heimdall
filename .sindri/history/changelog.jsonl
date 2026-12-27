@@ -1,0 +1,2 @@
+{"ts": "2026-12-27T16:24:00+00:00", "event": "change", "type": "Added", "summary": "Authenticated OpenTelemetry ingest and owner-scoped telemetry query, including trace retrieval.", "feature": "013-start-discovery-planning-heimdall"}
+{"ts": "2026-12-27T16:24:01+00:00", "event": "change", "type": "Security", "summary": "Ingest now binds tenant from a revocable credential and rejects unauthenticated or spoofed telemetry.", "feature": "013-start-discovery-planning-heimdall"}

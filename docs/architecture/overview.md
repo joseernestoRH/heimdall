@@ -1,6 +1,6 @@
 # Architecture — Hexagonal Go application
 
-**Decision:** Ports & Adapters (hexagonal), modular monolith at first, DynamoDB as the first production persistence adapter, AWS as the first hosted target, and platform-independent domain/application code. Design only; implementation has not begun.
+**Decision:** Ports & Adapters (hexagonal), modular monolith at first, DynamoDB as the first production persistence adapter, AWS as the first hosted target, and platform-independent domain/application code. T013 adds authenticated telemetry ingest and owner-scoped query behind ports. ClickHouse is the local telemetry store; DynamoDB remains the control plane.
 
 ## Dependency rule
 
@@ -10,16 +10,20 @@
 flowchart TD
   WEB[React + TypeScript] --> REST[Inbound REST adapter]
   AGENT[heimdall-agent] --> GRPC[Inbound gRPC agent adapter]
+  PRODUCER[OTLP producer] --> OTLP[Inbound OTLP adapter]
   SCHED[Inbound scheduler] --> UC[Application use cases]
   REST --> UC
   GRPC --> UC
-  UC --> DOM[Domain: Monitors / Checks / Incidents / Agents]
+  OTLP --> UC
+  UC --> DOM[Domain: Monitors / Checks / Incidents / Agents / Telemetry]
   UC --> PORTS[Outbound ports]
   PORTS --> DDB[NoSQL adapter: DynamoDB]
+  PORTS --> TEL[Telemetry store adapter]
   PORTS --> PROBE[HTTP probe adapter]
   PORTS --> ALERT[Webhook adapter]
   PORTS --> PKI[Certificate issuer]
   DDB --> DB[(DynamoDB)]
+  TEL --> CH[(ClickHouse or memory)]
   PROBE --> TARGET[Authorized public targets]
   AGENT --> PRIVATE[Local private destinations]
 ```
@@ -31,11 +35,11 @@ backend/
   cmd/heimdall/main.go                  # composition root
   cmd/heimdall-agent/main.go            # outbound private agent (T011)
   internal/
-    domain/{monitor,incident,check,agent}/
+    domain/{monitor,incident,check,agent,ingestcred,telemetry}/
     application/{ports,usecases}/
     adapters/
-      inbound/{http,scheduler,grpcagent}/
-      outbound/{dynamodb,httpprobe,webhook,agentpki,memory}/
+      inbound/{http,scheduler,grpcagent,otlp}/
+      outbound/{dynamodb,httpprobe,webhook,agentpki,memory,telemetry}/
     agent/{identity,policy,probe}/
     gen/agent/v1/                       # generated protobuf
     platform/config/
@@ -55,6 +59,8 @@ docs/
 - `NotificationPort`: retriable outbound notifications.
 - `AgentRepository` / enrollment / remote jobs / session registry (T011).
 - `CertificateIssuer`: short-lived agent leaf certificates (Demo Lab or external).
+- `IngestCredentialRepository`: owner-scoped hashed ingest credentials (T013, additive DynamoDB table).
+- `TelemetryStore`: owner-scoped telemetry write, trace retrieval, signal list and expiry (T013).
 - `Clock`, `IDGenerator`: deterministic testing.
 
 Keep ports narrow and document consistency guarantees, rather than pretending all NoSQL providers are interchangeable.
@@ -78,4 +84,6 @@ The DynamoDB adapter uses access-pattern-specific keys, conditional updates and 
 - Bound worker concurrency, propagate context deadlines and support graceful shutdown.
 - Document storage retention, operational alerting and cloud costs.
 
-Related ADRs: [0001](../adr/0001-modular-monolith.md), [0002](../adr/0002-dynamodb-primary-store.md), [0003](../adr/0003-aws-deployment.md).
+T013 ingest authenticates a revocable credential, derives `ownerId` on the server and keeps query on existing membership. Local OTLP listeners bind loopback. Existing DynamoDB monitor, check, incident, agent and secret tables stay unchanged.
+
+Related ADRs: [0001](../adr/0001-modular-monolith.md), [0002](../adr/0002-dynamodb-primary-store.md), [0003](../adr/0003-aws-deployment.md), [0013](../adr/0013-telemetry-ingestion.md), [0014](../adr/0014-telemetry-storage.md).
