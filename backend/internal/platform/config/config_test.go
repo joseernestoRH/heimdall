@@ -321,3 +321,27 @@ func TestLoadFromOwnerQuotaAndRateLimit(t *testing.T) {
 		t.Fatal("NaN rate accepted")
 	}
 }
+
+func TestLoadFromTelemetryDefaultsAndLoopback(t *testing.T) {
+	cfg, err := LoadFrom(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OTLPHTTPAddr != defaultOTLPHTTPAddr || cfg.OTLPGRPCAddr != defaultOTLPGRPCAddr {
+		t.Fatalf("otlp http=%s grpc=%s", cfg.OTLPHTTPAddr, cfg.OTLPGRPCAddr)
+	}
+	if cfg.TelemetryMaxPayloadBytes != defaultTelemetryMaxPayload || cfg.TelemetryRetentionDays != defaultTelemetryRetentionDays {
+		t.Fatalf("payload=%d retention=%d", cfg.TelemetryMaxPayloadBytes, cfg.TelemetryRetentionDays)
+	}
+	if cfg.TelemetryRateRPS != float64(defaultTelemetryRateRPS) || cfg.TelemetryQueue != defaultTelemetryQueue {
+		t.Fatalf("rate=%v queue=%d", cfg.TelemetryRateRPS, cfg.TelemetryQueue)
+	}
+	if _, err := LoadFrom(func(k string) string {
+		if k == envOTLPHTTPAddr {
+			return "0.0.0.0:4318"
+		}
+		return ""
+	}); err == nil {
+		t.Fatal("non-loopback ingest addr accepted")
+	}
+}

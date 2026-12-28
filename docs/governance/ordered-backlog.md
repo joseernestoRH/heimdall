@@ -8,6 +8,8 @@
 
 **Execution rule:** work in ascending **T-number order**, not GitHub issue number or priority. Pull requests must reference their T-code and issue. Accept each predecessor before starting the next task, even where the listed technical dependencies are narrower.
 
+**T013 implementation (2026-12-26):** `feat/t013-otlp` implements OpenTelemetry ingest and query. T013 is pending acceptance. T014 stays blocked until T013 is accepted. No AWS deploy.
+
 ## MVP — T001–T010
 
 | Task order | GitHub issue | Delivery scope | Blocking dependency |
@@ -25,14 +27,14 @@
 
 ## Post-MVP — T011–T021
 
-[Epic #18](https://github.com/joseernestoRH/heimdall/issues/18) tracks delivery of this backlog and the [roadmap](../roadmap.md). Local MVP acceptance is complete. T011 and T012 have been accepted; T013 is the next authorized task for Sindri discovery and planning. Before coding, refine the selected issue's quantitative limits and learning material where needed, resolve open decisions and obtain approval for its implementation plan.
+[Epic #18](https://github.com/joseernestoRH/heimdall/issues/18) tracks delivery of this backlog and the [roadmap](../roadmap.md). Local MVP acceptance is complete. T011 and T012 have been accepted. T013 is implemented on `feat/t013-otlp` and pending acceptance. T014 stays blocked until T013 is accepted.
 
 | Task order | Priority | GitHub issue | Dependencies from the issue |
 | --- | --- | --- | --- |
 | **T011** | P0 | [#24 Private Monitoring Agents](https://github.com/joseernestoRH/heimdall/issues/24) — accepted, [PR #36 merged](https://github.com/joseernestoRH/heimdall/pull/36) | T010 |
 | **T012** | P0 | [#25 Advanced Synthetic Monitoring](https://github.com/joseernestoRH/heimdall/issues/25) — accepted 2026-12-26, [PR #37 merged](https://github.com/joseernestoRH/heimdall/pull/37) | T011 |
-| **T013** | P0 | [#26 OpenTelemetry Ingestion Platform](https://github.com/joseernestoRH/heimdall/issues/26) — next; authorized for discovery/plan | T010; T012 accepted in sequence |
-| **T014** | P0 | [#27 Application Performance Monitoring](https://github.com/joseernestoRH/heimdall/issues/27) | T013 |
+| **T013** | P0 | [#26 OpenTelemetry Ingestion Platform](https://github.com/joseernestoRH/heimdall/issues/26) — implemented on `feat/t013-otlp`, pending acceptance | T010; T012 accepted in sequence |
+| **T014** | P0 | [#27 Application Performance Monitoring](https://github.com/joseernestoRH/heimdall/issues/27) — blocked until T013 is accepted | T013 |
 | **T015** | P1 | [#28 Infrastructure & Kubernetes Monitoring](https://github.com/joseernestoRH/heimdall/issues/28) | T013; T014 accepted in sequence |
 | **T016** | P1 | [#29 Distributed Tracing & Service Maps](https://github.com/joseernestoRH/heimdall/issues/29) | T013, T014 |
 | **T017** | P1 | [#30 Centralized Log Management](https://github.com/joseernestoRH/heimdall/issues/30) | T013, T016 |

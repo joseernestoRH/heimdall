@@ -29,6 +29,7 @@ type Server struct {
 	monitors   *MonitorAPI
 	agents     *AgentsAPI
 	secrets    *SecretsAPI
+	telemetry  *TelemetryAPI
 	auth       AuthDeps
 	limiter    *TokenBucket
 }
@@ -39,6 +40,7 @@ type ServerOptions struct {
 	RateLimitBurst int
 	Agents         *AgentsAPI
 	Secrets        *SecretsAPI
+	Telemetry      *TelemetryAPI
 }
 
 type statusResponse struct {
@@ -64,6 +66,7 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 		}
 		s.agents = o.Agents
 		s.secrets = o.Secrets
+		s.telemetry = o.Telemetry
 	}
 	// Local and test servers start ready. When HEIMDALL_MIGRATION_REQUIRED=true
 	// the composition root calls SetReady(false) before Serve and opens the
@@ -101,6 +104,15 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 	if s.secrets != nil {
 		mux.Handle("/api/v1/secrets", s.protect(s.handleSecretsCollection, identity.ActionRead, identity.ActionWriteMonitor))
 		mux.Handle("/api/v1/secrets/{secretId}", s.protect(s.handleSecretItem, identity.ActionRead, identity.ActionWriteMonitor))
+	}
+	if s.telemetry != nil && s.telemetry.Credentials != nil {
+		mux.Handle("/api/v1/telemetry/credentials", s.protect(s.handleTelemetryCredentials, identity.ActionWriteMonitor, identity.ActionWriteMonitor))
+		mux.Handle("/api/v1/telemetry/credentials/{credentialId}/rotate", s.protect(s.handleTelemetryCredentialRotate, identity.ActionWriteMonitor, identity.ActionWriteMonitor))
+		mux.Handle("/api/v1/telemetry/credentials/{credentialId}/revoke", s.protect(s.handleTelemetryCredentialRevoke, identity.ActionWriteMonitor, identity.ActionWriteMonitor))
+	}
+	if s.telemetry != nil && s.telemetry.Query != nil {
+		mux.Handle("/api/v1/telemetry/traces/{traceId}", s.protect(s.handleTelemetryTrace, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/telemetry/traces/{traceId}/signals", s.protect(s.handleTelemetryTraceSignals, identity.ActionRead, identity.ActionRead))
 	}
 
 	s.httpServer = &stdhttp.Server{

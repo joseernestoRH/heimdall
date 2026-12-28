@@ -1,0 +1,21 @@
+# T013 security notes
+
+- Tenant is the existing `ownerId`. Never derive tenant from OTLP resource attributes or client-supplied owner headers.
+- Ingest credentials are secrets: 32 random bytes, SHA-256 at rest, show plaintext once, revoke immediately, never log.
+- After hash-index lookup, authenticate against the current stored credential. Rotate and revoke use conditional updates so a revoked credential cannot be resurrected.
+- Query authorization uses existing membership. Ingest credentials cannot read telemetry. OIDC tests prove that an ingest credential presented as the query Bearer token is unauthorized.
+- A viewer of the owning `ownerId` may query telemetry and may not create, list, rotate or revoke ingest credentials.
+- Redact sensitive attributes before persistence. Do not log payloads, tokens or raw personal data.
+- Bind local ingest ports to loopback. Do not publish unauthenticated telemetry ports, including AC-06 comparison ingest.
+- Authenticate HTTP ingest before decode.
+- Keep gRPC transport receive-size limits, then authenticate the ingest credential before transforming application records, applying application limits or counting a rejection. Unauthenticated gRPC ingest must not persist telemetry or change a tenant quota.
+- Reserve ingest admission before expensive decode or record expansion. Bound normalized batch size. Release reservations on every path.
+- After authentication, accept HTTP gzip and bound the decompressed body to the payload budget. Reject unsupported content encodings.
+- Bound payload, decode, rate, in-flight work, queues, retries, cardinality and retention.
+- Validate the complete ingest batch before changing the committed series budget. Reserve new series concurrently, commit only after successful persistence, and roll back without removing previously committed series. Concurrent requests must not exceed `MaxSeries`.
+- Persist one ingest request atomically under a stable batch identity. Retry only inside one elapsed deadline. Reconcile ambiguous store outcomes before another write. Do not truncate query reads at the ingest payload size.
+- Persist metric datapoint values, timestamps and redacted labels. Reject forbidden datapoint labels. Owner `GET /signals` returns those metric fields and the correlated trace identity. A foreign owner must not retrieve another owner's ingested datapoints.
+- Keep the OTLP HTTP write timeout at least the configured retry elapsed budget and finite.
+- Overload fails with explicit reject/drop accounting.
+- DynamoDB remains control-plane only. Existing tables are not migrated. Telemetry reads and writes always include `ownerId`.
+- No customer telemetry, no AWS provisioning, no production exposure in this feature.

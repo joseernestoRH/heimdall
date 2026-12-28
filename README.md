@@ -70,6 +70,8 @@ export HEIMDALL_DYNAMODB_LOCAL=true
 export HEIMDALL_DYNAMODB_ENDPOINT=http://127.0.0.1:8000
 ```
 
+**Telemetry ingest (T013, pending acceptance):** authenticated OTLP listens on loopback `127.0.0.1:4318` (HTTP) and `127.0.0.1:4317` (gRPC). Override with `HEIMDALL_OTLP_HTTP_ADDR` and `HEIMDALL_OTLP_GRPC_ADDR`. Config rejects a non-loopback ingest bind. Producers send `Authorization: Bearer <ingest token>`. Query and credential management stay on `/api/v1/telemetry/*` with the existing owner identity. ClickHouse is used when `HEIMDALL_CLICKHOUSE_ENDPOINT` is set; otherwise the process uses the in-memory telemetry store. Local comparison stores start with `docker compose -f infrastructure/local/docker-compose.yml --profile telemetry up -d`. ClickHouse query is published on `127.0.0.1:18123`. Unauthenticated comparison ingest ports stay unpublished. See [ADR-0013](docs/adr/0013-telemetry-ingestion.md), [ADR-0014](docs/adr/0014-telemetry-storage.md) and [T013 evidence](docs/operations/t013-ac-evidence.md).
+
 Hosted DynamoDB (default AWS credential chain; tables provisioned externally, e.g. Terraform):
 
 ```bash
@@ -138,6 +140,9 @@ Production builds deliberately render a "blocked" screen and the API proxy refus
 - [ADR-0002: DynamoDB](docs/adr/0002-dynamodb-primary-store.md)
 - [ADR-0003: AWS ECS Fargate](docs/adr/0003-aws-deployment.md)
 - [ADR-0004: console read models](docs/adr/0004-console-read-models.md)
+- [ADR-0013: telemetry ingestion](docs/adr/0013-telemetry-ingestion.md)
+- [ADR-0014: telemetry storage](docs/adr/0014-telemetry-storage.md)
+- [T013 acceptance evidence](docs/operations/t013-ac-evidence.md)
 - [OpenAPI specification](docs/api/openapi.yaml)
 - [Console screenshots (T009)](docs/screenshots/t009/)
 - [Engineering constitution](.specify/constitution.md)

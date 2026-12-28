@@ -4,6 +4,7 @@
 #   local — DynamoDB Local + API/web (OIDC placeholders; health-oriented).
 #   demo  — Keycloak, fixtures, webhook receiver, demolab API, console, seed.
 #   dex   — optional Dex IdP fixture (legacy local wiring).
+#   telemetry — local ClickHouse store, lab collector, and AC-06 comparison stores.
 #
 #   docker compose --profile demo up -d --build
 #   docker compose --profile local up -d --build
@@ -327,7 +328,136 @@ services:
     networks:
       - demo
 
+  telemetry-prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: heimdall-telemetry-prometheus
+    profiles: ["telemetry"]
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+      - "--web.enable-otlp-receiver"
+      - "--web.listen-address=0.0.0.0:9090"
+    volumes:
+      - ./telemetry/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - telemetry-prometheus-data:/prometheus
+    # Query and OTLP share 9090, so comparison ingest stays unpublished.
+    healthcheck:
+      test: ["CMD", "/bin/prometheus", "--version"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - default
+
+  telemetry-tempo:
+    image: grafana/tempo:3.1.2
+    container_name: heimdall-telemetry-tempo
+    profiles: ["telemetry"]
+    command: ["-target=all", "-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./telemetry/tempo.yaml:/etc/tempo.yaml:ro
+      - telemetry-tempo-data:/var/tempo
+    ports:
+      - "127.0.0.1:13200:3200"
+    networks:
+      - default
+
+  telemetry-loki:
+    image: grafana/loki:3.7.11
+    container_name: heimdall-telemetry-loki
+    profiles: ["telemetry"]
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./telemetry/loki.yaml:/etc/loki/loki.yaml:ro
+      - telemetry-loki-data:/loki
+    # Query and OTLP share 3100, so comparison ingest stays unpublished.
+    networks:
+      - default
+
+  telemetry-clickhouse:
+    image: clickhouse/clickhouse-server:26.8.77.10
+    container_name: heimdall-telemetry-clickhouse
+    profiles: ["telemetry"]
+    environment:
+      CLICKHOUSE_DB: heimdall
+      CLICKHOUSE_USER: heimdall
+      CLICKHOUSE_PASSWORD: local-compare
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - ./telemetry/clickhouse.xml:/etc/clickhouse-server/config.d/heimdall.xml:ro
+      - telemetry-clickhouse-data:/var/lib/clickhouse
+    ports:
+      - "127.0.0.1:18123:8123"
+      - "127.0.0.1:19000:9000"
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user", "heimdall", "--password", "local-compare", "--query", "SELECT 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    networks:
+      - default
+
+  telemetry-collector-compare:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    container_name: heimdall-telemetry-collector-compare
+    profiles: ["telemetry"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./telemetry/collector-compare.yaml:/etc/otelcol-contrib/config.yaml:ro
+    # Comparison ingest stays on the Compose network. Host 4317/4318 are reserved
+    # for the authenticated Heimdall OTLP listeners.
+    depends_on:
+      telemetry-clickhouse:
+        condition: service_healthy
+    networks:
+      - default
+
+  # Internal collector for the authenticated pipeline. No host ports: Heimdall
+  # OTLP ingest binds loopback 4317/4318 on the API process.
+  telemetry-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    container_name: heimdall-telemetry-collector
+    profiles: ["telemetry"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./telemetry/collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      telemetry-clickhouse:
+        condition: service_healthy
+    networks:
+      - default
+
+  telemetry-java-producer:
+    build:
+      context: ./telemetry/java-producer
+      dockerfile: Dockerfile
+    image: heimdall-java-producer:local
+    container_name: heimdall-telemetry-java-producer
+    profiles: ["telemetry-java"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      OTEL_SERVICE_NAME: checkout
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${HEIMDALL_JAVA_OTLP_ENDPOINT:-http://host.docker.internal:4318}"
+      OTEL_EXPORTER_OTLP_HEADERS: "${HEIMDALL_JAVA_OTLP_HEADERS:-}"
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+    networks:
+      - default
+
 volumes:
   # File-backed DynamoDB Local. `docker compose --profile demo down -v` deletes it.
   demo-dynamodb-data:
   agent-a-identity:
+  telemetry-prometheus-data:
+  telemetry-tempo-data:
+  telemetry-loki-data:
+  telemetry-clickhouse-data:

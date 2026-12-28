@@ -1,0 +1,1873 @@
+{
+  "work_units": [
+    {
+      "id": "WU-001",
+      "title": "Confirm T013 implementation baseline",
+      "module": "backend",
+      "tasks": [
+        "T001",
+        "T002"
+      ],
+      "requirements": [
+        "FR-014",
+        "FR-015",
+        "NFR-006"
+      ],
+      "depends_on": [],
+      "files": [
+        {
+          "path": "specs/013-start-discovery-planning-heimdall/spec.md",
+          "action": "modify"
+        },
+        {
+          "path": "specs/013-start-discovery-planning-heimdall/research.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Wait for PR #39 and start from main",
+        "Create feat/t013-otlp without a new feature or issue",
+        "Pin collector, candidate store and Java agent images only after verifying official tags"
+      ],
+      "acceptance": [
+        "Implementation checkout is feat/t013-otlp based on main after PR #39",
+        "research.md lists only verified image versions",
+        "No new GitHub issue is created"
+      ],
+      "tests_waived": "Setup records the implementation baseline and verified image versions. No production behavior is introduced.",
+      "status": "done"
+    },
+    {
+      "id": "WU-002",
+      "title": "Add telemetry domain rules and ports",
+      "module": "backend",
+      "tasks": [
+        "T003",
+        "T004",
+        "T005",
+        "T006",
+        "T007",
+        "T008",
+        "T009"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-003",
+        "FR-004",
+        "FR-005",
+        "FR-006",
+        "FR-007",
+        "FR-009",
+        "FR-010",
+        "FR-011",
+        "NFR-001",
+        "NFR-002",
+        "NFR-003"
+      ],
+      "depends_on": [
+        "WU-001"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/domain/ingestcred/credential.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/ingestcred/credential_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/bind.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/bind_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/redact.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/redact_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/cardinality.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/cardinality_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/retention.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/retention_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/ports/telemetry.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/ingest_credential_repository.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/platform/config/config.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/platform/config/config_test.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing credential, bind and redaction tests first",
+        "Keep domain free of HTTP, collector and database imports",
+        "Default local budgets to the plan values without treating them as measurements"
+      ],
+      "acceptance": [
+        "A revoked credential fails closed",
+        "Client-supplied tenant fields cannot change ownerId",
+        "Sensitive attributes are removed by the domain redaction rule",
+        "Config exposes loopback ingest addresses and the proposed budgets"
+      ],
+      "tests": [
+        "backend/internal/domain/ingestcred/credential_test.go",
+        "backend/internal/domain/telemetry/bind_test.go",
+        "backend/internal/domain/telemetry/redact_test.go",
+        "backend/internal/domain/telemetry/cardinality_test.go",
+        "backend/internal/domain/telemetry/retention_test.go",
+        "backend/internal/platform/config/config_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-003",
+      "title": "Compare telemetry stores and write the ADR",
+      "module": "backend",
+      "tasks": [
+        "T010",
+        "T011",
+        "T012",
+        "T013"
+      ],
+      "requirements": [
+        "FR-012",
+        "FR-014",
+        "NFR-003",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-001"
+      ],
+      "files": [
+        {
+          "path": "infrastructure/local/docker-compose.yml",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/collector-compare.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/prometheus.yml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/tempo.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/loki.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/clickhouse.xml",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/telemetrycompare/workload.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/telemetrycompare/compare_test.go",
+          "action": "create"
+        },
+        {
+          "path": "specs/013-start-discovery-planning-heimdall/research.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t013-ac-evidence.md",
+          "action": "create"
+        },
+        {
+          "path": "docs/adr/0014-telemetry-storage.md",
+          "action": "create"
+        }
+      ],
+      "subtasks": [
+        "Start both candidate stacks on loopback only",
+        "Run the same synthetic workload against each candidate",
+        "Write the ADR from measured results, licenses and operational cost"
+      ],
+      "acceptance": [
+        "The comparison records ingest rate, ingest latency, query latency, disk, resource use, retention behavior, license and operational cost",
+        "ADR-0014 names the selected store, rejected alternatives and rollback",
+        "No unmeasured result is claimed",
+        "DynamoDB remains the control-plane store"
+      ],
+      "tests": [
+        "backend/internal/telemetrycompare/compare_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-004",
+      "title": "Issue revocable owner ingest credentials",
+      "module": "backend",
+      "tasks": [
+        "T014",
+        "T015"
+      ],
+      "requirements": [
+        "FR-006",
+        "FR-012",
+        "FR-013",
+        "NFR-002",
+        "NFR-005"
+      ],
+      "depends_on": [
+        "WU-002"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/application/usecases/ingest_credentials.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/ingest_credentials_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/dynamodb/ingest_credential_repository.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/dynamodb/ingest_credential_table.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/dynamodb/ingest_credential_integration_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry_credentials_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/platform/config/config.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/cmd/heimdall/main.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing credential API tests first",
+        "Show plaintext only on create or rotate",
+        "Keep previous secret valid for five minutes after rotate",
+        "Add an additive credential table without changing existing control-plane tables"
+      ],
+      "acceptance": [
+        "Operator or admin of the owning ownerId can create, list, rotate and revoke credentials",
+        "List responses never include plaintext",
+        "A revoked credential cannot ingest",
+        "Cross-owner credential access returns not found",
+        "Existing monitor, check, incident, agent and secret contracts stay compatible"
+      ],
+      "tests": [
+        "backend/internal/application/usecases/ingest_credentials_test.go",
+        "backend/internal/adapters/inbound/http/telemetry_credentials_test.go",
+        "backend/internal/adapters/outbound/dynamodb/ingest_credential_integration_test.go",
+        "backend/internal/adapters/inbound/http/openapi_contract_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-005",
+      "title": "Implement the selected telemetry store adapter",
+      "module": "backend",
+      "tasks": [
+        "T016"
+      ],
+      "requirements": [
+        "FR-003",
+        "FR-010",
+        "FR-012",
+        "FR-014"
+      ],
+      "depends_on": [
+        "WU-003"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "create"
+        }
+      ],
+      "subtasks": [
+        "Implement only the store selected by ADR-0014",
+        "Require ownerId on every write and read",
+        "Keep DynamoDB off the telemetry hot path"
+      ],
+      "acceptance": [
+        "The adapter matches the measured ADR selection",
+        "A foreign owner cannot read another owner's records",
+        "Existing DynamoDB control-plane tables are unchanged"
+      ],
+      "tests": [
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-006",
+      "title": "Authenticate OTLP ingest and isolate tenants",
+      "module": "backend",
+      "tasks": [
+        "T017",
+        "T018",
+        "T019",
+        "T020"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-003",
+        "FR-004",
+        "FR-005",
+        "FR-010",
+        "FR-013",
+        "NFR-002",
+        "NFR-003",
+        "NFR-005"
+      ],
+      "depends_on": [
+        "WU-004",
+        "WU-005"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/grpc.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/server.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/grpc_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/isolation_integration_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_query.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_query_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry_query_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/platform/config/config.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/cmd/heimdall/main.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/go.mod",
+          "action": "modify"
+        },
+        {
+          "path": "backend/go.sum",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/collector.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/docker-compose.yml",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing auth, spoof and isolation tests first",
+        "Accept OTLP HTTP on 4318 and OTLP gRPC on 4317",
+        "Bind local ingest ports to loopback",
+        "Authorize query with existing owner membership, not ingest credentials"
+      ],
+      "acceptance": [
+        "Two owners with service checkout cannot read or write each other's telemetry",
+        "Spoofed tenant attributes or headers never change the stored tenant",
+        "Missing, revoked or foreign ingest credentials store nothing",
+        "An ingest credential cannot query telemetry",
+        "Existing /api/v1 contracts remain compatible"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/otlp/http_test.go",
+        "backend/internal/adapters/inbound/otlp/grpc_test.go",
+        "backend/internal/adapters/inbound/otlp/isolation_integration_test.go",
+        "backend/internal/application/usecases/telemetry_ingest_test.go",
+        "backend/internal/application/usecases/telemetry_query_test.go",
+        "backend/internal/adapters/inbound/http/telemetry_query_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-007",
+      "title": "Bound ingest under overload",
+      "module": "backend",
+      "tasks": [
+        "T021",
+        "T022",
+        "T023"
+      ],
+      "requirements": [
+        "FR-007",
+        "FR-008",
+        "NFR-004"
+      ],
+      "depends_on": [
+        "WU-006"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/grpc.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/platform/config/config.go",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/collector.yaml",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing overload tests first",
+        "Reject payloads above 4 MiB before unbounded decode",
+        "Keep collector memory_limiter first with a 512 MiB lab cap",
+        "Count accepted, rejected, retried and dropped telemetry"
+      ],
+      "acceptance": [
+        "Overload keeps memory within the configured limit",
+        "Excess work is retried or dropped with explicit accounting",
+        "Cancellation releases in-flight ingest work",
+        "An oversized payload is rejected before storage"
+      ],
+      "tests": [
+        "backend/internal/application/usecases/telemetry_ingest_test.go",
+        "backend/internal/adapters/inbound/otlp/http_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-008",
+      "title": "Redact sensitive telemetry before persistence",
+      "module": "backend",
+      "tasks": [
+        "T024",
+        "T025"
+      ],
+      "requirements": [
+        "FR-009"
+      ],
+      "depends_on": [
+        "WU-006"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/redact.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/server.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing redaction tests first",
+        "Redact before the store write",
+        "Keep payloads, credentials and raw secrets out of logs and error responses"
+      ],
+      "acceptance": [
+        "Forbidden sensitive attributes are absent from storage and query results",
+        "Successful and failed ingest logs omit payloads and credentials"
+      ],
+      "tests": [
+        "backend/internal/application/usecases/telemetry_ingest_test.go",
+        "backend/internal/adapters/inbound/otlp/http_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-009",
+      "title": "Retrieve a Java producer trace",
+      "module": "backend",
+      "tasks": [
+        "T026",
+        "T027",
+        "T028"
+      ],
+      "requirements": [
+        "FR-004",
+        "FR-005",
+        "FR-010",
+        "FR-013"
+      ],
+      "depends_on": [
+        "WU-006",
+        "WU-008"
+      ],
+      "files": [
+        {
+          "path": "infrastructure/local/telemetry/java-producer/Dockerfile",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/java-producer/pom.xml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/java-producer/src/main/java/heimdall/demo/Producer.java",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/java_producer_integration_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/docker-compose.yml",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Configure the Java agent with the default HTTP ingest path and an owner credential",
+        "Write failing trace-retrieval tests first",
+        "Cap span retrieval at 1000 spans"
+      ],
+      "acceptance": [
+        "The Java producer ingests correlated metrics, spans and logs for one owner",
+        "The owning operator can retrieve one trace by identity",
+        "Another owner receives not found for the same trace identity"
+      ],
+      "tests": [
+        "backend/internal/application/usecases/telemetry_query_test.go",
+        "backend/internal/adapters/inbound/http/telemetry_query_test.go",
+        "backend/internal/adapters/inbound/http/java_producer_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-010",
+      "title": "Expire retained telemetry",
+      "module": "backend",
+      "tasks": [
+        "T029",
+        "T030"
+      ],
+      "requirements": [
+        "FR-011",
+        "FR-012"
+      ],
+      "depends_on": [
+        "WU-005",
+        "WU-006"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/domain/telemetry/retention.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/retention_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_retention.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/scheduler/telemetry_retention.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/cmd/heimdall/main.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing retention tests first",
+        "Use a short fixture window for AC-05",
+        "Leave monitors, checks and incidents unchanged"
+      ],
+      "acceptance": [
+        "Records older than the retention window are not returned after expiry",
+        "In-window records remain queryable by the owning tenant",
+        "Control-plane records are unchanged"
+      ],
+      "tests": [
+        "backend/internal/domain/telemetry/retention_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-011",
+      "title": "Publish T013 contracts, evidence and regression",
+      "module": "backend",
+      "tasks": [
+        "T031",
+        "T032",
+        "T033",
+        "T034",
+        "T035"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-005",
+        "FR-006",
+        "FR-007",
+        "FR-008",
+        "FR-009",
+        "FR-015",
+        "NFR-005",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-003",
+        "WU-007",
+        "WU-008",
+        "WU-009",
+        "WU-010"
+      ],
+      "files": [
+        {
+          "path": "docs/adr/0013-telemetry-ingestion.md",
+          "action": "create"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/governance/ordered-backlog.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/roadmap.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/architecture/overview.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t013-ac-evidence.md",
+          "action": "modify"
+        },
+        {
+          "path": ".github/workflows/go.yml",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Document transport, credentials, budgets and tenant binding",
+        "Keep T014 blocked until T013 is accepted",
+        "Record only commands and measurements that ran",
+        "Keep existing DynamoDB CI checks mandatory"
+      ],
+      "acceptance": [
+        "Handbook T013 modules describe the implemented pipeline and remain truthful",
+        "Evidence cites executed commands only",
+        "Backend, frontend, DynamoDB and Demo Lab regression is reported with real results"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/otlp/isolation_integration_test.go",
+        "backend/internal/adapters/inbound/http/java_producer_integration_test.go",
+        "backend/internal/telemetrycompare/compare_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-012",
+      "title": "Correlate Java producer metrics to traces",
+      "module": "backend",
+      "tasks": [
+        "T036"
+      ],
+      "requirements": [
+        "FR-004",
+        "FR-010"
+      ],
+      "depends_on": [
+        "WU-009"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/java_producer_integration_test.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Read metric data-point or exemplar trace identity when the producer supplies one",
+        "Make the Java producer test fail unless the owner signal list includes the metric and the log"
+      ],
+      "acceptance": [
+        "The Java producer metric and log for the retrieved trace identity are stored with that trace",
+        "The owning operator signal list includes both the metric and the log",
+        "The Java producer test fails if only the log is present"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/otlp/http_test.go",
+        "backend/internal/adapters/inbound/http/java_producer_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-013",
+      "title": "Unpublish comparison ingest and keep AC-06 on the Compose network",
+      "module": "backend",
+      "tasks": [
+        "T037"
+      ],
+      "requirements": [
+        "FR-014",
+        "NFR-003"
+      ],
+      "depends_on": [
+        "WU-003"
+      ],
+      "files": [
+        {
+          "path": "infrastructure/local/docker-compose.yml",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/collector-compare.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/prometheus.yml",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/tempo.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/loki.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/telemetrycompare/compare_test.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Remove host publication of unauthenticated comparison OTLP ingest",
+        "Point the AC-06 harness at Compose-network ingest endpoints",
+        "Keep query-only host ports only when they cannot accept ingest"
+      ],
+      "acceptance": [
+        "Host ports 4317, 4318, 14317 and 14318 no longer accept unauthenticated comparison ingest",
+        "Prometheus and Loki published ports do not accept unauthenticated OTLP ingest",
+        "The enabled comparison harness still measures both candidates"
+      ],
+      "tests": [
+        "backend/internal/telemetrycompare/compare_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-014",
+      "title": "Apply configured ingest budgets and authenticate before decode",
+      "module": "backend",
+      "tasks": [
+        "T038"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-007",
+        "NFR-002"
+      ],
+      "depends_on": [
+        "WU-006",
+        "WU-007"
+      ],
+      "files": [
+        {
+          "path": "backend/cmd/heimdall/main.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/grpc.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Pass loaded telemetry budgets into the ingest use case and OTLP adapters",
+        "Authenticate the ingest credential before HTTP decode",
+        "Wait between store-write retries inside the elapsed retry budget"
+      ],
+      "acceptance": [
+        "A non-default configured payload or record limit is enforced at runtime",
+        "Unauthenticated invalid JSON returns unauthorized rather than a decode error",
+        "Store-write retries wait between attempts and stay inside the retry budget"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/otlp/http_test.go",
+        "backend/internal/application/usecases/telemetry_ingest_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-015",
+      "title": "Expire telemetry independently of the check scheduler",
+      "module": "backend",
+      "tasks": [
+        "T039"
+      ],
+      "requirements": [
+        "FR-011"
+      ],
+      "depends_on": [
+        "WU-010"
+      ],
+      "files": [
+        {
+          "path": "backend/cmd/heimdall/main.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Start the telemetry retention poller even when the check scheduler is disabled",
+        "Create or alter ClickHouse TTL from the configured retention window"
+      ],
+      "acceptance": [
+        "Scheduler-disabled processes still expire telemetry older than the retention window",
+        "ClickHouse TTL matches the configured retention window, including values above 7 days",
+        "In-window records remain queryable"
+      ],
+      "tests": [
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-016",
+      "title": "Close query, isolation and drop-accounting gaps",
+      "module": "backend",
+      "tasks": [
+        "T040"
+      ],
+      "requirements": [
+        "FR-003",
+        "FR-008",
+        "FR-010",
+        "FR-013"
+      ],
+      "depends_on": [
+        "WU-006",
+        "WU-009"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/isolation_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Return not found when a foreign owner lists signals for another owner's trace",
+        "Prove two-owner OTLP isolation against ClickHouse",
+        "Assert the dropped counter on overload or exhausted retries"
+      ],
+      "acceptance": [
+        "A foreign owner receives 404 for both the trace and the signals path",
+        "Authenticated OTLP ingest of identical service names stays isolated on ClickHouse",
+        "An overload or retry-exhaustion test fails if the dropped counter stays zero"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/http/telemetry_query_test.go",
+        "backend/internal/adapters/inbound/otlp/isolation_integration_test.go",
+        "backend/internal/application/usecases/telemetry_ingest_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-017",
+      "title": "Align T013 docs and evidence with the review corrections",
+      "module": "backend",
+      "tasks": [
+        "T041"
+      ],
+      "requirements": [
+        "FR-014",
+        "FR-015",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-012",
+        "WU-013",
+        "WU-014",
+        "WU-015",
+        "WU-016"
+      ],
+      "files": [
+        {
+          "path": "docs/adr/0014-telemetry-storage.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t013-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Record the gateway-to-store path in ADR-0014",
+        "Re-measure AC-04 correlated metric retrieval and unpublished comparison ingest",
+        "Keep unrelated T011 screenshots, frontend/AGENTS.md and leftover T012 artifacts out of the T013 delivery"
+      ],
+      "acceptance": [
+        "ADR-0014 names TelemetryStore as the live export path",
+        "Evidence records only re-measured commands and results",
+        "The T013 delivery does not include unrelated screenshot, AGENTS.md or T012 leftover files"
+      ],
+      "tests_waived": "This unit updates documentation and evidence after the correction units. Behavior is proved by the tests of WU-012 through WU-016.",
+      "status": "done"
+    },
+    {
+      "id": "WU-018",
+      "title": "Accept authenticated OTLP/HTTP gzip ingest",
+      "module": "backend",
+      "tasks": [
+        "T042"
+      ],
+      "requirements": [
+        "FR-004",
+        "FR-007",
+        "FR-016"
+      ],
+      "depends_on": [
+        "WU-014"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/server.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write a failing authenticated HTTP gzip ingest test first",
+        "Decompress gzip only after authentication",
+        "Reject a decompressed body above the configured payload budget",
+        "Reject unsupported content encodings"
+      ],
+      "acceptance": [
+        "An authenticated gzip OTLP/HTTP request is accepted when compressed and decompressed sizes stay within budget",
+        "A gzip body whose decompressed size exceeds the payload budget is rejected before storage",
+        "An unsupported content encoding is rejected",
+        "Unauthenticated gzip ingest still returns unauthorized"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/otlp/http_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-019",
+      "title": "Retrieve stored traces up to the span cap",
+      "module": "backend",
+      "tasks": [
+        "T043"
+      ],
+      "requirements": [
+        "FR-010"
+      ],
+      "depends_on": [
+        "WU-005",
+        "WU-009"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write a failing ClickHouse retrieval test whose serialized response exceeds 4 MiB",
+        "Read or stream the full query response up to the span cap",
+        "Do not treat the ingest payload budget as a query-response cap"
+      ],
+      "acceptance": [
+        "The owning operator can retrieve a stored trace up to the span cap when the serialized store response exceeds 4 MiB",
+        "A foreign owner still receives not found for that trace",
+        "Retrieval does not fail with a truncated ClickHouse body"
+      ],
+      "tests": [
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-020",
+      "title": "Persist one ingest request atomically",
+      "module": "backend",
+      "tasks": [
+        "T044"
+      ],
+      "requirements": [
+        "FR-017"
+      ],
+      "depends_on": [
+        "WU-006",
+        "WU-007"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/application/ports/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write a failing test where a later record write fails after earlier records passed policy",
+        "Add an atomic batch write on the telemetry store port",
+        "Keep memory and ClickHouse adapters behind that port"
+      ],
+      "acceptance": [
+        "A failed ingest request leaves none of that request stored",
+        "A successful ingest request stores every accepted record",
+        "Retrying a failed request does not duplicate a partial batch"
+      ],
+      "tests": [
+        "backend/internal/application/usecases/telemetry_ingest_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-021",
+      "title": "Align T013 docs and keep unrelated files out of delivery",
+      "module": "backend",
+      "tasks": [
+        "T045"
+      ],
+      "requirements": [
+        "FR-015",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-018",
+        "WU-019",
+        "WU-020"
+      ],
+      "files": [
+        {
+          "path": "docs/adr/0013-telemetry-ingestion.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t013-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Record gzip ingest, span-cap retrieval and atomic ingest in ADR-0013 and the handbook",
+        "Record only commands and measurements that ran",
+        "Keep unrelated T011 screenshots, frontend/AGENTS.md, leftover T012 artifacts and Sindri workflow files out of the T013 delivery"
+      ],
+      "acceptance": [
+        "Handbook and ADR-0013 describe gzip ingest, full stored-trace retrieval and atomic ingest",
+        "Evidence cites executed commands only",
+        "The T013 delivery does not include unrelated screenshot, AGENTS.md, T012 leftover or Sindri workflow files"
+      ],
+      "tests_waived": "This unit updates documentation and evidence after the correction units. Behavior is proved by the tests of WU-018 through WU-020.",
+      "status": "done"
+    },
+    {
+      "id": "WU-022",
+      "title": "Authenticate OTLP/gRPC before application limits",
+      "module": "backend",
+      "tasks": [
+        "T046"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-003",
+        "FR-007",
+        "FR-015",
+        "FR-018",
+        "NFR-002",
+        "NFR-005",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-006",
+        "WU-014",
+        "WU-021"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/otlp/grpc.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/grpc_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0013-telemetry-ingestion.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t013-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Restore or reuse feat/t013-otlp from main without committing on main and without discarding local changes",
+        "Keep unrelated T011 screenshots, frontend/AGENTS.md, leftover T012 artifacts and Sindri workflow files out of the T013 delivery without deleting them",
+        "Write failing gRPC tests for missing, invalid and revoked credentials, unauthenticated oversized batches, authenticated over-limit requests, tenant isolation, and unchanged tenant quotas",
+        "Keep gRPC transport receive-size limits, then authenticate the ingest credential before application limits and rejection accounting",
+        "Derive ownerId only from the verified credential, then apply limits, count rejections and persist accepted telemetry",
+        "Record only executed commands, including Playwright and Demo Lab, in the T013 evidence"
+      ],
+      "acceptance": [
+        "The T013 checkout is feat/t013-otlp and no T013 commit is made on main",
+        "The T013 delivery does not include unrelated screenshot, AGENTS.md, T012 leftover or Sindri workflow files",
+        "Missing, invalid or revoked gRPC ingest credentials return unauthorized and store nothing",
+        "An unauthenticated gRPC request above the decoded record limit returns unauthorized, stores nothing and does not change a tenant quota",
+        "An authenticated gRPC request that exceeds an application limit is rejected after credential validation",
+        "Two owners with identical service names remain isolated on gRPC ingest",
+        "Handbook, ADR-0013 and evidence describe gRPC authentication before application limits and cite only executed commands"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/otlp/grpc_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-023",
+      "title": "Make credential revocation fail closed under races",
+      "module": "backend",
+      "tasks": [
+        "T047"
+      ],
+      "requirements": [
+        "FR-006",
+        "FR-019",
+        "NFR-002",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-004"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/application/usecases/ingest_credentials.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/ingest_credentials_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/dynamodb/ingest_credential_repository.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/dynamodb/ingest_credential_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/ingest_credential_repository.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0013-telemetry-ingestion.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t013-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing tests for a stale hash-index read after revoke and for interleaved rotate and revoke",
+        "Use the hash index only to locate owner and credential id, then read the current stored credential",
+        "Verify the presented hash, overlap window and revocation against the current item",
+        "Make rotate and revoke conditional so a revoked credential cannot be resurrected",
+        "Prove a revoked secret stores nothing, including in the DynamoDB integration test",
+        "Record only executed commands in the T013 evidence"
+      ],
+      "acceptance": [
+        "After revoke, ingest with the revoked secret is rejected and stores nothing even if the hash index is stale",
+        "A rotate that started before a concurrent revoke cannot resurrect the credential",
+        "Existing monitor, check, incident, agent and secret tables stay unchanged"
+      ],
+      "tests": [
+        "backend/internal/application/usecases/ingest_credentials_test.go",
+        "backend/internal/adapters/outbound/dynamodb/ingest_credential_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-024",
+      "title": "Bound ingest resources and keep metric datapoints",
+      "module": "backend",
+      "tasks": [
+        "T048"
+      ],
+      "requirements": [
+        "FR-004",
+        "FR-007",
+        "FR-008",
+        "FR-018",
+        "FR-020",
+        "FR-021",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-006",
+        "WU-007",
+        "WU-009",
+        "WU-022"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/grpc.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/grpc_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/ports/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/cardinality.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/java_producer_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0013-telemetry-ingestion.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t013-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing tests for concurrent large valid requests, gRPC transformation before authentication, metric datapoint round-trip, forbidden datapoint labels and cardinality overflow on both transports",
+        "Reserve admission after authentication and before expensive decode or record expansion, and release reservations on every path",
+        "Authenticate OTLP/gRPC before transforming a request into application records",
+        "Bound normalized batch bytes and resource-attribute expansion",
+        "Persist metric datapoint values, timestamps and redacted labels, including trace correlation when present",
+        "Count cardinality by canonical series identity that includes labels",
+        "Assert Java producer metric value, timestamp and labels with the retrieved trace",
+        "Record only executed commands in the T013 evidence"
+      ],
+      "acceptance": [
+        "Concurrent large valid ingest requests stay within admission and memory bounds",
+        "Unauthenticated gRPC ingest does not transform application records or change a tenant quota",
+        "Two distinct metric datapoints round-trip with values, timestamps and redacted labels over HTTP and gRPC",
+        "Forbidden datapoint labels and cardinality overflow are rejected",
+        "The Java producer metric value is retrievable with the owning operator's trace"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/otlp/http_test.go",
+        "backend/internal/adapters/inbound/otlp/grpc_test.go",
+        "backend/internal/application/usecases/telemetry_ingest_test.go",
+        "backend/internal/adapters/inbound/http/java_producer_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-025",
+      "title": "Enforce retry deadlines and idempotent persistence",
+      "module": "backend",
+      "tasks": [
+        "T049"
+      ],
+      "requirements": [
+        "FR-007",
+        "FR-008",
+        "FR-017",
+        "FR-022",
+        "FR-023",
+        "NFR-004",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-007",
+        "WU-020",
+        "WU-024"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/ports/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0013-telemetry-ingestion.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t013-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing tests for a blocking or slow store past the retry elapsed budget and for a store that commits then loses its acknowledgement",
+        "Derive one context deadline for the whole write and retry operation and check it before each attempt",
+        "Propagate cancellation and the deadline to the store call",
+        "Give one ingest request a stable batch identity and make retries idempotent",
+        "Reconcile an ambiguous store outcome by batch identity before another write",
+        "Return success when reconciliation confirms the batch is stored, without duplicating rows",
+        "Fail closed without claiming that nothing was stored if the store cannot be reached for reconciliation",
+        "Update ADR-0013, the handbook and evidence with only executed commands; keep AC-01 through AC-06 mandatory"
+      ],
+      "acceptance": [
+        "No store attempt starts after the retry elapsed budget expires",
+        "A slow store releases the in-flight slot and records retried or dropped counts",
+        "A committed write whose acknowledgement is lost does not duplicate rows on retry",
+        "When reconciliation confirms the batch is stored, ingest succeeds",
+        "Evidence does not claim absolute failed-request rollback under network partition"
+      ],
+      "tests": [
+        "backend/internal/application/usecases/telemetry_ingest_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-026",
+      "title": "Prove query datapoints, OIDC RBAC and HTTP write timeout",
+      "module": "backend",
+      "tasks": [
+        "T050"
+      ],
+      "requirements": [
+        "FR-005",
+        "FR-006",
+        "FR-013",
+        "FR-021",
+        "FR-022",
+        "FR-024",
+        "FR-025",
+        "FR-026",
+        "NFR-002",
+        "NFR-004",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-004",
+        "WU-009",
+        "WU-023",
+        "WU-024",
+        "WU-025"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry_credentials_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/java_producer_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0013-telemetry-ingestion.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t013-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing HTTP tests that owner GET /signals returns metric value, timestamp, redacted labels and trace correlation",
+        "Extend the Java producer test so the owning operator retrieves the metric and log through GET /signals and a foreign owner gets not found",
+        "Write OIDC tests that a viewer can query that owner's telemetry and cannot create, list, rotate or revoke ingest credentials",
+        "Write an OIDC test that an ingest credential presented as the query Bearer token is unauthorized",
+        "Set the OTLP HTTP write timeout from the configured retry elapsed budget and keep it finite",
+        "Preserve fail-closed revocation, admission bounds, metric persistence, retry deadlines and idempotent batch writes",
+        "Update ADR-0013, the handbook and evidence with only executed commands; keep AC-01 through AC-06 mandatory"
+      ],
+      "acceptance": [
+        "Owner GET /signals returns stored metric datapoint values, timestamps, redacted labels and trace correlation",
+        "The Java producer metric and log are returned to the owning operator through the query API",
+        "An OIDC viewer can query that owner's telemetry and is forbidden from creating, listing, rotating or revoking ingest credentials",
+        "An OIDC query that presents an ingest credential as the Bearer token is unauthorized",
+        "The OTLP HTTP write timeout is at least the configured retry elapsed budget and remains finite",
+        "Previous security and persistence corrections remain in place"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/http/telemetry_query_test.go",
+        "backend/internal/adapters/inbound/http/telemetry_credentials_test.go",
+        "backend/internal/adapters/inbound/http/java_producer_integration_test.go",
+        "backend/internal/adapters/inbound/otlp/http_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-027",
+      "title": "Prove OTLP ingest then owner GET /signals for two datapoints",
+      "module": "backend",
+      "tasks": [
+        "T051"
+      ],
+      "requirements": [
+        "FR-003",
+        "FR-013",
+        "FR-021",
+        "FR-024",
+        "NFR-002",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-024",
+        "WU-026"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/http/telemetry_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t013-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write a failing HTTP integration test that creates a valid ingest credential for owner A",
+        "Ingest two distinct metric datapoints with the same trace identity through authenticated OTLP/HTTP",
+        "Retrieve the telemetry through GET /api/v1/telemetry/traces/{traceId}/signals without writing the telemetry store directly",
+        "Assert that both datapoints preserve their distinct values, timestamps, labels and trace correlation",
+        "Verify that owner B cannot retrieve the telemetry",
+        "Leave production code unchanged unless the test exposes a functional defect",
+        "Preserve the existing WU-023 through WU-026 corrections",
+        "Update acceptance evidence with only executed commands; keep AC-01 through AC-06 mandatory"
+      ],
+      "acceptance": [
+        "A valid owner A ingest credential is created for the test",
+        "Two distinct metric datapoints with the same trace identity are ingested through authenticated OTLP/HTTP",
+        "Owner A GET /api/v1/telemetry/traces/{traceId}/signals returns both datapoints with distinct values, timestamps, labels and trace correlation",
+        "Owner B cannot retrieve the telemetry",
+        "The test does not populate the telemetry store directly",
+        "Production code remains unchanged unless the test exposes a functional defect",
+        "WU-023 through WU-026 corrections remain in place"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/http/telemetry_query_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-028",
+      "title": "Reserve, commit and roll back metric series without consuming MaxSeries on failure",
+      "module": "backend",
+      "tasks": [
+        "T052"
+      ],
+      "requirements": [
+        "FR-007",
+        "FR-019",
+        "FR-021",
+        "FR-027",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-002",
+        "WU-007",
+        "WU-024"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/domain/telemetry/cardinality.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/cardinality_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/architecture/dynamodb-data-model.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t013-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Write failing tests that a rejected mixed batch does not consume the series budget and that a valid request succeeds after that rejected batch",
+        "Write a failing test that failed persistence releases reserved series",
+        "Write a failing concurrency test that requests cannot exceed MaxSeries",
+        "Write failing tests that successful persistence commits the series reservation and that repeating an existing series does not consume additional capacity",
+        "Validate the complete batch before changing the series budget",
+        "Implement concurrency-safe series reservation, commit and rollback",
+        "Commit reservations only after successful batch persistence",
+        "Release reservations on validation failure, storage failure, exhausted retries or cancellation",
+        "Never remove previously committed series during rollback",
+        "Prevent concurrent requests from exceeding MaxSeries",
+        "Correct the ingest-credential authentication description in docs/architecture/dynamodb-data-model.md so hash lookup is followed by a current credential read",
+        "Preserve all previous T013 corrections, including WU-023 through WU-027",
+        "Update acceptance evidence with only executed commands; keep AC-01 through AC-06 mandatory",
+        "Run the Go race detector"
+      ],
+      "acceptance": [
+        "A rejected mixed batch does not consume the series budget",
+        "A valid request succeeds after a rejected batch",
+        "Failed persistence releases reserved series",
+        "Concurrent requests cannot exceed MaxSeries",
+        "Successful persistence commits the series reservation",
+        "Repeated existing series do not consume additional capacity",
+        "The complete batch is validated before the committed series budget changes",
+        "Reservations are committed only after successful batch persistence",
+        "Reservations are released on validation failure, storage failure, exhausted retries or cancellation",
+        "Rollback never removes a previously committed series",
+        "docs/architecture/dynamodb-data-model.md records hash lookup followed by a current credential read",
+        "Previous T013 corrections remain in place",
+        "go test -race covers the new cardinality tests"
+      ],
+      "tests": [
+        "backend/internal/domain/telemetry/cardinality_test.go",
+        "backend/internal/application/usecases/telemetry_ingest_test.go"
+      ],
+      "status": "done"
+    }
+  ],
+  "approval": {
+    "at": "2026-12-27T22:42:17+00:00",
+    "digest": "fa5bcc99c2e124845035df6858c96a16cefff3856211ce12630c0c66717f596e"
+  }
+}
