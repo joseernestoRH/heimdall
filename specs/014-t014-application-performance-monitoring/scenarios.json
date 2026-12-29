@@ -1,0 +1,380 @@
+{
+  "scenarios": [
+    {
+      "text": "**Given** 300 requests with 15 errors spread over two instances in a 60 s window, **When** the operator queries the service, **Then** the rate is 5 requests/s, the error ratio is 0.05 and p50, p95 and p99 equal the hand-computed estimates.",
+      "requirement": "FR-003",
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go",
+        "backend/internal/adapters/inbound/http/apm_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** two instances whose average p95 differs from the p95 of their combined distribution, **When** the operator queries p95, **Then** the value is the one of the combined distribution.",
+      "requirement": "FR-004",
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** histograms of one endpoint with different bucket boundaries, **When** they are aggregated, **Then** latency is unknown with a reason and rate stays available.",
+      "requirement": "FR-004",
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go",
+        "backend/internal/domain/apm/histogram_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a window without telemetry, **When** it is queried, **Then** rate, error ratio and latency are unknown, never zero.",
+      "requirement": "FR-005",
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a series that reports no new requests in the window, **When** it is queried, **Then** the rate is 0 and error ratio and latency are unknown.",
+      "requirement": "FR-005",
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a cumulative series that resets inside the window, **When** it is queried, **Then** the reset adds no negative or duplicated requests.",
+      "requirement": "FR-006",
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a producer that sends the same data points twice, **When** they are queried, **Then** each point counts once.",
+      "requirement": "FR-006",
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a histogram whose counts do not match its boundaries or total, **When** it is queried, **Then** the affected value is unknown or partial with a reason, and the ingest request is not rejected for that reason alone.",
+      "requirement": "FR-005",
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go",
+        "backend/internal/adapters/inbound/otlp/decode_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** telemetry stored before this feature, **When** it is queried, **Then** APM values are unknown and the existing telemetry queries return the same results as before.",
+      "requirement": "FR-013",
+      "tests": [
+        "backend/internal/application/usecases/apm_query_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** two owners with a service of the same name, **When** one queries the other's service, **Then** the response is the same as for a service that does not exist.",
+      "requirement": "FR-007",
+      "tests": [
+        "backend/internal/adapters/inbound/http/apm_test.go",
+        "backend/internal/application/usecases/apm_query_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a database statement with literals or secrets, **When** it is ingested, **Then** neither the stored record nor any query response contains them.",
+      "requirement": "FR-008",
+      "tests": [
+        "backend/internal/domain/telemetry/sanitize_test.go",
+        "backend/internal/application/usecases/telemetry_ingest_test.go",
+        "backend/internal/adapters/inbound/otlp/http_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** an owner at the series limit whose series received no data for 1 hour, **When** a new instance sends metrics, **Then** they are accepted; series with data in the last hour still count and a series beyond the limit is rejected.",
+      "requirement": "FR-014",
+      "tests": [
+        "backend/internal/domain/telemetry/cardinality_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** an instrumented service that reports the same requests under the old and the stable duration metric names, **When** RED is queried, **Then** each request counts once.",
+      "requirement": "FR-006",
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** resource attributes with a process command line, **When** they are ingested, **Then** the stored record does not contain it.",
+      "requirement": "FR-015",
+      "tests": [
+        "backend/internal/domain/telemetry/sanitize_test.go",
+        "backend/internal/application/usecases/telemetry_ingest_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** two instances without an instance identifier that report cumulative counts under the same labels and the same start time, **When** a later point is lower than the previous point, **Then** that interval adds no requests and is unknown with `ambiguous_series`, later increases of the same start time count from the lower value, and the result is partial when any request was counted.",
+      "requirement": "FR-006",
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-004",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** stored telemetry of this owner in the inventory window `[from, to]` whose `service.name` is empty, **When** the operator lists services, **Then** those records are not listed as a service, `unidentifiedRecords` equals the number of those stored records, and the RED values of every identified service stay the same as when those records are absent.",
+      "requirement": "FR-016",
+      "tests": [
+        "backend/internal/application/usecases/apm_query_test.go",
+        "backend/internal/adapters/inbound/http/apm_test.go",
+        "backend/internal/adapters/outbound/memory/apm_store_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-004",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a cumulative stream, **When** it has a new start time, a lower count with the same start time, a lower count that ends at or before `from`, or a later increase after that lower count, **Then** the new start time is a restart that adds no negative or duplicated requests, the lower count with the same start time follows scenario 15, a lower count that ends at or before `from` does not change the window result, and the later increase counts from the lower value.",
+      "requirement": "FR-006",
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-004",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** services with telemetry, **When** the operator opens the inventory, **Then** each shows its RED values or an explicit unknown state.",
+      "requirement": "FR-007",
+      "tests": [
+        "frontend/src/features/apm/ApmPage.test.tsx",
+        "frontend/e2e/apm.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** an endpoint with sampled traces, **When** the operator selects one, **Then** its spans show name, duration and status.",
+      "requirement": "FR-009",
+      "tests": [
+        "frontend/src/features/apm/ServiceDetail.test.tsx",
+        "frontend/e2e/apm.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** an endpoint with metrics but no stored trace, **When** the operator asks for samples, **Then** the page says no sample is available and keeps the RED values.",
+      "requirement": "FR-010",
+      "tests": [
+        "frontend/src/features/apm/ServiceDetail.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a slow response for a previous window or owner, **When** the operator has already changed the selection, **Then** the old data is not shown.",
+      "requirement": "FR-010",
+      "tests": [
+        "frontend/src/features/apm/ServiceDetail.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a failed or rejected query, **When** the page loads, **Then** it shows the failure and not zeros.",
+      "requirement": "FR-010",
+      "tests": [
+        "frontend/src/features/apm/ServiceDetail.test.tsx",
+        "frontend/src/features/apm/ApmPage.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** `unidentifiedRecords` greater than zero, **When** the operator opens the inventory, **Then** the page shows that count, and an empty service list does not say that no service sent telemetry.",
+      "requirement": "FR-010",
+      "tests": [
+        "frontend/src/features/apm/ApmPage.test.tsx",
+        "frontend/e2e/apm.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-004",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** the Java and Go demos, **When** they receive traffic, **Then** their services, RED values and runtime metrics appear for their owner only.",
+      "requirement": "FR-012",
+      "tests": [
+        "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java",
+        "infrastructure/local/telemetry/apm-go/main_test.go",
+        "frontend/e2e/apm.spec.ts",
+        "infrastructure/local/demo/apm-demo.sh",
+        "backend/internal/adapters/inbound/http/apm_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "manual",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      },
+      "manual": {
+        "verified": true,
+        "note": "Gated demo, needs Docker. The coding agent ran infrastructure/local/demo/apm-demo.sh on 2026-12-29 on the repaired working tree; it passed: both services with RED and runtime metrics, 404 for another owner. Not checked by a person. See docs/operations/t014-ac-evidence.md."
+      }
+    },
+    {
+      "text": "**Given** a request that raises an exception, **When** the operator opens exceptions, **Then** its type, sanitized message and bounded stack trace appear with a trace link.",
+      "requirement": "FR-011",
+      "tests": [
+        "frontend/src/features/apm/Views.test.tsx",
+        "backend/internal/domain/apm/views_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** an injected slow database call, **When** the operator opens the database view, **Then** the sanitized statement and its duration appear.",
+      "requirement": "FR-011",
+      "tests": [
+        "frontend/src/features/apm/Views.test.tsx",
+        "backend/internal/domain/apm/views_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a service without runtime metrics, **When** the runtime view opens, **Then** it shows unknown.",
+      "requirement": "FR-010",
+      "tests": [
+        "frontend/src/features/apm/Views.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    }
+  ]
+}

@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/repocontract"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/telemetry"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
 )
 
 func TestClickHouseStoreRequiresOwnerAndIsolatesReads(t *testing.T) {
@@ -220,6 +223,67 @@ func TestClickHouseExpireRemovesOldRecordsAndKeepsInWindow(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	t.Fatal("expiry did not hide the old record while keeping the in-window record")
+}
+
+func TestClickHouseAPMStoreContract(t *testing.T) {
+	repocontract.RunAPMStore(t, openStore(t))
+}
+
+// US1.9 and NFR-008: a process with the previous column set keeps working on the
+// new schema, and its rows carry no APM data.
+func TestClickHousePreviousColumnSetWritesAndReads(t *testing.T) {
+	store := openStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	owner := fmt.Sprintf("rollback-%d", time.Now().UnixNano())
+	clickHouseQuery(t, fmt.Sprintf(`INSERT INTO heimdall.telemetry_records FORMAT JSONEachRow
+{"owner_id":"%s","signal":"metric","service_name":"legacy","trace_id":"t1","span_id":"s1","ts":"%s","attributes":{},"body":"http.server.request.duration","metric_value":2.5,"batch_id":"b1"}`,
+		owner, now.Format("2006-01-02 15:04:05")))
+	if err := store.Write(ctx, ports.Record{
+		OwnerID: owner, Signal: "metric", ServiceName: "legacy", TraceID: "t1", SpanID: "s2", Timestamp: now, Body: "http.server.request.duration",
+		MetricValue: 3, HasMetricValue: true,
+		Metric: &ports.MetricData{SeriesID: "new", Type: apm.TypeHistogram, Count: 1, State: apm.PointOK},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	previous := clickHouseQuery(t, fmt.Sprintf(`SELECT owner_id, signal, service_name, trace_id, span_id, ts, attributes, body, metric_value
+		FROM heimdall.telemetry_records WHERE owner_id = '%s' AND trace_id = 't1' AND signal != 'span' ORDER BY span_id FORMAT JSONEachRow`, owner))
+	if strings.Count(previous, "\n") != 2 || strings.Contains(previous, "series_id") {
+		t.Fatalf("previous reader=%s", previous)
+	}
+
+	series, err := store.MetricSeries(ctx, owner, ports.APMFilter{
+		Services: []apm.Service{{Name: "legacy"}}, Metrics: []string{"http.server.request.duration"},
+		From: now.Add(-time.Minute), To: now.Add(time.Minute),
+	}, 10)
+	if err != nil || len(series) != 1 || series[0].ID != "new" {
+		t.Fatalf("legacy rows must not become APM series: %#v err=%v", series, err)
+	}
+}
+
+// A failure after rows were already sent must not produce a result.
+func TestClickHouseScanRejectsMidStreamFailure(t *testing.T) {
+	row := `{"series_id":"s1","start_ts":"1970-01-01 00:00:00","ts":"2026-12-28 10:00:00","point_count":1}` + "\n"
+	for name, tail := range map[string]string{
+		"exception row":  `{"exception":"Code: 159. Timeout"}` + "\n",
+		"exception text": "Code: 159. DB::Exception: Timeout exceeded\n",
+		"truncated row":  `{"series_id":"s1","ts":`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, row+tail)
+			}))
+			defer server.Close()
+			store, err := telemetry.Open(telemetry.Config{Endpoint: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.ScanPoints(context.Background(), "owner-a", ports.APMFilter{}, func(apm.Point) error { return nil }); err == nil {
+				t.Fatal("partial result accepted")
+			}
+		})
+	}
 }
 
 func openStore(t *testing.T) *telemetry.Store {

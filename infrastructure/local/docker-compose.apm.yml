@@ -1,0 +1,69 @@
+# Local APM demo (T014): one API with in-memory stores and two instrumented
+# services with synthetic data. Run it with ./demo/apm-demo.sh.
+#
+# OTLP ingest and the query API listen on loopback. The demo services share the
+# API network namespace to reach them, so no ingest port is published. The API
+# accepts the development owner header: never use this file outside a developer
+# machine. The "console" profile forwards the query API to 127.0.0.1:18090.
+
+name: heimdall-apm
+
+x-otel: &otel
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://127.0.0.1:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  # Set by the demo script for one run; "%20" is a space.
+  OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer%20${HEIMDALL_DEMO_TOKEN:-}
+  OTEL_METRIC_EXPORT_INTERVAL: "5000"
+  OTEL_BSP_SCHEDULE_DELAY: "500"
+
+services:
+  apm-api:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    image: heimdall-api:apm-demo
+    environment:
+      HEIMDALL_HTTP_ADDR: 127.0.0.1:8080
+      HEIMDALL_DEV_OWNER_AUTH: "true"
+      HEIMDALL_SCHEDULER_ENABLED: "false"
+      HEIMDALL_OTLP_HTTP_ADDR: 127.0.0.1:4318
+      HEIMDALL_OTLP_GRPC_ADDR: 127.0.0.1:4317
+    ports:
+      - "127.0.0.1:18090:8090"
+    init: true
+
+  apm-java:
+    build:
+      context: ./telemetry/apm-java
+    image: heimdall-apm-java:local
+    profiles: ["producers"]
+    network_mode: service:apm-api
+    depends_on: [apm-api]
+    environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: apm-java
+      OTEL_RESOURCE_ATTRIBUTES: service.namespace=demo,deployment.environment.name=local
+      # Log bodies are stored as received (T017), so the demo sends none.
+      OTEL_LOGS_EXPORTER: none
+    init: true
+
+  apm-go:
+    build:
+      context: ./telemetry/apm-go
+    image: heimdall-apm-go:local
+    profiles: ["producers"]
+    network_mode: service:apm-api
+    depends_on: [apm-api]
+    environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: apm-go
+      OTEL_RESOURCE_ATTRIBUTES: service.namespace=demo,deployment.environment.name=local
+    init: true
+
+  apm-console-forward:
+    image: heimdall-apm-go:local
+    profiles: ["console"]
+    network_mode: service:apm-api
+    depends_on: [apm-api]
+    command: ["forward", "0.0.0.0:8090", "127.0.0.1:8080"]
+    init: true

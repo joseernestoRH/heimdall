@@ -13,6 +13,8 @@ export type ApiError =
   | { kind: "forbidden"; status: 403; message: string }
   | { kind: "not_found"; status: 404; message: string }
   | { kind: "conflict"; status: 409; message: string }
+  | { kind: "too_broad"; status: 422; message: string }
+  | { kind: "busy"; status: 429; message: string }
   | { kind: "server"; status: number; message: string }
   | { kind: "network"; message: string }
   | { kind: "contract"; message: string }
@@ -51,6 +53,12 @@ export function fromResponse(status: number, body: ApiErrorBody | null): ApiErro
         message: message ?? "The resource changed since it was loaded.",
       };
     default:
+      if (status === 422 && body?.error.code === "query_too_broad") {
+        return { kind: "too_broad", status, message: "The query covers too much data." };
+      }
+      if (status === 429 && body?.error.code === "rate_limited") {
+        return { kind: "busy", status, message: "Too many requests." };
+      }
       return {
         kind: "server",
         status,
@@ -100,6 +108,18 @@ export function adviceFor(error: ApiError): ErrorAdvice {
       return {
         title: "Changed elsewhere",
         detail: "Someone else updated this monitor. Review the latest version before saving again.",
+        retryable: true,
+      };
+    case "too_broad":
+      return {
+        title: "Query too broad",
+        detail: "This selection holds too much data to compute. Choose a shorter window or a single endpoint.",
+        retryable: false,
+      };
+    case "busy":
+      return {
+        title: "Too many requests",
+        detail: "The API is limiting queries for this owner. Wait a moment, then retry.",
         retryable: true,
       };
     case "server":

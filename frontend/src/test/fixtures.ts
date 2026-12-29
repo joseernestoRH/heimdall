@@ -1,4 +1,4 @@
-import type { Check, Coverage, Incident, LatencyStats, Monitor, Overview, OverviewRow } from "@/api/schemas";
+import type { ApmSummary, ApmValueData, Check, Coverage, Incident, LatencyStats, Monitor, Overview, OverviewRow } from "@/api/schemas";
 
 // Test-only builders. These values exist solely inside unit tests and are
 // never bundled into the application.
@@ -115,3 +115,22 @@ export function incidentFixture(over: Partial<Incident> = {}): Incident {
     ...over,
   };
 }
+
+export function apmValue(value: number | null, over: Partial<ApmValueData> = {}): ApmValueData {
+  return { status: value === null ? "unknown" : "ok", value, reason: value === null ? "no_data" : "", atLeast: false, ...over };
+}
+
+export function apmSummaryFixture(over: Partial<ApmSummary> = {}): ApmSummary {
+  return {
+    requests: apmValue(300),
+    errors: apmValue(15),
+    rate: apmValue(5),
+    errorRatio: apmValue(0.05),
+    p50: apmValue(0.1),
+    p95: apmValue(0.45),
+    p99: apmValue(0.9),
+    ...over,
+  };
+}
+
+export const apmRangeFixture = { from: "2026-12-15T11:00:00Z", to: T0, lastSampleAt: "2026-12-15T11:59:30Z" };

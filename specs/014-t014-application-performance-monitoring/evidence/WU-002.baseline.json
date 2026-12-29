@@ -1,0 +1,301 @@
+{
+  "changed": [
+    ".cursor/commands/sindri.amend.md",
+    ".cursor/commands/sindri.implement.md",
+    ".cursor/commands/sindri.plan.md",
+    ".cursor/commands/sindri.review.md",
+    ".cursor/commands/sindri.tasks.md",
+    ".cursor/commands/sindri.validate.md",
+    ".cursor/rules/sindri-core.mdc",
+    ".sindri/guides/review.md",
+    ".sindri/manifest.json",
+    "backend/cmd/heimdall/main.go",
+    "backend/internal/adapters/inbound/http/errors.go",
+    "backend/internal/adapters/inbound/http/server.go",
+    "backend/internal/adapters/inbound/otlp/decode.go",
+    "backend/internal/adapters/inbound/otlp/grpc_test.go",
+    "backend/internal/adapters/inbound/otlp/http_test.go",
+    "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+    "backend/internal/adapters/outbound/telemetry/store.go",
+    "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+    "backend/internal/application/ports/telemetry.go",
+    "backend/internal/application/usecases/telemetry_ingest.go",
+    "backend/internal/application/usecases/telemetry_ingest_test.go",
+    "backend/internal/domain/telemetry/cardinality.go",
+    "backend/internal/domain/telemetry/cardinality_test.go",
+    "docs/api/openapi.yaml",
+    "docs/governance/ordered-backlog.md",
+    "docs/operations/known-limitations.md",
+    "docs/roadmap.md",
+    ".cursor/commands/sindri.fix.md",
+    ".sindri/workflows/WF-003/change.json",
+    "backend/internal/adapters/inbound/http/apm.go",
+    "backend/internal/adapters/inbound/http/apm_test.go",
+    "backend/internal/adapters/inbound/otlp/decode_test.go",
+    "backend/internal/adapters/outbound/memory/apm_store.go",
+    "backend/internal/adapters/outbound/memory/apm_store_test.go",
+    "backend/internal/adapters/outbound/repocontract/apm_store.go",
+    "backend/internal/adapters/outbound/telemetry/apm_store.go",
+    "backend/internal/application/ports/apm.go",
+    "backend/internal/application/usecases/apm_query.go",
+    "backend/internal/application/usecases/apm_query_test.go",
+    "backend/internal/domain/apm/accumulator.go",
+    "backend/internal/domain/apm/accumulator_test.go",
+    "backend/internal/domain/apm/histogram.go",
+    "backend/internal/domain/apm/histogram_test.go",
+    "backend/internal/domain/apm/red.go",
+    "backend/internal/domain/apm/red_test.go",
+    "backend/internal/domain/telemetry/sanitize.go",
+    "backend/internal/domain/telemetry/sanitize_test.go",
+    "docs/adr/0015-apm-read-model.md",
+    "docs/operations/t014-ac-evidence.md",
+    "specs/014-t014-application-performance-monitoring/checklist.md",
+    "specs/014-t014-application-performance-monitoring/contracts/apm-api.md",
+    "specs/014-t014-application-performance-monitoring/data-model.md",
+    "specs/014-t014-application-performance-monitoring/evidence/WU-001.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/WU-001.json",
+    "specs/014-t014-application-performance-monitoring/plan.md",
+    "specs/014-t014-application-performance-monitoring/scenarios.json",
+    "specs/014-t014-application-performance-monitoring/spec.md",
+    "specs/014-t014-application-performance-monitoring/tasks.md",
+    "specs/014-t014-application-performance-monitoring/work-units.json"
+  ],
+  "state": {
+    ".cursor/commands/sindri.amend.md": {
+      "kind": "file",
+      "digest": "8b234a731ab6135f80203347874854d541e2af77180ee95a4096ae81be062281"
+    },
+    ".cursor/commands/sindri.implement.md": {
+      "kind": "file",
+      "digest": "115cd539a81ac8b073ef2c6037be09bb05de68c9b6358a8c3fa09cfd6ef60fa0"
+    },
+    ".cursor/commands/sindri.plan.md": {
+      "kind": "file",
+      "digest": "e45df991036bed410d05560de4ab92174015bb40268c3606dd492f3a29b53c83"
+    },
+    ".cursor/commands/sindri.review.md": {
+      "kind": "file",
+      "digest": "f6c722ab492f8543093f3bc9d597052b2efc9927f232d619a47b0717adaced5e"
+    },
+    ".cursor/commands/sindri.tasks.md": {
+      "kind": "file",
+      "digest": "03c8ca1e0c74d2482f688b9c88f8621118021b08cc9afb42b50e53e4ddba14ad"
+    },
+    ".cursor/commands/sindri.validate.md": {
+      "kind": "file",
+      "digest": "9c945c66d363cc93f7682a911881842498bc31154a09640527829d5c88054179"
+    },
+    ".cursor/rules/sindri-core.mdc": {
+      "kind": "file",
+      "digest": "ac81d7f5d38f4a5180ada90ab0dbd914760400b45031090f60184095bf49332b"
+    },
+    ".sindri/guides/review.md": {
+      "kind": "file",
+      "digest": "779af862dcee65cb0d7d10a8d3a13379129d356bf1f7f3cc3a1158ab7561b61e"
+    },
+    ".sindri/manifest.json": {
+      "kind": "file",
+      "digest": "27deaac37cc710eb6e2c11fc723ce1daa63cdd00740282efd42b8c48cc995251"
+    },
+    "backend/cmd/heimdall/main.go": {
+      "kind": "file",
+      "digest": "b698f7d0f4f484731da9e8c1bfac650f91785e2beb47f2536743e8b13b40884d"
+    },
+    "backend/internal/adapters/inbound/http/errors.go": {
+      "kind": "file",
+      "digest": "b90a67df4ac36168c93a9fdf1e332f89abbe6193da0152bea88acd4d36cdf8a7"
+    },
+    "backend/internal/adapters/inbound/http/server.go": {
+      "kind": "file",
+      "digest": "881d0f27c239d01837b8e6c3114b66be29883947c1917f6cacc45162c0c69ba8"
+    },
+    "backend/internal/adapters/inbound/otlp/decode.go": {
+      "kind": "file",
+      "digest": "7ac4fd6c4f432b7d1c7f9119ddf4ffcbe6ebee6331a3437a515f152b136bad09"
+    },
+    "backend/internal/adapters/inbound/otlp/grpc_test.go": {
+      "kind": "file",
+      "digest": "e75b16f5c3d03a53502429dbd3ec40b6919528f08a1045cc4f8c307d5599d776"
+    },
+    "backend/internal/adapters/inbound/otlp/http_test.go": {
+      "kind": "file",
+      "digest": "a4ed1aa7008d1fe040bb1d69671163a07793727dc67de2f617ec237601f5da29"
+    },
+    "backend/internal/adapters/outbound/memory/telemetry_repository.go": {
+      "kind": "file",
+      "digest": "408eab9b2862203b71e2198097673723dc64f87799c8a5a4185a70d9c6f28585"
+    },
+    "backend/internal/adapters/outbound/telemetry/store.go": {
+      "kind": "file",
+      "digest": "a90a06215386e40194e02f642d69558d3690d8a9d94c1aaa867747a37d0aba8e"
+    },
+    "backend/internal/adapters/outbound/telemetry/store_integration_test.go": {
+      "kind": "file",
+      "digest": "ebc0bcfa0cec520db366a624bb4253cb7030b872dae02b93985b8f6e1786ef9c"
+    },
+    "backend/internal/application/ports/telemetry.go": {
+      "kind": "file",
+      "digest": "d451aed84d3fc3e431b3a981c3365b6ef32ef3cce9fc74af0d63a8d61ade60ab"
+    },
+    "backend/internal/application/usecases/telemetry_ingest.go": {
+      "kind": "file",
+      "digest": "4e9dd54fe85c4921ae61a8b620731c51eebe2d74a9d6ad5fae06ac261579459d"
+    },
+    "backend/internal/application/usecases/telemetry_ingest_test.go": {
+      "kind": "file",
+      "digest": "4750016541182580c57a9e0bdb60fcbc5f30cf0bed29fc84a9c07b0194dbaacc"
+    },
+    "backend/internal/domain/telemetry/cardinality.go": {
+      "kind": "file",
+      "digest": "96eaf8268f5873cdcc097eda12df04675374e5d4dece1c97ded28668a4d836ae"
+    },
+    "backend/internal/domain/telemetry/cardinality_test.go": {
+      "kind": "file",
+      "digest": "c538ae75cc2d51d833a1b3e5d1be3baf767684062167d76e484e686267faa089"
+    },
+    "docs/api/openapi.yaml": {
+      "kind": "file",
+      "digest": "20cf453b5c83fce9be35871b0642be1a9975712c83e1ee73a2880c46d15b0c83"
+    },
+    "docs/governance/ordered-backlog.md": {
+      "kind": "file",
+      "digest": "4c5436395ede815521dfb9e11c67f671a1975a96b693388f2bf5f97b5488d5cb"
+    },
+    "docs/operations/known-limitations.md": {
+      "kind": "file",
+      "digest": "2750291806cabe8d6f7da0a4dc66c109e2a9e10c6037654e5ca075dbffe28f58"
+    },
+    "docs/roadmap.md": {
+      "kind": "file",
+      "digest": "88a041b1e496550913f86e566dde25da730433935634a29fb8be8d71b83a3082"
+    },
+    ".cursor/commands/sindri.fix.md": {
+      "kind": "file",
+      "digest": "6914069b037f921a1daca09f5b507f988b15f866ecdbd5375607e5502e4dee50"
+    },
+    ".sindri/workflows/WF-003/change.json": {
+      "kind": "file",
+      "digest": "d6de749b1e8d2b4dc79dc30d0cad4b6765e4fb096577d07a45ec9d3ef7588755"
+    },
+    "backend/internal/adapters/inbound/http/apm.go": {
+      "kind": "file",
+      "digest": "94dceb76cd24d845f3db9a44ee7184c6b4eb4beb104d79665a1eddbce2ba1ef2"
+    },
+    "backend/internal/adapters/inbound/http/apm_test.go": {
+      "kind": "file",
+      "digest": "77081530db96ae454028a90d63d34a457c70505a0a0b1b36bac4385fd0b408ac"
+    },
+    "backend/internal/adapters/inbound/otlp/decode_test.go": {
+      "kind": "file",
+      "digest": "275080d0e1c47d4ee83d8e7a5bd59bb82bdaa4dfa477fc952487ac636ffe0cc0"
+    },
+    "backend/internal/adapters/outbound/memory/apm_store.go": {
+      "kind": "file",
+      "digest": "dc4f91dd339bc71087d7a166058bd11e7bda55b270a9d377150a60552a910c6a"
+    },
+    "backend/internal/adapters/outbound/memory/apm_store_test.go": {
+      "kind": "file",
+      "digest": "8065a96e57bf33e2c76cd91fde9346a4805f3e7527d8e8bfb250fd82041a08d7"
+    },
+    "backend/internal/adapters/outbound/repocontract/apm_store.go": {
+      "kind": "file",
+      "digest": "6477890f6fc5c86950d676ab3a1d8a4b0cfdb197808c7b03d4288fb5f2f8ec35"
+    },
+    "backend/internal/adapters/outbound/telemetry/apm_store.go": {
+      "kind": "file",
+      "digest": "af0cfd0719a4d66404a28beda1bef2f838762be04609fd99842920c1626024fe"
+    },
+    "backend/internal/application/ports/apm.go": {
+      "kind": "file",
+      "digest": "0e8ec5be91e68ff1b4c893f3c5e9314a1e0f139cb6afbebfd9940927ed24dfc4"
+    },
+    "backend/internal/application/usecases/apm_query.go": {
+      "kind": "file",
+      "digest": "b0f50588f3f16e277c13835b6995f3996090e08703cc62e0a564cb628b5893e0"
+    },
+    "backend/internal/application/usecases/apm_query_test.go": {
+      "kind": "file",
+      "digest": "a409765e3d60a1580b2406ec465050a340d0857e2d72dcd549ed7363020762d2"
+    },
+    "backend/internal/domain/apm/accumulator.go": {
+      "kind": "file",
+      "digest": "22d5d358f778cec6bcac04004e5775bf81bee569f85c59e6d06f0a62ffe2ff77"
+    },
+    "backend/internal/domain/apm/accumulator_test.go": {
+      "kind": "file",
+      "digest": "50bbc9ab216eabfaac2d0591329d2cbefa9cae8215e22af3ac02c00c5d9e37fd"
+    },
+    "backend/internal/domain/apm/histogram.go": {
+      "kind": "file",
+      "digest": "1ae30244f0e0e5959127fc0d526d3493c1e957e6b30b58ecd42bbbe7aa791430"
+    },
+    "backend/internal/domain/apm/histogram_test.go": {
+      "kind": "file",
+      "digest": "37f8e32ee2ff4f8dcac5cf342f0ca7b35a89a5d6f12316939a5094c323c44879"
+    },
+    "backend/internal/domain/apm/red.go": {
+      "kind": "file",
+      "digest": "cc19ba791bdbed4ca71415ff8b2e414248379a9505d7c62c31e119ee25ab4940"
+    },
+    "backend/internal/domain/apm/red_test.go": {
+      "kind": "file",
+      "digest": "862a3e127a6e8da9a5146088e017a3e7f72f1e8ac426a37a5177f797134ba262"
+    },
+    "backend/internal/domain/telemetry/sanitize.go": {
+      "kind": "file",
+      "digest": "f39a38969dcfeb0acb5912d8d9e59db7075824d9dc9f79d298350abbbc38c0c0"
+    },
+    "backend/internal/domain/telemetry/sanitize_test.go": {
+      "kind": "file",
+      "digest": "c0d645e275e21674370bbd3633d5a7105a79a481701e3789ec65dfef40a2c14b"
+    },
+    "docs/adr/0015-apm-read-model.md": {
+      "kind": "file",
+      "digest": "0cfcd2889f6f6e990d8ed343d54b487abd02de74e462d04c6ab6473a574a1d35"
+    },
+    "docs/operations/t014-ac-evidence.md": {
+      "kind": "file",
+      "digest": "8a534290ff44282e0eb3d9070a2301d29248954f811597f138eb8ec1f9507f86"
+    },
+    "specs/014-t014-application-performance-monitoring/checklist.md": {
+      "kind": "file",
+      "digest": "b78f5c0371d2cabc8ea85cd1a9b9e60e5441778bacd18a6e18025b6899b6f5ea"
+    },
+    "specs/014-t014-application-performance-monitoring/contracts/apm-api.md": {
+      "kind": "file",
+      "digest": "b6402ec8bfb46893360e4ddc11333e80a5f2cac73ebf6700730def62dcd38336"
+    },
+    "specs/014-t014-application-performance-monitoring/data-model.md": {
+      "kind": "file",
+      "digest": "8e28ff00a98494fcfbaacb70db7d9e461525bb42cc5ff83b3e74c9416f9e9ba8"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/WU-001.baseline.json": {
+      "kind": "file",
+      "digest": "6926071d04eddaef5dfe63ea159eaa75abb41c5efeb5aa7cbb51b9ce704ca3b0"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/WU-001.json": {
+      "kind": "file",
+      "digest": "aaca25cace28c9684f723eda21d24bec22d401e0c6d5a7b8a7a1622522023307"
+    },
+    "specs/014-t014-application-performance-monitoring/plan.md": {
+      "kind": "file",
+      "digest": "f88d31289a533bbc342db523ce3efe43c04c2d8ebc80994477b4547400ac0b85"
+    },
+    "specs/014-t014-application-performance-monitoring/scenarios.json": {
+      "kind": "file",
+      "digest": "760b37001eb169a18423f22c08165157c79f0ae154c1639742583f52dd690068"
+    },
+    "specs/014-t014-application-performance-monitoring/spec.md": {
+      "kind": "file",
+      "digest": "2dead86c056b83173f7def2c42891ed3d6c71817583d32cac37ba0a1ec6f66eb"
+    },
+    "specs/014-t014-application-performance-monitoring/tasks.md": {
+      "kind": "file",
+      "digest": "2d1bca53720fdb768a01b7d7ee68d5c0fd6f2be2ba540938ed551843ec893b20"
+    },
+    "specs/014-t014-application-performance-monitoring/work-units.json": {
+      "kind": "file",
+      "digest": "92e9457ee4edec9c3de176be68f3bdffa293a88574b017b911074f6d9ebcd78a"
+    }
+  }
+}

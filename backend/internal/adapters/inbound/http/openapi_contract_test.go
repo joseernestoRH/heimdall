@@ -164,6 +164,10 @@ func (s openAPISpec) validate(value any, schema map[string]any, path string) []s
 		for key, v := range obj {
 			sub, declared := props[key].(map[string]any)
 			if !declared {
+				// A schema for additional properties declares a string map.
+				sub, declared = schema["additionalProperties"].(map[string]any)
+			}
+			if !declared {
 				errs = append(errs, fmt.Sprintf("%s: undeclared property %q", path, key))
 				continue
 			}

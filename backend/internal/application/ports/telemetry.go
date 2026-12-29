@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/ingestcred"
 )
 
@@ -28,6 +29,54 @@ type Record struct {
 	MetricValue    float64
 	HasMetricValue bool
 	BatchID        string
+
+	// ServiceNamespace and Environment come from resource attributes only.
+	ServiceNamespace string
+	Environment      string
+	// Metric is the typed point data; nil for other signals and legacy rows.
+	Metric *MetricData
+	// Sanitized marks records written under the database statement policy.
+	Sanitized bool
+	// Span is the timing and position of a span; nil for other signals and
+	// legacy rows.
+	Span *SpanData
+}
+
+// SpanData is the OTLP span information beyond name and attributes.
+type SpanData struct {
+	End      time.Time // zero when unknown
+	Kind     string
+	Status   string
+	ParentID string
+	// Exceptions are the exception events, at most apm.Exception bounds after
+	// ingest sanitizing.
+	Exceptions []apm.Exception
+}
+
+// MetricData is the OTLP type information of one metric point.
+type MetricData struct {
+	SeriesID    string
+	SourceID    string
+	Type        string
+	Temporality apm.Temporality
+	Monotonic   bool
+	Unit        string
+	StartTime   time.Time
+	Count       uint64
+	Sum         float64
+	HasSum      bool
+	Bounds      []float64
+	Counts      []uint64
+	State       apm.PointState
+}
+
+// Size is the OTLP data this point adds to the normalized batch budget. Derived
+// identifiers are not counted.
+func (m *MetricData) Size() int {
+	if m == nil {
+		return 0
+	}
+	return len(m.Unit) + 16 + 8*(len(m.Bounds)+len(m.Counts))
 }
 
 // BatchLookup reports whether one ingest batch identity is already stored.

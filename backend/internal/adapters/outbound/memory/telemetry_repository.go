@@ -49,6 +49,16 @@ func (r *TelemetryRepository) WriteBatch(ctx context.Context, recs []ports.Recor
 		item.MetricValue = rec.MetricValue
 		item.HasMetricValue = rec.HasMetricValue
 		item.BatchID = rec.BatchID
+		if rec.Metric != nil {
+			metric := *rec.Metric
+			metric.Bounds = append([]float64(nil), rec.Metric.Bounds...)
+			metric.Counts = append([]uint64(nil), rec.Metric.Counts...)
+			item.Metric = &metric
+		}
+		if rec.Span != nil {
+			span := *rec.Span
+			item.Span = &span
+		}
 		if rec.Attributes != nil {
 			item.Attributes = make(map[string]string, len(rec.Attributes))
 			for k, v := range rec.Attributes {

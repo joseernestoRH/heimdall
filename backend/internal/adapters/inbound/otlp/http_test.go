@@ -530,6 +530,31 @@ func TestOTLPHTTPRejectsOversizedPayloadBeforeStorage(t *testing.T) {
 	}
 }
 
+// US1.11 and US1.14: the stored record carries neither literals nor command lines.
+func TestOTLPHTTPStoresSanitizedDatabaseSpan(t *testing.T) {
+	srv, store, token := newOTLPHTTP(t)
+	body := []byte(`{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}},{"key":"process.command_line","value":{"stringValue":"java -Dpassword=hunter2"}}]},"scopeSpans":[{"spans":[{"traceId":"dddddddddddddddddddddddddddddddd","spanId":"bbbbbbbbbbbbbbbb","name":"SELECT * FROM users WHERE token='hunter2'","startTimeUnixNano":"1766750400000000000","attributes":[{"key":"db.system.name","value":{"stringValue":"postgresql"}},{"key":"db.query.text","value":{"stringValue":"SELECT * FROM users WHERE token='hunter2'"}},{"key":"db.query.parameter.0","value":{"stringValue":"hunter2"}},{"key":"db.operation.name","value":{"stringValue":"SELECT"}},{"key":"db.collection.name","value":{"stringValue":"users"}}]}]}]}]}`)
+	req := httptest.NewRequest(http.MethodPost, "/v1/traces", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	got, err := store.GetTrace(req.Context(), "owner-a", "dddddddddddddddddddddddddddddddd", 10)
+	if err != nil || len(got.Spans) != 1 {
+		t.Fatalf("trace=%#v err=%v", got, err)
+	}
+	span := got.Spans[0]
+	if strings.Contains(fmt.Sprintf("%#v", span), "hunter2") {
+		t.Fatalf("secret stored: %#v", span)
+	}
+	if !span.Sanitized || span.Body != "SELECT users" || span.Attributes["db.query.text"] != "SELECT * FROM users WHERE token=?" {
+		t.Fatalf("span=%#v", span)
+	}
+}
+
 func newOTLPHTTP(t *testing.T) (*otlp.HTTPServer, *memory.TelemetryRepository, string) {
 	t.Helper()
 	creds := usecases.NewIngestCredentialService(memory.NewIngestCredentialRepository(), clock.System{}, idgen.UUID{})
