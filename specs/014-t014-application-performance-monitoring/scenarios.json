@@ -332,7 +332,7 @@
       },
       "manual": {
         "verified": true,
-        "note": "Gated demo, needs Docker. The coding agent ran infrastructure/local/demo/apm-demo.sh on 2026-12-29 on the repaired working tree; it passed: both services with RED and runtime metrics, 404 for another owner. Not checked by a person. See docs/operations/t014-ac-evidence.md."
+        "note": "Gated demo, needs Docker. The coding agent ran infrastructure/local/demo/apm-demo.sh on 2026-12-29 on the final production code of 60853e1; it passed: both services with 55 requests, error ratio 0.327 and runtime metrics, 404 for another owner. Not checked by a person. See docs/operations/t014-ac-evidence.md."
       }
     },
     {

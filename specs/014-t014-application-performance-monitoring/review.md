@@ -2,14 +2,28 @@
 
 **Feature**: 014-t014-application-performance-monitoring | **Date**: 2026-12-29
 
-**Status**: NEEDS_REVISION
+**Status**: APPROVED
 <!-- APPROVED | NEEDS_REVISION | REJECTED -->
 
 ## Summary
 
-Status of the `feat/t014-apm` tree against `main` (`05b1731`) after consolidated repair FX-028. The four findings left open by the previous independent review (F-029 to F-032) were repaired and their regression tests pass.
+This record carries over the [independent technical review](https://github.com/joseernestoRH/heimdall/pull/41#pullrequestreview-6545234406) of PR #41 on head `60853e18f0f0034467ac7889203ae033a6c61e2c`, whose verdict was "CODE APPROVED, DELIVERY PENDING". That review covered the approved scope of #27, the FX-028 changes, the APM domain, OTLP, storage and HTTP boundary, owner isolation and the acceptance tests. It found no new confirmed critical or major defect. The reviewer did not read every file and did not run the local suite.
 
-The verdict stays `NEEDS_REVISION` on purpose. The developer asked to stop further review and repair cycles, so no new independent review was run, and the author of the repair does not approve it. The open item is the human review of the draft pull request. This is not a report of a known remaining major defect. T014 is not accepted.
+The [follow-up](https://github.com/joseernestoRH/heimdall/pull/41#issuecomment-8186528583) confirmed that all four GitHub Actions workflows passed on that head and asked for no new review cycle.
+
+`APPROVED` here is the technical review of the code. It is not human acceptance of T014, which remains pending.
+
+## Changes after the reviewed head
+
+The coding agent checked the difference since `60853e1`. No production code, spec, plan, contract or ADR changed.
+
+| ID | Severity | Class | File and line | Finding and evidence | Required change |
+|---|---|---|---|---|---|
+| F-033 | minor | in_scope | `backend/internal/adapters/inbound/http/apm_test.go:107-119` | Closed by FX-029. The reviewer noted that the HTTP test did not assert the p95 and p99 values. `TestAPMRoutesReturnRED` now requires p95 = 0.5 + 0.5 × 5/15 s and p99 = 1 s with `atLeast`, within 1e-9, and fails when p95 is mapped wrongly. | None. |
+
+- The final APM demo requested by the reviewer passed on the reviewed production code. Its output is in `docs/operations/t014-ac-evidence.md`.
+- `sindri fix verify --all` refreshed 14 finished repairs. Their status, cycles and earlier history are unchanged.
+- The remaining changes are Sindri evidence, the manual note of US3.1, this file and `delivery.md`.
 
 ## Findings repaired by FX-028
 
@@ -37,17 +51,16 @@ Earlier findings F-001 to F-022 keep the state recorded in the 2026-12-29 review
 
 ## Checks
 
-- [ ] Requirements: the regression tests pass; awaiting human review
+- [x] Requirements: the independent review found the acceptance criteria covered
 - [x] Architecture: the repair stays in `domain/apm` and approved documents
 - [x] Constitution: behavior and limits are described as observed
 - [x] Security: the repair did not change authentication, ownership or sanitizing
 - [x] Quality: 12 new tests failed before the change and pass after it
-- [x] Scope: only the files of FX-028 were changed
+- [x] Scope: only the files of FX-028 and FX-029 were changed
 
 ## Notes
 
 - The full suite ran once on the consolidated result with ClickHouse on the disposable `127.0.0.1:18199`: `go build`, `go vet`, `go test ./...`, `go test -race ./...` and the frontend checks passed. Unchanged Go packages came from the test cache. That first `sindri validate` exited 1 only because FX-028 was still open.
 - `sindri fix verify FX-028`, a second `sindri validate` and `sindri wu verify` for WU-002, WU-003 and WU-004 then passed, reusing the Go test cache. `sindri check --stage implement` passed.
-- Playwright and the demo were not run again after FX-028. Both passed after F-027 and F-028.
-- Delivery remains blocked by stale evidence of finished repairs, which Sindri `1741bc8` cannot verify again.
+- The notes above describe the state at `60853e1`. E2E later passed in CI and the demo passed in the final closure.
 - F-015 to F-022 and F-026 stay deferred.

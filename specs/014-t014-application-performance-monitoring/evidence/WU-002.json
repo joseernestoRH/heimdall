@@ -1,37 +1,48 @@
 {
   "id": "WU-002",
   "digest": "79ccaa543f86852a4b4f13eac2f910a1258132c79b64470c2d4f0b51f962fb43",
-  "fingerprint": "5f50dda4ba6ba2dbbc2e6ca775900eb64badade50934de0d0a96be36fd4e6fd1",
-  "revision": "05b17319da0e9b4127c3c156dee622eaefe433d2\n",
-  "passed": true,
+  "fingerprint": "e3f1ccae1fb5b888641316d720e518b46565f0c55c7cf09bc1d362fd41c83bf2",
+  "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c\n",
   "steps": [
     {
       "command": "npm run build",
       "module": "frontend",
-      "exit": 0,
       "name": "build",
-      "test": "npm run build"
+      "test": "npm run build",
+      "exit": 0,
+      "execution": 1,
+      "shared": true
     },
     {
       "command": "npm run lint",
       "module": "frontend",
-      "exit": 0,
       "name": "lint",
-      "test": "npm run lint"
+      "test": "npm run lint",
+      "exit": 0,
+      "execution": 2,
+      "shared": true
     },
     {
       "command": "npm run typecheck",
       "module": "frontend",
-      "exit": 0,
       "name": "typecheck",
-      "test": "npm run typecheck"
+      "test": "npm run typecheck",
+      "exit": 0,
+      "execution": 3,
+      "shared": true
     },
     {
       "command": "npm test",
       "module": "frontend",
-      "exit": 0,
       "name": "test",
-      "test": "npm test"
+      "test": "npm test",
+      "exit": 0,
+      "execution": 4,
+      "shared": true
     }
-  ]
+  ],
+  "refreshed": true,
+  "passed": true,
+  "batch": "d9d8f78d4af1",
+  "source": "FX-012"
 }

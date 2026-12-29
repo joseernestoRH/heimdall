@@ -159,6 +159,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "9a062b3978a5b79194ed54278e38f377dd6b3cc5f71308f7c921482a9424fae1",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -231,6 +237,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "63d8a7d22c15ba05f69c5bdf2a75e77edcb02292aa98af461fb15b6f81db07df",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -275,6 +287,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "8c53080e707b325c59f272b88573eb035cefef3ab933f476b946f5e8a9abb9f6",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -393,6 +411,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "9509deb1a1886e98c5a6c96b3a7ec25b37194d108e368f2d0025da15b3f9fb55",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -437,6 +461,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "952c4b1c8d7558eeec1b7eba0a6ca802e37769510529b83f7c55f1275da9b80c",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -481,6 +511,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "b1d732c99d39bffef53e41e578df51e51dfaea272d74584f408d6de5dbb3a250",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -514,6 +550,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "cd4a1b0965768f362641f3ef7f8cda671c42176227aeb7846c5c7a14d3323eaa",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -574,6 +616,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "3a1103432675cecdf0315d84be145a229cd6716393bb3cb6b582652f68603970",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -765,6 +813,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "d8fa84c4f6b4d543abf307004023bcfeb39bd4bf7e3f5f1d1e1166f508aea3cc",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -806,6 +860,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "6f39afaa4e01a9a8493011894d4279faec2cdc89e072aa183d69ad9ac09215b0",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -839,6 +899,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "9a9c47f75b1d646f5c062d9d0b688653c65905388f7c5b679df930b8d02fc5ff",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -895,6 +961,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "8c53080e707b325c59f272b88573eb035cefef3ab933f476b946f5e8a9abb9f6",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -936,6 +1008,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "6f39afaa4e01a9a8493011894d4279faec2cdc89e072aa183d69ad9ac09215b0",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
         }
       ]
     },
@@ -977,6 +1055,45 @@
         }
       ],
       "id": "FX-028",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "7f5a8e0eb51922462917f0d5d8e2303036cc6d4bf03f83f373746bb2eb122fa6",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-033",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "The HTTP RED test does not assert the p95 and p99 values (evidence gap from the PR #41 review)",
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-029",
       "status": "done",
       "cycles": 0,
       "history": [

@@ -302,3 +302,39 @@ Coverage in `accumulator_test.go` and `red_test.go`:
 | gRPC classification | `TestClassifyGRPCStatusUnderEveryKey`, `TestClassifyGRPCPrefersTheNewestKey`, `TestAccumulatorCountsStableGRPCErrors` |
 
 Before the change, 12 of the new top-level tests failed. After it, `go test ./internal/domain/apm -count=1` and the `APM` tests of `usecases`, `inbound/http` and `outbound/memory` passed. This section was written before the full suite ran, because editing it later would invalidate the repair evidence. The outcome is in `specs/014-t014-application-performance-monitoring/review.md` and in the pull request.
+
+## Final closure on 2026-12-29
+
+The [independent technical review](https://github.com/joseernestoRH/heimdall/pull/41#pullrequestreview-6545234406) of PR #41 approved the code at `60853e1`. All four GitHub Actions workflows passed on that commit, including Playwright E2E.
+
+- HTTP evidence (F-033, FX-029): `TestAPMRoutesReturnRED` now also asserts p95 = 0.5 + 0.5 × 5/15 s and p99 = 1 s with `atLeast`, within 1e-9. `go test ./internal/adapters/inbound/http -run TestAPMRoutesReturnRED -count=1` passed. The same test failed when a temporary `go test -overlay` copy of `apm.go` returned p50 as p95. No production code changed.
+- `./infrastructure/local/demo/apm-demo.sh` ran on the production code of `60853e1` and exited 0. The demo was then stopped.
+
+```text
+sending traffic for about 60 s
+ok   services: ['apm-go', 'apm-java']
+     apm-java requests=55 errorRatio=0.32727272727272727 p95=0.4618055555555556
+ok   apm-java RED has requests and errors
+ok   apm-java runtime: 36 series, ['jvm.class.count', 'jvm.class.loaded', 'jvm.class.unloaded', 'jvm.cpu.count', 'jvm.cpu.recent_utilization', 'jvm.cpu.time']
+     apm-java exception type='java.lang.IllegalStateException' message='synthetic card ? declined for ?' stackLines=47
+ok   apm-java exception has a stack and a trace
+ok   apm-java exceptions show no literal
+     apm-java database system='h2' statement='SELECT id FROM orders WHERE customer = ? AND SLOW(?) = ?' calls=18 max=0.278270958
+ok   apm-java slow statement
+ok   apm-java statements show no literal
+ok   apm-java slowest database trace resolves
+ok   apm-java is not found for another owner
+     apm-go requests=55 errorRatio=0.32727272727272727 p95=0.22708333333333333
+ok   apm-go RED has requests and errors
+ok   apm-go runtime: 8 series, ['go.config.gogc', 'go.goroutine.count', 'go.memory.allocated', 'go.memory.allocations', 'go.memory.gc.goal', 'go.memory.used']
+     apm-go exception type='*errors.errorString' message='synthetic card ? declined' stackLines=23
+ok   apm-go exception has a stack and a trace
+ok   apm-go exceptions show no literal
+     apm-go database system='postgresql' statement='SELECT id FROM orders WHERE customer = ? AND total > ?' calls=18 max=0.20135325
+ok   apm-go slow statement
+ok   apm-go statements show no literal
+ok   apm-go slowest database trace resolves
+ok   apm-go is not found for another owner
+```
+
+The hold described under "Repair of F-027 and F-028" is lifted by SS-012, which refreshes the evidence of finished repairs. The gate results are in `specs/014-t014-application-performance-monitoring/delivery.md`.
