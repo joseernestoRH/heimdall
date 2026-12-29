@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	stdhttp "net/http"
 	"net/http/httptest"
 	"net/url"
@@ -101,6 +102,20 @@ func TestAPMRoutesReturnRED(t *testing.T) {
 		*red.Summary.P50.Value != 0.1 || !red.Summary.P99.AtLeast || len(red.Series) != 1 ||
 		red.Series[0].Rate.Value == nil || *red.Series[0].Rate.Value != 5 {
 		t.Fatalf("red=%s", rec.Body.String())
+	}
+	// The same hand-computed estimates as TestAccumulatorREDAcrossTwoInstances.
+	for _, q := range []struct {
+		name    string
+		got     apmValueResponse
+		want    float64
+		atLeast bool
+	}{
+		{"p95", red.Summary.P95, 0.5 + 0.5*5.0/15.0, false},
+		{"p99", red.Summary.P99, 1, true},
+	} {
+		if q.got.Status != "ok" || q.got.Value == nil || math.Abs(*q.got.Value-q.want) > 1e-9 || q.got.AtLeast != q.atLeast {
+			t.Fatalf("%s=%+v want ok %v atLeast=%v", q.name, q.got, q.want, q.atLeast)
+		}
 	}
 
 	for target, schema := range map[string]string{
