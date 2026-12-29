@@ -62,6 +62,13 @@ type counter struct {
 	seen        bool
 	start, last int64
 	value       float64
+	fence       int64 // no interval may begin before this temporality change
+	lost        bool  // the point at fence was ambiguous
+}
+
+// cut drops the baseline. Later intervals must begin at or after fence.
+func (c *counter) cut(fence int64) {
+	*c = counter{from: c.from, fence: max(c.fence, fence)}
 }
 
 func (c *counter) add(start, t int64, v float64) (interval, mark) {
@@ -69,6 +76,9 @@ func (c *counter) add(start, t int64, v float64) (interval, mark) {
 	if c.delta {
 		if start == 0 || t <= start || t-start > f {
 			return interval{}, mark{a: t - 1, b: t, reason: ReasonInvalid}
+		}
+		if !c.seen && start < c.fence {
+			return interval{}, mark{a: c.fence, b: t, reason: ReasonAmbiguous}
 		}
 		if c.seen && start < c.last {
 			return interval{}, mark{a: start, b: t, reason: ReasonOverlap}
@@ -80,7 +90,13 @@ func (c *counter) add(start, t int64, v float64) (interval, mark) {
 	c.seen, c.start, c.last, c.value = true, start, t, v
 	if !seen {
 		if start != 0 && start > c.from && start < t && t-start <= f {
+			if start < c.fence {
+				return interval{}, mark{a: c.fence, b: t, reason: ReasonAmbiguous}
+			}
 			return interval{start, t, v}, mark{}
+		}
+		if c.lost && t-c.fence <= f {
+			return interval{}, mark{a: c.fence, b: t, reason: ReasonAmbiguous}
 		}
 		return interval{}, mark{a: t - 1, b: t, reason: ReasonBaseline}
 	}
@@ -126,6 +142,16 @@ func (s spans) add(a, b int64) spans {
 	copy(s[i+1:], s[j:n])
 	s[i] = [2]int64{a, b}
 	return s[:n-(j-i)+1]
+}
+
+// union merges spans given in any order.
+func union(s spans) spans {
+	sort.Slice(s, func(i, j int) bool { return s[i][0] < s[j][0] })
+	var out spans
+	for _, x := range s {
+		out = out.add(x[0], x[1])
+	}
+	return out
 }
 
 func (s spans) within(a, b int64) int64 {

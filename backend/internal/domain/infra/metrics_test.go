@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"reflect"
 	"sort"
 	"testing"
 	"time"
@@ -373,4 +374,90 @@ func TestHostRemainingFormulas(t *testing.T) {
 			t.Errorf("%+v, want unit %s", x.m, x.unit)
 		}
 	}
+}
+
+type tp struct {
+	temp        string
+	start, t, v float64
+}
+
+func (f *fixture) tpoints(ps ...tp) {
+	for _, p := range ps {
+		f.add("container.cpu.time", res("u1", "web-0", "app"), nil, p.start, p.t, p.v).Temporality = p.temp
+	}
+}
+
+// F-017: duplicates that disagree on temporality give one deterministic,
+// ambiguous interval.
+func TestDuplicatesWithDifferentTemporality(t *testing.T) {
+	const c, d = "cumulative", "delta"
+	cases := []struct {
+		name          string
+		before, after []tp
+		x, y          tp
+		step          int
+		next          float64 // rate of the following step, -1 when ambiguous
+	}{
+		{"review case", []tp{{c, -60, 0, 0}}, []tp{{c, -60, 60, 45}}, tp{c, -60, 30, 30}, tp{d, -60, 30, 30}, 0, -1},
+		{"then delta", []tp{{c, -60, 0, 0}}, []tp{{d, 30, 60, 15}}, tp{c, -60, 30, 30}, tp{d, 0, 30, 30}, 0, 0.5},
+		{"delta reaching back", []tp{{d, -30, 0, 5}}, []tp{{d, 20, 60, 15}}, tp{c, -60, 30, 30}, tp{d, 0, 30, 30}, 0, -1},
+		{"cumulative reaching back", nil, []tp{{c, 10, 60, 15}}, tp{c, 10, 30, 30}, tp{d, 0, 30, 30}, 0, -1},
+		{"first point", nil, []tp{{c, -60, 60, 45}, {c, -60, 90, 60}}, tp{c, -60, 30, 30}, tp{d, 0, 30, 10}, 0, -1},
+		{"after a valid interval", []tp{{c, -60, 0, 0}, {c, -60, 30, 30}}, nil, tp{c, -60, 60, 90}, tp{d, 30, 60, 60}, 1, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []Result
+			for _, pair := range [][]tp{{tc.x, tc.y}, {tc.y, tc.x}, {tc.x, tc.y, tc.x}, {tc.y, tc.y, tc.x}} {
+				f := newFixture(NewGrid(at(0), at(300), at(300), 30*time.Second))
+				f.tpoints(tc.before...)
+				f.tpoints(pair...)
+				f.tpoints(tc.after...)
+				got = append(got, f.eval(f.container("app")))
+			}
+			for _, r := range got[1:] {
+				if !reflect.DeepEqual(got[0], r) {
+					t.Fatalf("order matters:\n%+v\n%+v", got[0].Series[0].Points[:3], r.Series[0].Points[:3])
+				}
+			}
+			s := got[0].Series[0].Points
+			want(t, s[tc.step], Unknown, 0, ReasonAmbiguous)
+			switch {
+			case tc.next < 0:
+				want(t, s[tc.step+1], Unknown, 0, ReasonAmbiguous)
+			case tc.next > 0:
+				want(t, s[tc.step+1], OK, tc.next, "")
+			}
+			if tc.name == "first point" {
+				want(t, s[2], OK, 0.5, "")
+			}
+			if tc.step == 1 {
+				want(t, s[0], OK, 1, "")
+			}
+		})
+	}
+}
+
+func TestNoRateAcrossTemporalityChange(t *testing.T) {
+	const c, d = "cumulative", "delta"
+	g := NewGrid(at(0), at(300), at(300), 30*time.Second)
+	run := func(ps ...tp) []Measurement {
+		f := newFixture(g)
+		f.tpoints(ps...)
+		return f.eval(f.container("app")).Series[0].Points
+	}
+	s := run(tp{c, -60, 0, 0}, tp{c, -60, 30, 30}, tp{d, -60, 60, 90})
+	want(t, s[0], OK, 1, "")
+	want(t, s[1], Unknown, 0, ReasonAmbiguous)
+	s = run(tp{d, 0, 30, 30}, tp{c, 10, 60, 90}, tp{c, 10, 90, 105})
+	want(t, s[0], OK, 1, "")
+	want(t, s[1], Unknown, 0, ReasonAmbiguous)
+	want(t, s[2], OK, 0.5, "")
+	// An interval that begins where the previous one ended is still counted.
+	s = run(tp{c, -60, 0, 0}, tp{c, -60, 30, 30}, tp{d, 30, 60, 15})
+	want(t, s[1], Partial, 0.5, ReasonAmbiguous)
+	// Identical duplicates and ordinary conflicts are unchanged.
+	s = run(tp{d, 0, 30, 30}, tp{d, 0, 30, 30}, tp{d, 30, 60, 30}, tp{d, 30, 60, 15})
+	want(t, s[0], OK, 1, "")
+	want(t, s[1], Partial, 1, ReasonConflict)
 }

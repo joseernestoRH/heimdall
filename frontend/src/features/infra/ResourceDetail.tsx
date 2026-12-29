@@ -153,7 +153,10 @@ function Detail({ id, window, back }: { id: string; window: TimeWindow; back: Re
       )}
       <Panel title="Lifecycle events" bodyClassName="p-0">
         {d.events.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">No restarts or instance changes in this window.</p>
+          <p className="p-4 text-sm text-muted-foreground">
+            No lifecycle events observed in this window.
+            {(d.current["restarts.increase"]?.value ?? 0) > 0 && " The restart count grew, but the time of those restarts was not recorded."}
+          </p>
         ) : (
           <ul className="divide-y text-sm">
             {[...d.events].reverse().map((e, i) => (

@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"context"
 	"math"
 	"sort"
 	"strconv"
@@ -419,6 +420,11 @@ type Evaluator struct {
 	members map[string][]*member
 	index   map[[2]string]*member
 	events  map[[3]string]Event
+	kids    map[[2]string][]*member // containers by pod instance
+	kidsOf  map[string][]*member    // containers by pod
+
+	ctx context.Context
+	err error
 
 	key     string
 	cur     *track
@@ -427,6 +433,8 @@ type Evaluator struct {
 	pending Point
 	has     bool
 	clash   bool
+	mixed   bool  // duplicates at one time disagree on temporality
+	mixedAt int64 // earliest start claimed by those duplicates
 	before  slot
 }
 
@@ -481,6 +489,16 @@ func (e *Evaluator) Add(p Point) {
 		return
 	}
 	if e.has && e.pending.Time.Equal(p.Time) {
+		if e.cur.def.Counter {
+			if (p.Temporality == "delta") != (e.pending.Temporality == "delta") {
+				e.mixed = true
+			}
+			for _, q := range []Point{e.pending, p} {
+				if s := ns(q.Start); s != 0 && s < at && at-s <= int64(Freshness) && (e.mixedAt == 0 || s < e.mixedAt) {
+					e.mixedAt = s
+				}
+			}
+		}
 		if p.Value != e.pending.Value || !p.Start.Equal(e.pending.Start) {
 			e.clash = true
 		}
@@ -500,6 +518,22 @@ func (e *Evaluator) flush() {
 	p, t := e.pending, e.cur
 	at := ns(p.Time)
 	e.has = false
+	mixed, from := e.mixed, e.mixedAt
+	e.mixed, e.mixedAt = false, 0
+	if mixed {
+		e.clash = false
+		if e.ctr.seen {
+			from = e.ctr.last
+		} else if from == 0 {
+			from = at - 1
+		}
+		from = max(from, e.ctr.fence, at-int64(Freshness))
+		t.flag(from, at, ReasonAmbiguous)
+		t.observe(at)
+		e.ctr.cut(at)
+		e.ctr.lost = true
+		return
+	}
 	if e.clash {
 		t.flag(at-1, at, ReasonConflict)
 		e.clash = false
@@ -514,7 +548,7 @@ func (e *Evaluator) flush() {
 	delta := p.Temporality == "delta"
 	if e.ctr.seen && delta != e.ctr.delta {
 		t.flag(at-1, at, ReasonAmbiguous)
-		e.ctr = counter{from: e.g.from}
+		e.ctr.cut(e.ctr.last)
 	}
 	e.ctr.delta = delta
 	iv, mk := e.ctr.add(ns(p.Start), at, p.Value)
@@ -549,11 +583,25 @@ func (e *Evaluator) close() {
 }
 
 // Finish closes the last stream. Call it once before evaluating.
-func (e *Evaluator) Finish() {
+func (e *Evaluator) Finish() { _ = e.FinishContext(context.Background()) }
+
+// FinishContext is Finish that stops when ctx ends.
+func (e *Evaluator) FinishContext(ctx context.Context) error {
+	e.ctx, e.err = ctx, nil
+	defer func() { e.ctx, e.err = nil, nil }()
+	e.kids, e.kidsOf = map[[2]string][]*member{}, map[string][]*member{}
 	e.flush()
 	e.close()
 	for _, ms := range e.members {
 		for _, m := range ms {
+			if e.stopped() {
+				return e.err
+			}
+			if m.res.Kind == KindContainer {
+				k := [2]string{m.pod, m.inst}
+				e.kids[k] = append(e.kids[k], m)
+				e.kidsOf[m.pod] = append(e.kidsOf[m.pod], m)
+			}
 			m.seen = make([]int64, e.g.n+2)
 			for _, t := range m.tracks {
 				if t.last == 0 {
@@ -587,6 +635,23 @@ func (e *Evaluator) Finish() {
 			}
 		}
 	}
+	for _, ms := range e.kids {
+		sortMembers(ms)
+	}
+	for _, ms := range e.kidsOf {
+		sortMembers(ms)
+	}
+	e.stopped()
+	return e.err
+}
+
+// stopped reports whether the running computation was cancelled. Once it
+// is, the context is not consulted again.
+func (e *Evaluator) stopped() bool {
+	if e.err == nil && e.ctx != nil {
+		e.err = e.ctx.Err()
+	}
+	return e.err != nil
 }
 
 func (t *track) seenAt(i int) int64 {

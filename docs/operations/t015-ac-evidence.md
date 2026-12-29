@@ -93,3 +93,18 @@ Run on 2026-12-29 on the uncommitted working tree. Details are in `specs/015-t01
 - `sindri validate` passed and all 38 scenarios are `passed`.
 - `npm run e2e -- e2e/infra.spec.ts` passed 4 tests.
 - `./infrastructure/local/demo/infra-demo.sh` passed its 13 checks. The constrained workload used 0.513 of 0.5 cores and 68 % of 128 MiB. `web` kept an `ok` utilization across the replacement.
+
+## Repairs after the independent review
+
+Run on 2026-12-29 after the [review of `a8b92a5`](https://github.com/joseernestoRH/heimdall/pull/42#pullrequestreview-6552575748). The regression tests failed before the change.
+
+| Repair | Change | Tests |
+|---|---|---|
+| FX-017 | Workload fallback per pod instance and metric | `TestWorkloadFallbackPerPod`, `TestWorkloadMixedSourcesKeepCoverageRules` |
+| FX-017 | Deterministic handling of temporality conflicts | `TestDuplicatesWithDifferentTemporality`, `TestNoRateAcrossTemporalityChange`, `TestPropertyTemporalityOrder` |
+| FX-017 (F-010) | Indexed members and cancellation during evaluation | `TestEvaluationStopsWhenCancelled`, `TestInfraQueryCancelledComputationReturnsNothing`, `BenchmarkWorkloadNearLimit` |
+| FX-017 (F-015) | Stale rate of a pod summed from containers | `TestStaleFoldedRate` |
+| FX-012 (F-012) | Empty lifecycle state speaks of observed events | `ResourceDetail.test.tsx` |
+
+- `go test -run XXX -bench BenchmarkWorkloadNearLimit ./internal/domain/infra` evaluates 2,000 pods with 20,000 series and 500,000 points over 120 steps. On an Apple M4 Pro one evaluation took about 0.35 s, against about 1.9 s with the previous code on the same input.
+- With a temporary test on that input, evaluation returned the deadline error within 2 ms of deadlines between 5 and 200 ms.

@@ -101,7 +101,8 @@
       "requirement": "FR-005",
       "tests": [
         "backend/internal/domain/infra/property_test.go",
-        "backend/internal/application/usecases/infra_query_test.go"
+        "backend/internal/application/usecases/infra_query_test.go",
+        "backend/internal/domain/infra/metrics_test.go"
       ],
       "relevance": "reviewed",
       "status": "passed",
@@ -267,7 +268,8 @@
       "requirement": "NFR-003",
       "tests": [
         "backend/internal/application/usecases/infra_query_test.go",
-        "backend/internal/adapters/inbound/http/infra_test.go"
+        "backend/internal/adapters/inbound/http/infra_test.go",
+        "backend/internal/domain/infra/aggregate_test.go"
       ],
       "relevance": "reviewed",
       "status": "passed",

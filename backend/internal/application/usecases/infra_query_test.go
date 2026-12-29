@@ -364,3 +364,55 @@ func TestInfraQueryTruncatesEvents(t *testing.T) {
 		t.Fatalf("%+v", d.Result.Events)
 	}
 }
+
+// cancelLate cancels the query once its children are listed, or after the scan.
+type cancelLate struct {
+	ports.InfraStore
+	cancel  func()
+	scanned bool
+	atScan  bool
+}
+
+func (s *cancelLate) ScanInfra(ctx context.Context, o string, sc ports.InfraScan, v func(infra.Point) error) error {
+	err := s.InfraStore.ScanInfra(ctx, o, sc, v)
+	s.scanned = true
+	if s.atScan {
+		s.cancel()
+	}
+	return err
+}
+
+func (s *cancelLate) InfraResources(ctx context.Context, o string, f ports.InfraFilter) ([]ports.InfraEntry, error) {
+	out, err := s.InfraStore.InfraResources(ctx, o, f)
+	if s.scanned {
+		s.cancel()
+	}
+	return out, err
+}
+
+func TestInfraQueryCancelledComputationReturnsNothing(t *testing.T) {
+	f := &infraFixture{owner: "a"}
+	w := f.workload()
+	p, _ := f.pod("web-1", "u1", 0.25, 600, 0)
+	store := f.store(t)
+	for _, atScan := range []bool{true, false} {
+		for _, id := range []string{w, p} {
+			ctx, cancel := context.WithCancel(context.Background())
+			uc := infraUC(&cancelLate{InfraStore: store, cancel: cancel, atScan: atScan}).WithLimits(InfraLimits{InFlight: 1})
+			d, err := uc.Detail(ctx, "a", id, infraWin, time.Minute)
+			cancel()
+			if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(d, InfraDetail{}) {
+				t.Fatalf("atScan=%v: %v with %d values", atScan, err, len(d.Result.Current))
+			}
+			if len(uc.inflight) != 0 {
+				t.Fatal("slot leaked")
+			}
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	l, err := infraUC(&cancelLate{InfraStore: store, cancel: cancel, atScan: true}).List(ctx, "a", InfraListRequest{Range: infraWin})
+	if !errors.Is(err, context.Canceled) || len(l.Items) != 0 {
+		t.Fatalf("%v %d", err, len(l.Items))
+	}
+}

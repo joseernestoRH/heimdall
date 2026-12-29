@@ -154,3 +154,38 @@ func TestPropertyIdentity(t *testing.T) {
 		}
 	})
 }
+
+func TestPropertyTemporalityOrder(t *testing.T) {
+	property(t, func(t *testing.T, r *rand.Rand) {
+		f := newFixture(NewGrid(at(0), at(600), at(600), 30*time.Second))
+		temps := []string{"cumulative", "delta"}
+		temp := temps[r.IntN(2)]
+		for s := 0.0; s <= 600; s += 30 {
+			if r.IntN(6) == 0 {
+				temp = temps[r.IntN(2)]
+			}
+			start := -100.0
+			if temp == "delta" || r.IntN(8) == 0 {
+				start = s - float64(10+r.IntN(80))
+			}
+			v := s + float64(r.IntN(20))
+			f.tpoints(tp{temp, start, s, v})
+			switch r.IntN(6) {
+			case 0:
+				f.tpoints(tp{temps[r.IntN(2)], start, s, v})
+			case 1:
+				f.tpoints(tp{temps[r.IntN(2)], s - float64(r.IntN(90)), s, float64(r.IntN(50))})
+			}
+		}
+		one := f.eval(f.container("app"))
+		checkInvariants(t, one.Current["cpu.usage"])
+		for _, m := range one.Series[0].Points {
+			checkInvariants(t, m)
+		}
+		f.pts = append(f.pts, f.pts...)
+		r.Shuffle(len(f.pts), func(i, j int) { f.pts[i], f.pts[j] = f.pts[j], f.pts[i] })
+		if !reflect.DeepEqual(one, f.eval(f.container("app"))) {
+			t.Fatal("result depends on order or duplicates")
+		}
+	})
+}

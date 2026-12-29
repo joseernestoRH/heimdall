@@ -25,7 +25,9 @@ The full rules are in the [metric contract](../../specs/015-t015-infrastructure-
 - The owner of a pod instance is the latest one reported in the scanned range.
 - Only resources with points of their own are listed. A parent link is returned only when the parent has points in the window.
 - A lower cumulative value with the same start time is an unknown interval (`counter_reset`).
-- Workload usage falls back to container usage only when no member pod reports pod usage.
+- Workload usage falls back to container usage per pod instance and per metric, only when that instance has no pod stream in the scanned range. The stale rate of such a pod sums the last rates of the containers that reported within the presence horizon of its newest interval.
+- Duplicates at one time with different temporality make that interval unknown (`ambiguous_series`), whatever their order. After any change of temporality no interval reaches back across it.
+- Evaluation indexes containers by pod instance and stops when the query deadline passes.
 - A present member whose CPU coverage lags its group by more than 2 minutes makes group usage partial (`missing_members`) and leaves the ratio unknown. A normal pod replacement stays `ok`.
 - A pod that contributes usage without container records makes the group utilization unknown (`limit_not_set`) and the request ratio unknown (`missing_members`).
 - `restarts.increase` sums every instance in the window; `restarts.total` is that of the newest instance.

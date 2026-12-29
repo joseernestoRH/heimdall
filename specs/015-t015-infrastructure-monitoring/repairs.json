@@ -45,6 +45,12 @@
           "passed": true,
           "fingerprint": "c37c7646e7e1aed83ff937d3655bddc3ba4ba2b4c9e40e56193fbc0021f8e2ae",
           "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "e539f5f3f99590517af6d1ecae19b187a9f897943909de4d8449343ac46642ad",
+          "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe"
         }
       ]
     },
@@ -84,6 +90,12 @@
           "passed": true,
           "fingerprint": "c7358ddd237edda1dab0d1eaac8956593a7897060fc8d3fff4cbc0b9faf85655",
           "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "6ad384b3cf62b3e5345cbafc534f50e0940008e842bf35f3915dc4b69a618887",
+          "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe"
         }
       ]
     },
@@ -123,6 +135,12 @@
           "passed": true,
           "fingerprint": "a4db3e70d2ed9d9ff8e76a06cb8d403df6d79751f916e9085b2610aa0a5c42ec",
           "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "249074e81382cbeb6cdcb9d58d80146331ff79cb0a4692abd9833495eb70db57",
+          "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe"
         }
       ]
     },
@@ -162,6 +180,12 @@
           "passed": true,
           "fingerprint": "a4db3e70d2ed9d9ff8e76a06cb8d403df6d79751f916e9085b2610aa0a5c42ec",
           "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "249074e81382cbeb6cdcb9d58d80146331ff79cb0a4692abd9833495eb70db57",
+          "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe"
         }
       ]
     },
@@ -201,6 +225,12 @@
           "passed": true,
           "fingerprint": "c7358ddd237edda1dab0d1eaac8956593a7897060fc8d3fff4cbc0b9faf85655",
           "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "6ad384b3cf62b3e5345cbafc534f50e0940008e842bf35f3915dc4b69a618887",
+          "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe"
         }
       ]
     },
@@ -240,6 +270,12 @@
           "passed": true,
           "fingerprint": "c7358ddd237edda1dab0d1eaac8956593a7897060fc8d3fff4cbc0b9faf85655",
           "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "6ad384b3cf62b3e5345cbafc534f50e0940008e842bf35f3915dc4b69a618887",
+          "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe"
         }
       ]
     },
@@ -279,6 +315,12 @@
           "passed": true,
           "fingerprint": "a4db3e70d2ed9d9ff8e76a06cb8d403df6d79751f916e9085b2610aa0a5c42ec",
           "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "249074e81382cbeb6cdcb9d58d80146331ff79cb0a4692abd9833495eb70db57",
+          "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe"
         }
       ]
     },
@@ -326,6 +368,12 @@
           "passed": true,
           "fingerprint": "c37c7646e7e1aed83ff937d3655bddc3ba4ba2b4c9e40e56193fbc0021f8e2ae",
           "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "e539f5f3f99590517af6d1ecae19b187a9f897943909de4d8449343ac46642ad",
+          "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe"
         }
       ]
     },
@@ -367,6 +415,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "ffd830a2ec028819d7bd475786df586d87e699427a1479f1cd2e121fddcc4d1a",
+          "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe"
         }
       ]
     },
@@ -408,19 +462,39 @@
     },
     {
       "finding": "F-012",
-      "class": "non_blocking",
-      "wu": "WU-001",
-      "requirement": "FR-003",
-      "acceptance": "Restarts and recreated pods keep identity and history",
-      "summary": "No restart events without usage counters",
-      "files": [],
+      "class": "in_scope",
+      "wu": "WU-003",
+      "requirement": "FR-016",
+      "acceptance": "Inventory and detail show values with units and every data state",
+      "summary": "Empty lifecycle state claims there were no restarts",
+      "files": [
+        {
+          "path": "frontend/src/features/infra/ResourceDetail.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/infra/ResourceDetail.test.tsx",
+          "action": "modify"
+        }
+      ],
       "id": "FX-012",
-      "status": "deferred",
-      "cycles": 0,
+      "status": "done",
+      "cycles": 1,
       "history": [
         {
           "event": "recorded",
           "class": "non_blocking"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
         }
       ]
     },
@@ -493,6 +567,79 @@
         {
           "event": "recorded",
           "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-017",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-006",
+      "acceptance": "Known fixtures return the specified values and units",
+      "summary": "Independent review batch: per-pod fallback, deterministic temporality conflicts, cancellable evaluation (F-010) and stale folded rate (F-015)",
+      "files": [
+        {
+          "path": "backend/internal/domain/infra/aggregate.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/counter.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/aggregate_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/counter_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/property_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/infra_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/infra_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0016-infrastructure-monitoring.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t015-ac-evidence.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-017",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
         }
       ]
     }

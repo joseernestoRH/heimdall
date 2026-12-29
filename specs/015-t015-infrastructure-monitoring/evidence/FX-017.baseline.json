@@ -1,0 +1,11 @@
+{
+  "changed": [
+    "specs/015-t015-infrastructure-monitoring/repairs.json"
+  ],
+  "state": {
+    "specs/015-t015-infrastructure-monitoring/repairs.json": {
+      "kind": "file",
+      "digest": "5e7f1bb9fb56b3f9c4fbe46a2dcefaa393a50378c69aeaf2167c81a83fc5f68a"
+    }
+  }
+}

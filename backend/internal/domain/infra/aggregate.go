@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"context"
 	"sort"
 	"time"
 )
@@ -14,10 +15,12 @@ type group struct {
 	present [][]*member
 	gone    []bool
 	rates   map[string]*track
+	e       *Evaluator
+	index   []map[[2]string]*member // present members by pod instance
 }
 
 func (e *Evaluator) group(ms []*member, desired *track) *group {
-	gr := &group{g: e.g, members: ms, phase: map[[2]string]*track{}, desired: desired, rates: map[string]*track{}}
+	gr := &group{g: e.g, members: ms, phase: map[[2]string]*track{}, desired: desired, rates: map[string]*track{}, e: e, index: make([]map[[2]string]*member, e.g.n+1)}
 	for _, m := range ms {
 		if p := e.index[[2]string{m.pod, m.inst}]; p != nil && p.get("phase") != nil {
 			gr.phase[[2]string{m.pod, m.inst}] = p.get("phase")
@@ -26,6 +29,9 @@ func (e *Evaluator) group(ms []*member, desired *track) *group {
 	gr.present = make([][]*member, e.g.n+1)
 	gr.gone = make([]bool, e.g.n+1)
 	for i := range gr.present {
+		if e.stopped() {
+			break
+		}
 		_, b := e.g.span(i)
 		var newest int64
 		for _, m := range ms {
@@ -57,6 +63,17 @@ func (e *Evaluator) group(ms []*member, desired *track) *group {
 		}
 	}
 	return gr
+}
+
+// at finds the present member of a pod instance.
+func (gr *group) at(i int, k [2]string) *member {
+	if gr.index[i] == nil {
+		gr.index[i] = make(map[[2]string]*member, len(gr.present[i]))
+		for _, m := range gr.present[i] {
+			gr.index[i][[2]string{m.pod, m.inst}] = m
+		}
+	}
+	return gr.index[i][k]
 }
 
 func (gr *group) ended(m *member, i int) bool {
@@ -160,7 +177,11 @@ func (gr *group) rate(role string, i int, unit string) Measurement {
 	agg := gr.rates[role]
 	if agg == nil {
 		agg = newTrack(gr.g, Def{Role: role, Counter: true}, nil)
-		for _, m := range gr.members {
+		var cov spans
+		for n, m := range gr.members {
+			if n%256 == 0 && gr.e.stopped() {
+				return unknown(unit, ReasonNoData)
+			}
 			t := m.get(role)
 			if t == nil {
 				continue
@@ -171,9 +192,7 @@ func (gr *group) rate(role string, i int, unit string) Measurement {
 			}
 			agg.observe(t.first)
 			agg.observe(t.last)
-			for _, s := range t.cov {
-				agg.cov = agg.cov.add(s[0], s[1])
-			}
+			cov = append(cov, t.cov...)
 			if t.lastIv.b > agg.lastIv.b {
 				agg.lastIv = t.lastIv
 			}
@@ -182,6 +201,7 @@ func (gr *group) rate(role string, i int, unit string) Measurement {
 				agg.slots[k].reason = cmpOr(agg.slots[k].reason, s.reason)
 			}
 		}
+		agg.cov = union(cov)
 		gr.rates[role] = agg
 	}
 	if len(gr.members) == 0 {
@@ -239,25 +259,28 @@ func (gr *group) covers(role string, i int, pods *group) bool {
 		}
 		if g.rates[role] == nil {
 			g.rate(role, i, UnitCores)
+			if g.rates[role] == nil {
+				return false // cancelled
+			}
 		}
 		return !g.behind(t, g.rates[role], i)
 	}
 	for _, m := range gr.present[i] {
-		own := pods != nil && pods.rates == nil && pods.members[0].get(role) != nil
-		if !own && has(gr, m.get(role)) {
+		// Usage comes from the pod's own track whenever it has one.
+		var p *member
+		if pods != nil {
+			p = pods.at(i, [2]string{m.pod, m.inst})
+		}
+		if p != nil && p.get(role) != nil && p.get(role).parts == nil {
+			if !has(pods, p.get(role)) {
+				return false
+			}
 			continue
 		}
-		found := false
-		if pods != nil {
-			for _, p := range pods.present[i] {
-				if p.pod == m.pod && p.inst == m.inst {
-					found = has(pods, p.get(role))
-				}
-			}
+		if has(gr, m.get(role)) || (p != nil && has(pods, p.get(role))) {
+			continue
 		}
-		if !found {
-			return false
-		}
+		return false
 	}
 	return true
 }
@@ -265,12 +288,8 @@ func (gr *group) covers(role string, i int, pods *group) bool {
 // represented reports whether every pod that contributes usage has
 // containers in this group.
 func (gr *group) represented(role string, i int, pods *group) bool {
-	held := map[[2]string]bool{}
-	for _, m := range gr.present[i] {
-		held[[2]string{m.pod, m.inst}] = true
-	}
 	for _, p := range pods.present[i] {
-		if t := p.get(role); t != nil && t.last != 0 && !held[[2]string{p.pod, p.inst}] {
+		if t := p.get(role); t != nil && t.last != 0 && gr.at(i, [2]string{p.pod, p.inst}) == nil {
 			return false
 		}
 	}
@@ -383,19 +402,6 @@ func SummaryNames(k Kind) []string {
 	return out
 }
 
-func (e *Evaluator) containers(match func(*member) bool) []*member {
-	var out []*member
-	for _, ms := range e.members {
-		for _, m := range ms {
-			if m.res.Kind == KindContainer && match(m) {
-				out = append(out, m)
-			}
-		}
-	}
-	sortMembers(out)
-	return out
-}
-
 func sortMembers(ms []*member) {
 	sort.Slice(ms, func(i, j int) bool {
 		if ms[i].res.ID != ms[j].res.ID {
@@ -407,9 +413,9 @@ func sortMembers(ms []*member) {
 
 func (e *Evaluator) podCalc(p *member) calc {
 	c := calc{}
-	gr := e.group(e.containers(func(m *member) bool { return m.pod == p.res.ID && m.inst == p.inst }), nil)
+	gr := e.group(e.kids[[2]string{p.res.ID, p.inst}], nil)
 	gr.ignoreEnd()
-	self := &group{g: e.g, members: []*member{p}, present: make([][]*member, e.g.n+1)}
+	self := &group{g: e.g, e: e, members: []*member{p}, present: make([][]*member, e.g.n+1), index: make([]map[[2]string]*member, e.g.n+1)}
 	for i := range self.present {
 		self.present[i] = self.members
 	}
@@ -482,20 +488,14 @@ func (e *Evaluator) workloadCalc(w *member, owned []Instance) (calc, []*member) 
 	for _, o := range owned {
 		set[[2]string{o.PodID, o.UID}] = true
 	}
-	cs := e.containers(func(m *member) bool { return set[[2]string{m.pod, m.inst}] })
+	var cs []*member
 	desired := w.get("replicas.desired")
 	// One synthetic member per pod instance, so presence is judged per pod.
 	var pods []*member
-	fallback := map[string]bool{}
-	for _, role := range []string{"cpu.usage", "memory.usage"} {
-		fallback[role] = true
-		for k := range set {
-			if p := e.index[k]; p != nil && p.get(role) != nil {
-				fallback[role] = false
-			}
-		}
-	}
 	for k := range set {
+		if e.stopped() {
+			break
+		}
 		p := &member{res: Resource{ID: k[0], Kind: KindPod}, pod: k[0], inst: k[1], byRole: map[string]*track{}, seen: make([]int64, e.g.n+2)}
 		merge := func(m *member) {
 			for i, s := range m.seen {
@@ -511,15 +511,14 @@ func (e *Evaluator) workloadCalc(w *member, owned []Instance) (calc, []*member) 
 				}
 			}
 		}
-		var mine []*member
-		for _, c := range cs {
-			if c.pod == k[0] && c.inst == k[1] {
-				merge(c)
-				mine = append(mine, c)
-			}
+		mine := e.kids[k]
+		cs = append(cs, mine...)
+		for _, c := range mine {
+			merge(c)
 		}
-		for role, on := range fallback {
-			if on {
+		// Each pod instance and role falls back on its own.
+		for _, role := range []string{"cpu.usage", "memory.usage"} {
+			if p.byRole[role] == nil {
 				if t := e.fold(mine, role); t != nil {
 					p.byRole[role] = t
 				}
@@ -528,6 +527,7 @@ func (e *Evaluator) workloadCalc(w *member, owned []Instance) (calc, []*member) 
 		pods = append(pods, p)
 	}
 	sortMembers(pods)
+	sortMembers(cs)
 	pg, cg := e.group(pods, desired), e.group(cs, desired)
 	c := calc{}
 	cg.resources(c, pg.usage, pg)
@@ -572,17 +572,48 @@ func (e *Evaluator) fold(ms []*member, role string) *track {
 			}
 		}
 	}
+	if out != nil && out.lastIv.b != 0 {
+		// The last rate of the pod is the sum of the containers still
+		// reporting at that time.
+		end, total := out.lastIv.b, 0.0
+		for _, t := range out.parts {
+			if iv := t.lastIv; iv.b != 0 && end-iv.b <= int64(Presence) {
+				total += iv.inc / secs(iv.b-iv.a)
+			}
+		}
+		out.lastIv.inc = total * secs(out.lastIv.b-out.lastIv.a)
+	}
 	return out
 }
 
 // Evaluate computes the measurements of r. owned is used for workloads only.
 // With summary set only the list measurements are computed.
 func (e *Evaluator) Evaluate(r Resource, owned []Instance, summary bool) Result {
+	res, _ := e.EvaluateContext(context.Background(), r, owned, summary)
+	return res
+}
+
+// EvaluateContext is Evaluate that stops when ctx ends and then returns no
+// result.
+func (e *Evaluator) EvaluateContext(ctx context.Context, r Resource, owned []Instance, summary bool) (Result, error) {
+	e.ctx, e.err = ctx, nil
+	defer func() { e.ctx, e.err = nil, nil }()
+	if e.stopped() {
+		return Result{}, e.err
+	}
+	res := e.evaluate(r, owned, summary)
+	if e.stopped() {
+		return Result{}, e.err
+	}
+	return res, nil
+}
+
+func (e *Evaluator) evaluate(r Resource, owned []Instance, summary bool) Result {
 	ms := e.members[r.ID]
 	if len(ms) == 0 && r.Kind == KindPod {
 		// A pod may be known only through its containers.
 		seen := map[string]bool{}
-		for _, m := range e.containers(func(m *member) bool { return m.pod == r.ID }) {
+		for _, m := range e.kidsOf[r.ID] {
 			if !seen[m.inst] {
 				seen[m.inst] = true
 				ms = append(ms, &member{res: r, pod: r.ID, inst: m.inst, first: m.first, byRole: map[string]*track{}, seen: m.seen})
@@ -602,19 +633,28 @@ func (e *Evaluator) Evaluate(r Resource, owned []Instance, summary bool) Result 
 		scope = append(append([]*member{}, ms...), inner...)
 	case KindPod:
 		c = across(ms, e.podCalc)
-		scope = append(append([]*member{}, ms...), e.containers(func(m *member) bool { return m.pod == r.ID })...)
+		scope = append(append([]*member{}, ms...), e.kidsOf[r.ID]...)
 	default:
 		c = across(ms, leaf)
 	}
 	res := Result{Current: map[string]Measurement{}}
 	cur := e.g.cur()
+	if e.stopped() {
+		return res
+	}
 	if summary {
 		for _, n := range SummaryNames(r.Kind) {
+			if e.stopped() {
+				return res
+			}
 			res.Current[n] = c[n](cur)
 		}
 		return res
 	}
 	for n, f := range c {
+		if e.stopped() {
+			return res
+		}
 		res.Current[n] = f(cur)
 	}
 	if r.Kind == KindHost {
@@ -623,6 +663,9 @@ func (e *Evaluator) Evaluate(r Resource, owned []Instance, summary bool) Result 
 	for _, n := range charted[r.Kind] {
 		s := Series{Metric: n, Unit: res.Current[n].Unit}
 		for i := 0; i < e.g.n; i++ {
+			if e.stopped() {
+				return res
+			}
 			_, b := e.g.span(i)
 			s.At = append(s.At, tm(b))
 			s.Points = append(s.Points, c[n](i))

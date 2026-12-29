@@ -2,7 +2,7 @@
 
 **Feature**: 015-t015-infrastructure-monitoring
 **Issue**: [#28 Infrastructure & Kubernetes Monitoring](https://github.com/joseernestoRH/heimdall/issues/28)
-**Branch**: `feat/t015-infra` against `main`
+**Pull request**: [#42](https://github.com/joseernestoRH/heimdall/pull/42), `feat/t015-infra` against `main`
 **State**: ready for independent review and human acceptance. T015 is implemented and not accepted. Nothing was merged or deployed.
 
 ## What changes and why
@@ -54,16 +54,18 @@ Condensed from `sindri trace`, which also lists files and tests. The mapping fro
 
 | Gate | Result |
 |---|---|
-| `sindri fix verify` for FX-001 to FX-009 | Passed |
+| `sindri fix verify` for FX-001 to FX-009, FX-012 and FX-017 | Passed |
 | `sindri wu verify` for WU-001 to WU-003 | Passed |
 | `sindri validate` | Passed |
-| `sindri check --stage review` | Passed; the review was written by the implementing agent |
+| Independent review of `a8b92a5` | NEEDS_REVISION; its findings were repaired by FX-017 and FX-012 |
+| `sindri check --stage review` | Passed; the review of the repairs was written by the implementing agent |
 | `e2e/infra.spec.ts` after the repairs | 4 passed |
 | Full E2E suite before the repairs | 21 passed |
-| Infrastructure demo after the repairs | 13 checks passed |
+| `BenchmarkWorkloadNearLimit` (2,000 pods, 20,000 series) | About 0.35 s per evaluation |
+| Infrastructure demo before FX-017 | 13 checks passed |
 | `infrastructure/collector/validate.sh` | Passed |
-| `sindri fix verify --all` | 8 finished repairs refreshed in 4 executions; no repair reopened |
-| GitHub Actions | Runs after the push; see the pull request |
+| `sindri fix verify --all` | 10 finished repairs refreshed in 4 executions; no repair reopened |
+| GitHub Actions | Passed on `a8b92a5`; for later commits see PR #42 |
 
 The refresh used Sindri with SS-012 at commit `396599a` of [sindri-spec PR #22](https://github.com/joseernestoRH/sindri-spec/pull/22), run from an isolated environment with the developer's authorization. At that time the PR was an unmerged draft. Its updated prompts were not installed in this repository.
 
@@ -74,7 +76,7 @@ The refresh used Sindri with SS-012 at commit `396599a` of [sindri-spec PR #22](
 - Reading pods exposes pod specifications, including literal environment values. The default manifests cover one namespace; cluster-wide and per-node collection are opt-in.
 - Budgets and concurrency limits are per process. Any ingest credential of an owner can report any resource of that owner. See `docs/operations/known-limitations.md`.
 - Not verified: a real cluster, kube-state-metrics itself, OpenShift admission and sustained load.
-- Deferred non-blocking findings: F-010 to F-016, listed in `review.md`.
+- Deferred non-blocking findings: F-011, F-013, F-014 and F-016, listed in `review.md`.
 
 ## Checklist
 

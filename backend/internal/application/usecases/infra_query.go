@@ -196,20 +196,26 @@ func (uc *InfraQuery) scan(ctx context.Context, owner string, g infra.Grid, sc p
 	if err != nil {
 		return nil, fmt.Errorf("scan infrastructure points: %w", err)
 	}
-	e.Finish()
-	return e, ctx.Err()
+	if err := e.FinishContext(ctx); err != nil {
+		return nil, err
+	}
+	return e, nil
 }
 
 func infraItem(e infra.Resource, last, ref time.Time, summary map[string]infra.Measurement) InfraItem {
 	return InfraItem{Resource: e, Last: last, Fresh: infra.Fresh(last, ref), Summary: summary}
 }
 
-func summarize(ev *infra.Evaluator, e ports.InfraEntry, owned []infra.Instance, ref time.Time) InfraItem {
-	s := ev.Evaluate(e.Resource, owned, true).Current
+func summarize(ctx context.Context, ev *infra.Evaluator, e ports.InfraEntry, owned []infra.Instance, ref time.Time) (InfraItem, error) {
+	r, err := ev.EvaluateContext(ctx, e.Resource, owned, true)
+	if err != nil {
+		return InfraItem{}, err
+	}
+	s := r.Current
 	if !infra.Fresh(e.Last, ref) {
 		infra.MarkStale(s, e.Last)
 	}
-	return infraItem(e.Resource, e.Last, ref, s)
+	return infraItem(e.Resource, e.Last, ref, s), nil
 }
 
 // List returns a page of resources with their summary.
@@ -345,7 +351,11 @@ func (uc *InfraQuery) List(ctx context.Context, owner string, req InfraListReque
 	}
 	for _, e := range entries {
 		if fits[e.Resource.ID] {
-			out.Items = append(out.Items, summarize(ev, e, owned[e.Resource.ID], ref))
+			it, err := summarize(ctx, ev, e, owned[e.Resource.ID], ref)
+			if err != nil {
+				return InfraList{}, err
+			}
+			out.Items = append(out.Items, it)
 		} else {
 			out.Items = append(out.Items, infraItem(e.Resource, e.Last, ref, infra.Unavailable(e.Resource.Kind, infra.ReasonTooBroad)))
 		}
@@ -474,8 +484,15 @@ func (uc *InfraQuery) Detail(ctx context.Context, owner, id string, r APMRange, 
 			list, out.ChildrenTruncated = list[:uc.limits.Children], true
 		}
 		for _, k := range list {
-			out.Children = append(out.Children, summarize(ev, k, nil, ref))
+			it, err := summarize(ctx, ev, k, nil, ref)
+			if err != nil {
+				return InfraDetail{}, err
+			}
+			out.Children = append(out.Children, it)
 		}
 	}
-	return out, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return InfraDetail{}, err
+	}
+	return out, nil
 }

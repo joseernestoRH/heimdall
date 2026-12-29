@@ -2,8 +2,8 @@
   "id": "FX-004",
   "finding": "F-004",
   "wu": "WU-001",
-  "fingerprint": "a4db3e70d2ed9d9ff8e76a06cb8d403df6d79751f916e9085b2610aa0a5c42ec",
-  "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59\n",
+  "fingerprint": "249074e81382cbeb6cdcb9d58d80146331ff79cb0a4692abd9833495eb70db57",
+  "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe\n",
   "steps": [
     {
       "command": "go build ./...",
@@ -44,5 +44,5 @@
   ],
   "refreshed": true,
   "passed": true,
-  "batch": "2ea202863732"
+  "batch": "7d0faffe03b2"
 }

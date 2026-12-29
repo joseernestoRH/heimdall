@@ -91,6 +91,23 @@ describe("ResourceDetail", () => {
     expect(screen.getByRole("link", { name: "web" })).toBeInTheDocument();
   });
 
+  it("does not deny restarts that have no recorded event", async () => {
+    serve({ resource: pod, current: { "restarts.increase": infraMeasure(2, "count") } });
+    const { container, unmount } = open();
+    const events = await region("Lifecycle events");
+    expect(events).toHaveTextContent("No lifecycle events observed in this window.");
+    expect(events).toHaveTextContent("The restart count grew, but the time of those restarts was not recorded.");
+    expect(events).not.toHaveTextContent("No restarts");
+    expect(container.querySelector("[data-event]")).toBeNull();
+    unmount();
+
+    serve({ resource: pod, current: { "restarts.increase": infraMeasure(0, "count") } });
+    open();
+    const quiet = await region("Lifecycle events");
+    expect(quiet).toHaveTextContent("No lifecycle events observed in this window.");
+    expect(quiet).not.toHaveTextContent("restart count grew");
+  });
+
   it("lists host breakdowns separately", async () => {
     serve({
       resource: { ...pod, kind: "host", namespace: "" },
