@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 var forbiddenLabels = []string{"user_id", "user.id", "enduser.id", "url", "http.url", "http.target", "ownerid", "owner_id"}
@@ -44,6 +45,18 @@ func SeriesIdentity(service, metric string, labels map[string]string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// SeriesID identifies a stored series. Resource and point attributes are encoded
+// separately, so a point attribute cannot impersonate a resource attribute.
+func SeriesID(service, metric string, resource, point map[string]string) string {
+	sum := sha256.Sum256([]byte(SeriesIdentity(service, metric, resource) + SeriesIdentity("", "", point)))
+	return hex.EncodeToString(sum[:])
+}
+
+// SourceID identifies the resource that produced a series.
+func SourceID(resource map[string]string) string {
+	return SeriesIdentity("", "", resource)
+}
+
 func writeLenPrefixed(b *strings.Builder, value string) {
 	b.WriteString(strconv.Itoa(len(value)))
 	b.WriteByte(':')
@@ -57,12 +70,16 @@ type SeriesReservation struct {
 	done   bool
 }
 
+// SeriesIdleTTL is how long a committed series stays in the budget without data.
+const SeriesIdleTTL = time.Hour
+
 // SeriesBudget tracks committed and reserved metric series per owner.
 type SeriesBudget struct {
 	mu        sync.Mutex
 	max       int
-	committed map[string]map[string]struct{}
-	reserved  map[string]map[string]int
+	now       func() time.Time
+	committed map[string]map[string]time.Time // last commit
+	reserved  map[string]map[string]int       // in-flight references
 }
 
 // NewSeriesBudget caps active series per owner.
@@ -72,9 +89,16 @@ func NewSeriesBudget(max int) *SeriesBudget {
 	}
 	return &SeriesBudget{
 		max:       max,
-		committed: map[string]map[string]struct{}{},
+		now:       time.Now,
+		committed: map[string]map[string]time.Time{},
 		reserved:  map[string]map[string]int{},
 	}
+}
+
+// WithClock replaces the time source used to expire idle series.
+func (b *SeriesBudget) WithClock(now func() time.Time) *SeriesBudget {
+	b.now = now
+	return b
 }
 
 // Allow records a series or rejects overflow.
@@ -102,23 +126,43 @@ func (b *SeriesBudget) Reserve(owner string, series []string) (*SeriesReservatio
 	reserved := b.reservedSet(owner)
 	needed := 0
 	for _, id := range unique {
-		if _, ok := committed[id]; ok {
-			continue
-		}
-		if reserved[id] == 0 {
+		if _, ok := committed[id]; !ok && reserved[id] == 0 {
 			needed++
 		}
 	}
 	if b.usedLocked(owner)+needed > b.max {
-		return nil, ErrDenied
-	}
-	for _, id := range unique {
-		if _, ok := committed[id]; ok {
-			continue
+		b.expireLocked(owner, unique)
+		if b.usedLocked(owner)+needed > b.max {
+			return nil, ErrDenied
 		}
+	}
+	// Reference committed series too, so they cannot expire while this ingest runs.
+	for _, id := range unique {
 		reserved[id]++
 	}
 	return &SeriesReservation{owner: owner, series: unique}, nil
+}
+
+// expireLocked releases idle series that no in-flight ingest references.
+func (b *SeriesBudget) expireLocked(owner string, requested []string) {
+	keep := make(map[string]struct{}, len(requested))
+	for _, id := range requested {
+		keep[id] = struct{}{}
+	}
+	limit := b.now().Add(-SeriesIdleTTL)
+	reserved := b.reserved[owner]
+	for id, seen := range b.committed[owner] {
+		if _, ok := keep[id]; ok || reserved[id] > 0 || seen.After(limit) {
+			continue
+		}
+		delete(b.committed[owner], id)
+	}
+}
+
+func (b *SeriesBudget) used(owner string) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.usedLocked(owner)
 }
 
 // Commit records a successful reservation as committed series.
@@ -133,6 +177,7 @@ func (b *SeriesBudget) Commit(reservation *SeriesReservation) error {
 	}
 	committed := b.committedSet(reservation.owner)
 	reserved := b.reservedSet(reservation.owner)
+	now := b.now()
 	for _, id := range reservation.series {
 		if reserved[id] > 0 {
 			reserved[id]--
@@ -140,7 +185,7 @@ func (b *SeriesBudget) Commit(reservation *SeriesReservation) error {
 				delete(reserved, id)
 			}
 		}
-		committed[id] = struct{}{}
+		committed[id] = now
 	}
 	reservation.done = true
 	return nil
@@ -169,10 +214,10 @@ func (b *SeriesBudget) Rollback(reservation *SeriesReservation) error {
 	return nil
 }
 
-func (b *SeriesBudget) committedSet(owner string) map[string]struct{} {
+func (b *SeriesBudget) committedSet(owner string) map[string]time.Time {
 	set := b.committed[owner]
 	if set == nil {
-		set = map[string]struct{}{}
+		set = map[string]time.Time{}
 		b.committed[owner] = set
 	}
 	return set

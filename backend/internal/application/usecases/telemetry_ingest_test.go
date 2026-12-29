@@ -11,6 +11,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/ingestcred"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/telemetry"
 )
@@ -625,6 +626,58 @@ func metricIngestRecord(ts time.Time, traceID, route string) ports.Record {
 	}
 }
 
+// The policy applies to records from any adapter, not only the OTLP decoder.
+func TestTelemetryIngestSanitizesBeforeStorage(t *testing.T) {
+	clk := &mutableClock{now: time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)}
+	creds := usecases.NewIngestCredentialService(memory.NewIngestCredentialRepository(), clk, &credIDs{})
+	store := memory.NewTelemetryRepository()
+	ingest := usecases.NewTelemetryIngest(creds, store)
+	issued, err := creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "java"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = ingest.Ingest(context.Background(), issued.Token, "", []ports.Record{{
+		Signal: "span", ServiceName: "checkout", TraceID: "t1", SpanID: "s1", Timestamp: clk.Now(), Body: "SELECT 'hunter2'",
+		Attributes: map[string]string{"db.system": "mysql", "db.statement": "SELECT 'hunter2'", "process.command_line": "x --token=hunter2"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetTrace(context.Background(), "owner-a", "t1", 10)
+	if err != nil || len(got.Spans) != 1 {
+		t.Fatalf("trace=%#v err=%v", got, err)
+	}
+	span := got.Spans[0]
+	if !span.Sanitized || span.Body != "mysql" || span.Attributes["db.statement"] != "SELECT ?" || len(span.Attributes) != 2 {
+		t.Fatalf("span=%#v", span)
+	}
+}
+
+func TestTelemetryIngestBudgetUsesSeriesIdentityAndTypedSize(t *testing.T) {
+	clk := &mutableClock{now: time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)}
+	creds := usecases.NewIngestCredentialService(memory.NewIngestCredentialRepository(), clk, &credIDs{})
+	ingest := usecases.NewTelemetryIngest(creds, memory.NewTelemetryRepository()).WithLimits(usecases.IngestLimits{MaxSeries: 1, MaxNormalizedBatchBytes: 1024})
+	issued, err := creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "java"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(series string, bounds int) ports.Record {
+		rec := metricIngestRecord(clk.Now(), "t", "/a")
+		rec.Metric = &ports.MetricData{SeriesID: series, Bounds: make([]float64, bounds)}
+		return rec
+	}
+	if err := ingest.Ingest(context.Background(), issued.Token, "", []ports.Record{record("one", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	// Same merged attributes, different resource: a different series.
+	if err := ingest.Ingest(context.Background(), issued.Token, "", []ports.Record{record("two", 1)}); !errors.Is(err, telemetry.ErrDenied) {
+		t.Fatalf("second series err=%v", err)
+	}
+	if err := ingest.Ingest(context.Background(), issued.Token, "", []ports.Record{record("one", 160)}); !errors.Is(err, telemetry.ErrInvalid) {
+		t.Fatalf("oversized typed batch err=%v", err)
+	}
+}
+
 func TestTelemetryIngestRejectedMixedBatchDoesNotConsumeSeriesBudget(t *testing.T) {
 	clk := &mutableClock{now: time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)}
 	creds := usecases.NewIngestCredentialService(memory.NewIngestCredentialRepository(), clk, &credIDs{})
@@ -823,5 +876,43 @@ func TestTelemetryIngestCancellationReleasesReservedSeries(t *testing.T) {
 	close(block)
 	if err := ingest.Ingest(context.Background(), issued.Token, "", []ports.Record{metricIngestRecord(clk.Now(), "t-after-cancel", "/health")}); err != nil {
 		t.Fatalf("series leaked after cancellation: %v", err)
+	}
+}
+
+// Exception data is sanitized before storage and never rejects a batch.
+func TestTelemetryIngestSanitizesExceptionsAndDropsThemOverBudget(t *testing.T) {
+	clk := &mutableClock{now: time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)}
+	creds := usecases.NewIngestCredentialService(memory.NewIngestCredentialRepository(), clk, &credIDs{})
+	store := memory.NewTelemetryRepository()
+	limits := usecases.IngestLimits{
+		MaxPayloadBytes: 4 << 20, MaxRecords: 10, MaxNormalizedBatchBytes: 200, RateRPS: 50, Burst: 100, InFlight: 1, Queue: 1, Retries: 1, RetryElapsed: time.Second, MaxSeries: 10_000,
+	}
+	ingest := usecases.NewTelemetryIngest(creds, store).WithLimits(limits)
+	issued, err := creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "java"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	span := func(id, message string) ports.Record {
+		return ports.Record{Signal: "span", ServiceName: "checkout", TraceID: "t-exc", SpanID: id, Timestamp: clk.Now(), Body: "a",
+			Span: &ports.SpanData{Exceptions: []apm.Exception{{Type: "E", Message: message, Stack: "panic: hunter2"}}}}
+	}
+	input := []ports.Record{span("small", "order 42 failed"), span("large", strings.Repeat("failed ", 100))}
+	if err := ingest.Ingest(context.Background(), issued.Token, "", input); err != nil {
+		t.Fatal(err)
+	}
+	if input[0].Span.Exceptions[0].Message != "order 42 failed" {
+		t.Fatalf("caller data changed: %#v", input[0].Span)
+	}
+	got, err := store.GetTrace(context.Background(), "owner-a", "t-exc", 10)
+	if err != nil || len(got.Spans) != 2 {
+		t.Fatalf("trace=%#v err=%v", got, err)
+	}
+	stored := map[string][]apm.Exception{}
+	for _, rec := range got.Spans {
+		stored[rec.SpanID] = rec.Span.Exceptions
+	}
+	if len(stored["large"]) != 0 || len(stored["small"]) != 1 ||
+		stored["small"][0] != (apm.Exception{Type: "E", Message: "order ? failed"}) {
+		t.Fatalf("stored=%#v", stored)
 	}
 }

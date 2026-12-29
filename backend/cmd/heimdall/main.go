@@ -164,6 +164,7 @@ func run() error {
 	var agentsAPI *httpserver.AgentsAPI
 	var secretsAPI *httpserver.SecretsAPI
 	var telemetryAPI *httpserver.TelemetryAPI
+	var apmQuery *usecases.APMQuery
 	agents, err := newAgentStack(rootCtx, cfg, monitorsRepo, checksRepo, logger)
 	if err != nil {
 		return err
@@ -209,6 +210,9 @@ func run() error {
 				return err
 			}
 			creds := usecases.NewIngestCredentialService(credRepo, clk, ids)
+			if apmStore, ok := store.(ports.APMStore); ok {
+				apmQuery = usecases.NewAPMQuery(apmStore)
+			}
 			telemetryAPI = &httpserver.TelemetryAPI{
 				Credentials: creds,
 				Query:       usecases.NewTelemetryQuery(store, cfg.TelemetrySpanLimit),
@@ -238,6 +242,7 @@ func run() error {
 	srv := httpserver.NewServer(cfg.HTTPAddr, logger, monitorsAPI, authDeps, httpserver.ServerOptions{
 		RateLimitRPS:   cfg.RateLimitRPS,
 		RateLimitBurst: cfg.RateLimitBurst,
+		APM:            apmQuery,
 		Agents:         agentsAPI,
 		Secrets:        secretsAPI,
 		Telemetry:      telemetryAPI,

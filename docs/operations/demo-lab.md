@@ -145,6 +145,18 @@ Delete stored checks as well: use the reset command above (`down -v`).
 
 Playwright project `demo-lab` signs in through the console’s Authorization Code + PKCE redirect (Keycloak username/password form). It does not use the token password grant. Gate: `HEIMDALL_E2E_DEMO=1` with this Compose profile already running. CI runs that project from `.github/workflows/demo-lab.yml`.
 
+## APM demo (T014)
+
+A separate Compose project, independent of the Demo Lab profile: one API with in-memory stores, a Spring Boot service and a Go service, all with synthetic data.
+
+```bash
+./infrastructure/local/demo/apm-demo.sh        # build, send traffic, check, leave running
+./infrastructure/local/demo/apm-demo.sh down
+cd frontend && HEIMDALL_API_PROXY=http://127.0.0.1:18090 npm run dev
+```
+
+The script needs Docker and `python3`. It creates a short-lived ingest token that it neither prints nor writes to a file. The services share the API network namespace, so OTLP stays on loopback and no ingest port is published. The only published port is `127.0.0.1:18090`, which forwards to the query API and accepts the development owner header: use it only on a developer machine. The demo sends no logs.
+
 ## Learning exercise (Module H)
 
 1. Set payment to `unavailable`; wait until an open incident appears and a webhook delivery is recorded.

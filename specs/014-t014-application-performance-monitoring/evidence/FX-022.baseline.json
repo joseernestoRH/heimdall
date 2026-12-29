@@ -1,0 +1,656 @@
+{
+  "changed": [
+    ".cursor/commands/sindri.amend.md",
+    ".cursor/commands/sindri.implement.md",
+    ".cursor/commands/sindri.plan.md",
+    ".cursor/commands/sindri.review.md",
+    ".cursor/commands/sindri.tasks.md",
+    ".cursor/commands/sindri.validate.md",
+    ".cursor/rules/sindri-core.mdc",
+    ".sindri/guides/review.md",
+    ".sindri/manifest.json",
+    "backend/cmd/heimdall/main.go",
+    "backend/internal/adapters/inbound/http/errors.go",
+    "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+    "backend/internal/adapters/inbound/http/server.go",
+    "backend/internal/adapters/inbound/otlp/decode.go",
+    "backend/internal/adapters/inbound/otlp/grpc_test.go",
+    "backend/internal/adapters/inbound/otlp/http_test.go",
+    "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+    "backend/internal/adapters/outbound/telemetry/store.go",
+    "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+    "backend/internal/application/ports/telemetry.go",
+    "backend/internal/application/usecases/telemetry_ingest.go",
+    "backend/internal/application/usecases/telemetry_ingest_test.go",
+    "backend/internal/domain/telemetry/cardinality.go",
+    "backend/internal/domain/telemetry/cardinality_test.go",
+    "docs/api/openapi.yaml",
+    "docs/governance/ordered-backlog.md",
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+    "docs/operations/demo-lab.md",
+    "docs/operations/known-limitations.md",
+    "docs/roadmap.md",
+    "frontend/playwright.config.ts",
+    "frontend/src/api/client.ts",
+    "frontend/src/api/errors.ts",
+    "frontend/src/api/queryKeys.ts",
+    "frontend/src/api/schemas.ts",
+    "frontend/src/components/layout/AppShell.tsx",
+    "frontend/src/test/fixtures.ts",
+    ".cursor/commands/sindri.fix.md",
+    ".sindri/workflows/WF-003/change.json",
+    "backend/internal/adapters/inbound/http/apm.go",
+    "backend/internal/adapters/inbound/http/apm_test.go",
+    "backend/internal/adapters/inbound/otlp/decode_test.go",
+    "backend/internal/adapters/outbound/memory/apm_store.go",
+    "backend/internal/adapters/outbound/memory/apm_store_test.go",
+    "backend/internal/adapters/outbound/repocontract/apm_store.go",
+    "backend/internal/adapters/outbound/telemetry/apm_store.go",
+    "backend/internal/application/ports/apm.go",
+    "backend/internal/application/usecases/apm_query.go",
+    "backend/internal/application/usecases/apm_query_test.go",
+    "backend/internal/domain/apm/accumulator.go",
+    "backend/internal/domain/apm/accumulator_test.go",
+    "backend/internal/domain/apm/histogram.go",
+    "backend/internal/domain/apm/histogram_test.go",
+    "backend/internal/domain/apm/red.go",
+    "backend/internal/domain/apm/red_test.go",
+    "backend/internal/domain/apm/views.go",
+    "backend/internal/domain/apm/views_test.go",
+    "backend/internal/domain/telemetry/sanitize.go",
+    "backend/internal/domain/telemetry/sanitize_test.go",
+    "docs/adr/0015-apm-read-model.md",
+    "docs/operations/t014-ac-evidence.md",
+    "frontend/app/(console)/apm/page.tsx",
+    "frontend/app/(console)/apm/service/page.tsx",
+    "frontend/e2e/apm.spec.ts",
+    "frontend/src/features/apm/ApmPage.test.tsx",
+    "frontend/src/features/apm/ApmPage.tsx",
+    "frontend/src/features/apm/ApmValue.tsx",
+    "frontend/src/features/apm/DatabaseView.tsx",
+    "frontend/src/features/apm/ExceptionsView.tsx",
+    "frontend/src/features/apm/RedCharts.tsx",
+    "frontend/src/features/apm/RuntimeView.tsx",
+    "frontend/src/features/apm/ServiceDetail.test.tsx",
+    "frontend/src/features/apm/ServiceDetail.tsx",
+    "frontend/src/features/apm/TraceSamples.tsx",
+    "frontend/src/features/apm/Views.test.tsx",
+    "frontend/src/features/apm/hooks.ts",
+    "infrastructure/local/demo/apm-demo.sh",
+    "infrastructure/local/docker-compose.apm.yml",
+    "infrastructure/local/telemetry/apm-go/Dockerfile",
+    "infrastructure/local/telemetry/apm-go/go.mod",
+    "infrastructure/local/telemetry/apm-go/go.sum",
+    "infrastructure/local/telemetry/apm-go/main.go",
+    "infrastructure/local/telemetry/apm-go/main_test.go",
+    "infrastructure/local/telemetry/apm-java/Dockerfile",
+    "infrastructure/local/telemetry/apm-java/pom.xml",
+    "infrastructure/local/telemetry/apm-java/src/main/java/demo/apm/Application.java",
+    "infrastructure/local/telemetry/apm-java/src/main/resources/application.properties",
+    "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java",
+    "specs/014-t014-application-performance-monitoring/acceptance.json",
+    "specs/014-t014-application-performance-monitoring/checklist.md",
+    "specs/014-t014-application-performance-monitoring/contracts/apm-api.md",
+    "specs/014-t014-application-performance-monitoring/data-model.md",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-001.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-001.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-002.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-002.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-004.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-004.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-005.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-005.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-006.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-006.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-008.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-008.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-009.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-009.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-010.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-010.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-011.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-011.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-012.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-012.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-013.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/FX-013.json",
+    "specs/014-t014-application-performance-monitoring/evidence/WU-001.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/WU-001.json",
+    "specs/014-t014-application-performance-monitoring/evidence/WU-002.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/WU-002.json",
+    "specs/014-t014-application-performance-monitoring/evidence/WU-003.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/WU-003.json",
+    "specs/014-t014-application-performance-monitoring/evidence/WU-004.baseline.json",
+    "specs/014-t014-application-performance-monitoring/evidence/WU-004.json",
+    "specs/014-t014-application-performance-monitoring/plan.md",
+    "specs/014-t014-application-performance-monitoring/repairs.json",
+    "specs/014-t014-application-performance-monitoring/review.md",
+    "specs/014-t014-application-performance-monitoring/scenarios.json",
+    "specs/014-t014-application-performance-monitoring/spec.md",
+    "specs/014-t014-application-performance-monitoring/tasks.md",
+    "specs/014-t014-application-performance-monitoring/validation.md",
+    "specs/014-t014-application-performance-monitoring/work-units.json"
+  ],
+  "state": {
+    ".cursor/commands/sindri.amend.md": {
+      "kind": "file",
+      "digest": "8b234a731ab6135f80203347874854d541e2af77180ee95a4096ae81be062281"
+    },
+    ".cursor/commands/sindri.implement.md": {
+      "kind": "file",
+      "digest": "115cd539a81ac8b073ef2c6037be09bb05de68c9b6358a8c3fa09cfd6ef60fa0"
+    },
+    ".cursor/commands/sindri.plan.md": {
+      "kind": "file",
+      "digest": "e45df991036bed410d05560de4ab92174015bb40268c3606dd492f3a29b53c83"
+    },
+    ".cursor/commands/sindri.review.md": {
+      "kind": "file",
+      "digest": "f6c722ab492f8543093f3bc9d597052b2efc9927f232d619a47b0717adaced5e"
+    },
+    ".cursor/commands/sindri.tasks.md": {
+      "kind": "file",
+      "digest": "03c8ca1e0c74d2482f688b9c88f8621118021b08cc9afb42b50e53e4ddba14ad"
+    },
+    ".cursor/commands/sindri.validate.md": {
+      "kind": "file",
+      "digest": "9c945c66d363cc93f7682a911881842498bc31154a09640527829d5c88054179"
+    },
+    ".cursor/rules/sindri-core.mdc": {
+      "kind": "file",
+      "digest": "ac81d7f5d38f4a5180ada90ab0dbd914760400b45031090f60184095bf49332b"
+    },
+    ".sindri/guides/review.md": {
+      "kind": "file",
+      "digest": "779af862dcee65cb0d7d10a8d3a13379129d356bf1f7f3cc3a1158ab7561b61e"
+    },
+    ".sindri/manifest.json": {
+      "kind": "file",
+      "digest": "27deaac37cc710eb6e2c11fc723ce1daa63cdd00740282efd42b8c48cc995251"
+    },
+    "backend/cmd/heimdall/main.go": {
+      "kind": "file",
+      "digest": "b698f7d0f4f484731da9e8c1bfac650f91785e2beb47f2536743e8b13b40884d"
+    },
+    "backend/internal/adapters/inbound/http/errors.go": {
+      "kind": "file",
+      "digest": "b90a67df4ac36168c93a9fdf1e332f89abbe6193da0152bea88acd4d36cdf8a7"
+    },
+    "backend/internal/adapters/inbound/http/openapi_contract_test.go": {
+      "kind": "file",
+      "digest": "4c99936f0cd123ebedc115d4fc817610063f9d57a9bc77883d5c9fc28b742323"
+    },
+    "backend/internal/adapters/inbound/http/server.go": {
+      "kind": "file",
+      "digest": "97b8cf59a87eb64e68bcd61b51fba1dde1c323d727b1a4faf8a0d0a81a9f1dd3"
+    },
+    "backend/internal/adapters/inbound/otlp/decode.go": {
+      "kind": "file",
+      "digest": "6db073c8a53448cdcb918905dc2091a1368c4e68030e612bbc22d423d874ad2d"
+    },
+    "backend/internal/adapters/inbound/otlp/grpc_test.go": {
+      "kind": "file",
+      "digest": "e75b16f5c3d03a53502429dbd3ec40b6919528f08a1045cc4f8c307d5599d776"
+    },
+    "backend/internal/adapters/inbound/otlp/http_test.go": {
+      "kind": "file",
+      "digest": "a4ed1aa7008d1fe040bb1d69671163a07793727dc67de2f617ec237601f5da29"
+    },
+    "backend/internal/adapters/outbound/memory/telemetry_repository.go": {
+      "kind": "file",
+      "digest": "4f10d0519bf3de609fe8f6f5a5076747eeb81a655b6c3c9daa3f9473d4220663"
+    },
+    "backend/internal/adapters/outbound/telemetry/store.go": {
+      "kind": "file",
+      "digest": "db78e3ffae1c7c9501f9ff29e858e82675f4c37d6b62ac18f6abc3158c7ffc83"
+    },
+    "backend/internal/adapters/outbound/telemetry/store_integration_test.go": {
+      "kind": "file",
+      "digest": "ebc0bcfa0cec520db366a624bb4253cb7030b872dae02b93985b8f6e1786ef9c"
+    },
+    "backend/internal/application/ports/telemetry.go": {
+      "kind": "file",
+      "digest": "83105fdc52901edffd90d93fff362fb3405e9789e848ca60478e8b393b431cac"
+    },
+    "backend/internal/application/usecases/telemetry_ingest.go": {
+      "kind": "file",
+      "digest": "b814cebcfbefcce8604e52bc0b0692a507a3bfae74fcf2c12c39913618ff9470"
+    },
+    "backend/internal/application/usecases/telemetry_ingest_test.go": {
+      "kind": "file",
+      "digest": "b3de24ef043f483b2267ee4c8f1a0714a132f6a9774d102aefb8cf6e032815c3"
+    },
+    "backend/internal/domain/telemetry/cardinality.go": {
+      "kind": "file",
+      "digest": "96eaf8268f5873cdcc097eda12df04675374e5d4dece1c97ded28668a4d836ae"
+    },
+    "backend/internal/domain/telemetry/cardinality_test.go": {
+      "kind": "file",
+      "digest": "c538ae75cc2d51d833a1b3e5d1be3baf767684062167d76e484e686267faa089"
+    },
+    "docs/api/openapi.yaml": {
+      "kind": "file",
+      "digest": "017a8d002821385fbcb1c3071b996325b3e36f3f6016ec7b8d1183c2b0193a7f"
+    },
+    "docs/governance/ordered-backlog.md": {
+      "kind": "file",
+      "digest": "bb1a3a6251a7517fd0fc7bd8a2292fa167b3a51a863e2c78d10450c1090cbc7e"
+    },
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md": {
+      "kind": "file",
+      "digest": "f58abd170811144cd9e6fea2222fa2c5c961df7b056dfdd18a74c0f82f6e1777"
+    },
+    "docs/operations/demo-lab.md": {
+      "kind": "file",
+      "digest": "d129060622d33b5b7d4dc412f59b2e90e19ddf963ea25b0afe4842a591dcc03a"
+    },
+    "docs/operations/known-limitations.md": {
+      "kind": "file",
+      "digest": "8db90bb1539a677ddd2f6cddc317bd8abf211e0feea06dd2922a399d0a8a441d"
+    },
+    "docs/roadmap.md": {
+      "kind": "file",
+      "digest": "c7adea16f17268fe3893f88ed2b76ca28800cfdcc8e8ba7c290ef7ca52208b82"
+    },
+    "frontend/playwright.config.ts": {
+      "kind": "file",
+      "digest": "c58b3eafb46d3bd84a9c6cd34ce720f990eb2f09352c337ee77a7c4907042eeb"
+    },
+    "frontend/src/api/client.ts": {
+      "kind": "file",
+      "digest": "3d411e48bc3e52abaa32d6a74ec9dde2f4461d3f393b55726352299a302225e1"
+    },
+    "frontend/src/api/errors.ts": {
+      "kind": "file",
+      "digest": "85314934ebdd403a7838e18923ae06cb0676126a7e4d955525392f6c33f724d9"
+    },
+    "frontend/src/api/queryKeys.ts": {
+      "kind": "file",
+      "digest": "f2b5af522610be918794dd7d09ed9c9ad9c436252dfcaf6c1a35107bd3efb18c"
+    },
+    "frontend/src/api/schemas.ts": {
+      "kind": "file",
+      "digest": "5229d8d3f8c8cac867deb2a20d07ee832de8bd433396da68c1f2b7e3fecfa244"
+    },
+    "frontend/src/components/layout/AppShell.tsx": {
+      "kind": "file",
+      "digest": "9b20277afba960e2f226317821dcf0220d4b324669f569a6be94060796cc8025"
+    },
+    "frontend/src/test/fixtures.ts": {
+      "kind": "file",
+      "digest": "e8c1745a5d23d882423a65e44e52a101c467bb10916eb18fc1c407c5392521f9"
+    },
+    ".cursor/commands/sindri.fix.md": {
+      "kind": "file",
+      "digest": "6914069b037f921a1daca09f5b507f988b15f866ecdbd5375607e5502e4dee50"
+    },
+    ".sindri/workflows/WF-003/change.json": {
+      "kind": "file",
+      "digest": "d6de749b1e8d2b4dc79dc30d0cad4b6765e4fb096577d07a45ec9d3ef7588755"
+    },
+    "backend/internal/adapters/inbound/http/apm.go": {
+      "kind": "file",
+      "digest": "508c12255ef6505f48a338e835ef060621fc2baa1a3508ada80c101bb605489b"
+    },
+    "backend/internal/adapters/inbound/http/apm_test.go": {
+      "kind": "file",
+      "digest": "d455ed8eb6948dd5b66e97efb7d73c29d5fe411e25a95da8162f703a3055a443"
+    },
+    "backend/internal/adapters/inbound/otlp/decode_test.go": {
+      "kind": "file",
+      "digest": "4baaf0a538c7f60be0e690e8b580aff9d42237555bcb7a5cacf0aa927594bf0c"
+    },
+    "backend/internal/adapters/outbound/memory/apm_store.go": {
+      "kind": "file",
+      "digest": "2b4e4433050237549b734e58e1b1157f0ae2e0217fa2011bc4790ab666597a1f"
+    },
+    "backend/internal/adapters/outbound/memory/apm_store_test.go": {
+      "kind": "file",
+      "digest": "8065a96e57bf33e2c76cd91fde9346a4805f3e7527d8e8bfb250fd82041a08d7"
+    },
+    "backend/internal/adapters/outbound/repocontract/apm_store.go": {
+      "kind": "file",
+      "digest": "6380f472ced198ffaae3d80e36d917a93f001c74286d7918397d42ea61f1ddc8"
+    },
+    "backend/internal/adapters/outbound/telemetry/apm_store.go": {
+      "kind": "file",
+      "digest": "2e556208e3235315a5952d4b4df8d7424588b9a46ee47c771eea816ef6d127d1"
+    },
+    "backend/internal/application/ports/apm.go": {
+      "kind": "file",
+      "digest": "872d112de32ea3307aab403a87cdfd9fd49e1431a301d3e22d2e2a06216a3e04"
+    },
+    "backend/internal/application/usecases/apm_query.go": {
+      "kind": "file",
+      "digest": "c3919e178b81e21bc7e0d0448a6328eff1e4ad54cac11fbcff5fd51509c3151d"
+    },
+    "backend/internal/application/usecases/apm_query_test.go": {
+      "kind": "file",
+      "digest": "59ec362d35ce4344ef95721c7a136fae2ff603432c05da9a32ea3ae06973a6eb"
+    },
+    "backend/internal/domain/apm/accumulator.go": {
+      "kind": "file",
+      "digest": "7cd5b23451b9b0458a9b36536acb966c3f7312ea37a61fdd4c6f54c4e5227307"
+    },
+    "backend/internal/domain/apm/accumulator_test.go": {
+      "kind": "file",
+      "digest": "28f9f0f59b76059f05b8b79ccf2ba3e7f88ec6353b587b2ca75cea9485028698"
+    },
+    "backend/internal/domain/apm/histogram.go": {
+      "kind": "file",
+      "digest": "1ae30244f0e0e5959127fc0d526d3493c1e957e6b30b58ecd42bbbe7aa791430"
+    },
+    "backend/internal/domain/apm/histogram_test.go": {
+      "kind": "file",
+      "digest": "37f8e32ee2ff4f8dcac5cf342f0ca7b35a89a5d6f12316939a5094c323c44879"
+    },
+    "backend/internal/domain/apm/red.go": {
+      "kind": "file",
+      "digest": "2ed918253a415473855d80f7aa3c96801b2ad2dce1198a17e51a2eeacf60ae9f"
+    },
+    "backend/internal/domain/apm/red_test.go": {
+      "kind": "file",
+      "digest": "862a3e127a6e8da9a5146088e017a3e7f72f1e8ac426a37a5177f797134ba262"
+    },
+    "backend/internal/domain/apm/views.go": {
+      "kind": "file",
+      "digest": "f7fda3bab0a761a4db499126e67b8f0790567a958c77d9d49387f55421f09c3f"
+    },
+    "backend/internal/domain/apm/views_test.go": {
+      "kind": "file",
+      "digest": "31768fc252b61d18849dc4c7d77d2f00ddddbf5a2042863b3e6e4ee67c30b0d3"
+    },
+    "backend/internal/domain/telemetry/sanitize.go": {
+      "kind": "file",
+      "digest": "3c94affa5d8a7ce8c2f8b9788e068521ce4c0ada916b4d434ca1c7da5c004a47"
+    },
+    "backend/internal/domain/telemetry/sanitize_test.go": {
+      "kind": "file",
+      "digest": "e378248557b3090778246ad42c86b8e1ebc1a283412f6104d1ab4710ca416fa9"
+    },
+    "docs/adr/0015-apm-read-model.md": {
+      "kind": "file",
+      "digest": "503e6f0f4180ea03289d86ce79debf0b1da731d2228e3eb550a8bcf3ae491c13"
+    },
+    "docs/operations/t014-ac-evidence.md": {
+      "kind": "file",
+      "digest": "1c6a7fa9e3124ea49ca2d7cbd820820cbf5ee4589b27168239d6d954c12179d2"
+    },
+    "frontend/app/(console)/apm/page.tsx": {
+      "kind": "file",
+      "digest": "742f052c41622c3aca8ebaf973ecaa3a7a7c17a288f9a0ee8aab80c574112fc9"
+    },
+    "frontend/app/(console)/apm/service/page.tsx": {
+      "kind": "file",
+      "digest": "199677df11c17f1e8dde6ec63971dca0ea57b71c30041e863a5394c6f384fe63"
+    },
+    "frontend/e2e/apm.spec.ts": {
+      "kind": "file",
+      "digest": "e0a8c1f51c69f41984cf5f326928c9a9410ab978966f2ae5fb8e355ba3909272"
+    },
+    "frontend/src/features/apm/ApmPage.test.tsx": {
+      "kind": "file",
+      "digest": "6e1e90892e519f54aa151d5f851f6f1f0e2e4514b247897214900764b6eecdf4"
+    },
+    "frontend/src/features/apm/ApmPage.tsx": {
+      "kind": "file",
+      "digest": "6037e6604827bd71cbb084b032ef5937a8440ea2e654247f5d2a5d04aa20f799"
+    },
+    "frontend/src/features/apm/ApmValue.tsx": {
+      "kind": "file",
+      "digest": "f559314c4caf1e5d8bb20c19907830958d8a73bdce712a4da08b42d0732d58a5"
+    },
+    "frontend/src/features/apm/DatabaseView.tsx": {
+      "kind": "file",
+      "digest": "7834e49b4aa6709ead28d901e5dd22066017f91527b913ad9d2ef4b64cf6068a"
+    },
+    "frontend/src/features/apm/ExceptionsView.tsx": {
+      "kind": "file",
+      "digest": "267de99319ce7b24cf18cf2333f523f2253379e7ab8392dd80336011ce99b5e6"
+    },
+    "frontend/src/features/apm/RedCharts.tsx": {
+      "kind": "file",
+      "digest": "284a6b55c541d97c0d2028ef6a3c59051d0f9ff2b5b94c81509dd5c5c56f0a9c"
+    },
+    "frontend/src/features/apm/RuntimeView.tsx": {
+      "kind": "file",
+      "digest": "049b2a83397b4d0ae2dae81f26e28057a27ebdfaa61a947829f4596b1f3108da"
+    },
+    "frontend/src/features/apm/ServiceDetail.test.tsx": {
+      "kind": "file",
+      "digest": "747fcc37dca03999ee18255c98efd9235aea40c5ce3527424532ab6878b03218"
+    },
+    "frontend/src/features/apm/ServiceDetail.tsx": {
+      "kind": "file",
+      "digest": "df2474e87b7de0dc056ae76a516ee7716c767107cf6d8f59d746a593c1e87157"
+    },
+    "frontend/src/features/apm/TraceSamples.tsx": {
+      "kind": "file",
+      "digest": "a7795fba8383a8eb25902c4b85bbb2e7a5a5d6b89c2c590dda357eea2e3871ed"
+    },
+    "frontend/src/features/apm/Views.test.tsx": {
+      "kind": "file",
+      "digest": "13cfdc5117d6d8a3b7283a7f85c04199a4befa5cc34ea094f1d269b3e08d1e7a"
+    },
+    "frontend/src/features/apm/hooks.ts": {
+      "kind": "file",
+      "digest": "81249fcb0235ebb1b6457be0665226a744c64ffe712fc7fc87e09c0147ce6035"
+    },
+    "infrastructure/local/demo/apm-demo.sh": {
+      "kind": "file",
+      "digest": "4344fd4de568d38a5ddc25a93b5fcd346cea5b7a3f6381fad888365862237d7f"
+    },
+    "infrastructure/local/docker-compose.apm.yml": {
+      "kind": "file",
+      "digest": "f733cf8277ed42fa931f7ffa51228dfe6af30cf2f7f1b22898e2680fb6496978"
+    },
+    "infrastructure/local/telemetry/apm-go/Dockerfile": {
+      "kind": "file",
+      "digest": "e3f5f3b24da932040f54ac479cb1f67419669d858d6a49a2cb1f144a963803c1"
+    },
+    "infrastructure/local/telemetry/apm-go/go.mod": {
+      "kind": "file",
+      "digest": "92cf900954f52a00f6b3922ba592fa107f685dc46010cea86eef112e0e8b9f2a"
+    },
+    "infrastructure/local/telemetry/apm-go/go.sum": {
+      "kind": "file",
+      "digest": "2b859218f8fc31b0fcb6afcec0e3fcd8b770846229cff6711192b0ce1e8c90fb"
+    },
+    "infrastructure/local/telemetry/apm-go/main.go": {
+      "kind": "file",
+      "digest": "f1b90fca842c4b7b12a42f679d1fd267a4406e520d9c97e121e4d5158f28739c"
+    },
+    "infrastructure/local/telemetry/apm-go/main_test.go": {
+      "kind": "file",
+      "digest": "15c2629472a1af3a2588ceb5550d972620abc7feb5fd45c7eeab0841cd3a7b98"
+    },
+    "infrastructure/local/telemetry/apm-java/Dockerfile": {
+      "kind": "file",
+      "digest": "42453a1a1be7822f1b5dc927cc58a5abf5747014a9c597f2b08678cdc48898ce"
+    },
+    "infrastructure/local/telemetry/apm-java/pom.xml": {
+      "kind": "file",
+      "digest": "2f876d74530c0c449b75a8c33d0e29edd464544f8379e0d3b4356fd76d7c1397"
+    },
+    "infrastructure/local/telemetry/apm-java/src/main/java/demo/apm/Application.java": {
+      "kind": "file",
+      "digest": "9841ef90248795818651f9f19762ff74c5f81c155a8a6140e3f04b7970a3a500"
+    },
+    "infrastructure/local/telemetry/apm-java/src/main/resources/application.properties": {
+      "kind": "file",
+      "digest": "aa2d44f5e346b1d6a4a6c1fb6cb6ef1ee3692d9d66293778b62f02e4a783d922"
+    },
+    "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java": {
+      "kind": "file",
+      "digest": "08d2eb64db51d6782525524849c113b5f7b45c850651158763a640c2e1689889"
+    },
+    "specs/014-t014-application-performance-monitoring/acceptance.json": {
+      "kind": "file",
+      "digest": "1b8faeb50bb8ad4e3ba63e94fb4faecbc0cf1cf0004b4382cd9c82784a771f96"
+    },
+    "specs/014-t014-application-performance-monitoring/checklist.md": {
+      "kind": "file",
+      "digest": "b78f5c0371d2cabc8ea85cd1a9b9e60e5441778bacd18a6e18025b6899b6f5ea"
+    },
+    "specs/014-t014-application-performance-monitoring/contracts/apm-api.md": {
+      "kind": "file",
+      "digest": "434e8db3b79b848bb688edb9d8e94474d54a1ff9f4b6d494c25e8c33fbbc1c7c"
+    },
+    "specs/014-t014-application-performance-monitoring/data-model.md": {
+      "kind": "file",
+      "digest": "95baedb1c5d350565dfdaf7ef3d182d044d64e10205afacd60244106bbda30c4"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-001.baseline.json": {
+      "kind": "file",
+      "digest": "229aad962c18f7e200beb14cee0a776a02d0eadc121d26eeca1959f3089cd230"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-001.json": {
+      "kind": "file",
+      "digest": "97db440ec2a9dd8b131f9c0b44432c629b754ad7313aade1cfec48de1c6b7695"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-002.baseline.json": {
+      "kind": "file",
+      "digest": "554a177d9e98e4d2eb3d8c88834f7afcd2e9ff2325e1fd00042f995184159ad7"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-002.json": {
+      "kind": "file",
+      "digest": "ca804b25fb18ced0c71b6d22d9c758b049ee9fa8618ed008259c6dbe66dc9566"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-004.baseline.json": {
+      "kind": "file",
+      "digest": "4d967aaf2f87f2b595ba5490a5dc330e046598e95fc01921c4dcb400e9f54745"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-004.json": {
+      "kind": "file",
+      "digest": "0631e7f85511815fc4fdffaff8a4df1eb4842d55f2896d9b7e69640b30925eae"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-005.baseline.json": {
+      "kind": "file",
+      "digest": "c0c129d92b990cc2185cd0315636081da3b4989477878168b7d3c19c39b1c3ee"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-005.json": {
+      "kind": "file",
+      "digest": "3d6efd08ff96d27b4d8cb9a2ba0c3769bb43e39c269ff171a39e42cbf3a8ce17"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-006.baseline.json": {
+      "kind": "file",
+      "digest": "28350a9bf5b4f79170a33993206f04672f810db817144a9340e580089488b546"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-006.json": {
+      "kind": "file",
+      "digest": "cb00e950f330b409b5f94376f4ece41c56932869858722291e7fad8ff3ecdb9a"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-008.baseline.json": {
+      "kind": "file",
+      "digest": "425ea504ee9a078af652e6230f953f07d822eaf4321eab619d25acd3199a41b1"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-008.json": {
+      "kind": "file",
+      "digest": "55747aa257f5ef868200500e8b7063f19e809d7702b116df4490bb11770c4b81"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-009.baseline.json": {
+      "kind": "file",
+      "digest": "80152e5535d8362a30eacf6a888b1e3a2a21bf2f9cb3adab3bde40aac11d9aa6"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-009.json": {
+      "kind": "file",
+      "digest": "28b45a55b54a44055af961a545ac21add98f02fdde42b5799caf90624c06e9f4"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-010.baseline.json": {
+      "kind": "file",
+      "digest": "efa63a64c9dded9c7b75955b159d15a19abe00251a5c693726942e0c09592979"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-010.json": {
+      "kind": "file",
+      "digest": "1bd898740506762802e62a574f53fe8cbac0479370d11df9714db751efc5c15b"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-011.baseline.json": {
+      "kind": "file",
+      "digest": "aa2ab696992782b7711aa0f18bd87909b9c58308d6936b094c5f3dca8cb15f61"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-011.json": {
+      "kind": "file",
+      "digest": "7624faad3e1dc87f59b541af8314e02857edfd1969f84aad19156d3f0ba5c0e4"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-012.baseline.json": {
+      "kind": "file",
+      "digest": "68eb43f994bf1dceabc0f2dca989e90decf1bb578f370b40afe68c38823f7db9"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-012.json": {
+      "kind": "file",
+      "digest": "1fc173b2468dc9a264883c437693ecabacc003e1836a261d6b5ed9f21ecc2d39"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-013.baseline.json": {
+      "kind": "file",
+      "digest": "0fe6271048f0ff1bf2e740edae5d38e399124546b01101922750b4a153778310"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/FX-013.json": {
+      "kind": "file",
+      "digest": "1336d3098501cd05825e9adfd25164ed7b75f7f66891943049eaeab4747695e1"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/WU-001.baseline.json": {
+      "kind": "file",
+      "digest": "6926071d04eddaef5dfe63ea159eaa75abb41c5efeb5aa7cbb51b9ce704ca3b0"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/WU-001.json": {
+      "kind": "file",
+      "digest": "30c1b5845517d64aca45a1b6ba09cd52e13ab9aac5c5b1f499f93e429127ed9d"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/WU-002.baseline.json": {
+      "kind": "file",
+      "digest": "d0df2f39f64f946af90b87f1cc8173afb90e2668d3c24c414dd36ead36900fdd"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/WU-002.json": {
+      "kind": "file",
+      "digest": "e1b393d5b5016f34d076623a2af34e293138091df7259e4c54fa2194b8da5790"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/WU-003.baseline.json": {
+      "kind": "file",
+      "digest": "f7b228e3b9b9ad1a3c76b8a831d48fb59fa64094bd90f9a4e02dd3e198e1fc24"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/WU-003.json": {
+      "kind": "file",
+      "digest": "b8dbba40d06fce69ac82145f1aa742831d6b4c938489da03d909f751683023a5"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/WU-004.baseline.json": {
+      "kind": "file",
+      "digest": "90d1977c165110a29a5d92381bef9f0804f2cdcf66b894e82c0856b1182b96b9"
+    },
+    "specs/014-t014-application-performance-monitoring/evidence/WU-004.json": {
+      "kind": "file",
+      "digest": "36cc8cf0f7623593e57400d3b488da84c5c642080afad6541a97b8e09c3d51e2"
+    },
+    "specs/014-t014-application-performance-monitoring/plan.md": {
+      "kind": "file",
+      "digest": "6989b95db994f4f13709540f81fdc4ed16ba039b1c57ee2758f561b536b8b59f"
+    },
+    "specs/014-t014-application-performance-monitoring/repairs.json": {
+      "kind": "file",
+      "digest": "c92e72c23d66fe9fd6224c67fa105be2509b129fab8075ad3baa64c15722ad46"
+    },
+    "specs/014-t014-application-performance-monitoring/review.md": {
+      "kind": "file",
+      "digest": "aca1bfa695b5219fd0a9992b00e8df59f686c3ef4db8f7bee2e17b3457f11ac3"
+    },
+    "specs/014-t014-application-performance-monitoring/scenarios.json": {
+      "kind": "file",
+      "digest": "224c6e2fd29ca21404a7f7068d8d8f2509e6116d45a68dc9aa9ea9118050ea18"
+    },
+    "specs/014-t014-application-performance-monitoring/spec.md": {
+      "kind": "file",
+      "digest": "bfb7c637c21adeda5b09e4bd6243a8f0a2fcecae0bf49a506c879b2064734e73"
+    },
+    "specs/014-t014-application-performance-monitoring/tasks.md": {
+      "kind": "file",
+      "digest": "a8ef9939aeb0f1cb586bfc0acd1cc79656609ba275fdbbf1a0fdc3e780f5c9e8"
+    },
+    "specs/014-t014-application-performance-monitoring/validation.md": {
+      "kind": "file",
+      "digest": "38897601cf6046d90c23346e47580c70fd896135f5cc7ea6a825102be511020e"
+    },
+    "specs/014-t014-application-performance-monitoring/work-units.json": {
+      "kind": "file",
+      "digest": "dbae983348bbf50b834af9e90641db73084eeb4970c2b2aa7238f208545d6287"
+    }
+  }
+}

@@ -4,6 +4,14 @@ import {
   agentListSchema,
   agentSchema,
   apiErrorBodySchema,
+  apmDatabaseSchema,
+  apmEndpointsSchema,
+  apmExceptionsSchema,
+  apmRedSchema,
+  apmRuntimeSchema,
+  apmSamplesSchema,
+  apmServicesSchema,
+  apmTraceSchema,
   checkListSchema,
   enrollmentSchema,
   incidentDetailSchema,
@@ -16,6 +24,7 @@ import {
   overviewSchema,
   secretListSchema,
   secretSchema,
+  type ApmService,
   type IncidentStatusFilter,
   type MonitorInput,
   type MonitorPatch,
@@ -34,6 +43,19 @@ export interface CheckRange extends PageParams {
   from?: string;
   to?: string;
   locationId?: string;
+}
+
+export interface ApmRange {
+  from: string;
+  to: string;
+}
+
+export interface ApmSelection {
+  service: string;
+  namespace: string;
+  environment: string;
+  method?: string;
+  route?: string;
 }
 
 const EXPECTED_OWNER_HEADER = "X-Heimdall-Expected-Owner";
@@ -128,8 +150,45 @@ export function createApiClient(ownerId: string, fetchImpl: typeof fetch = (...a
   const agent = agentSchema.refine(owned);
   const monitor = monitorSchema.refine(owned);
 
+  const apmSelected = (selection: ApmSelection) => (body: { service: ApmService }) =>
+    body.service.name === selection.service &&
+    body.service.namespace === selection.namespace &&
+    body.service.environment === selection.environment;
+  const apmQuery = (selection: ApmSelection, range: ApmRange) => {
+    const text = query({
+      from: range.from,
+      to: range.to,
+      service: selection.service,
+      namespace: selection.namespace,
+      environment: selection.environment,
+      route: selection.route,
+    });
+    // "method=" selects endpoints without a method; no parameter selects all.
+    return selection.method === undefined ? text : `${text}&method=${enc(selection.method)}`;
+  };
+
   return {
     ownerId,
+    getApmServices: (range: ApmRange, cursor: string, signal?: AbortSignal) =>
+      request(apmServicesSchema, `/apm/services${query({ from: range.from, to: range.to, cursor })}`, { signal }),
+    getApmEndpoints: (selection: ApmSelection, range: ApmRange, signal?: AbortSignal) =>
+      request(
+        apmEndpointsSchema.refine(apmSelected(selection)),
+        `/apm/endpoints${apmQuery({ ...selection, method: undefined, route: undefined }, range)}`,
+        { signal },
+      ),
+    getApmRed: (selection: ApmSelection, range: ApmRange, signal?: AbortSignal) =>
+      request(apmRedSchema.refine(apmSelected(selection)), `/apm/red${apmQuery(selection, range)}`, { signal }),
+    getApmSamples: (selection: ApmSelection, range: ApmRange, signal?: AbortSignal) =>
+      request(apmSamplesSchema.refine(apmSelected(selection)), `/apm/traces${apmQuery(selection, range)}`, { signal }),
+    getApmRuntime: (selection: ApmSelection, range: ApmRange, signal?: AbortSignal) =>
+      request(apmRuntimeSchema.refine(apmSelected(selection)), `/apm/runtime${apmQuery(selection, range)}`, { signal }),
+    getApmExceptions: (selection: ApmSelection, range: ApmRange, signal?: AbortSignal) =>
+      request(apmExceptionsSchema.refine(apmSelected(selection)), `/apm/exceptions${apmQuery(selection, range)}`, { signal }),
+    getApmDatabase: (selection: ApmSelection, range: ApmRange, signal?: AbortSignal) =>
+      request(apmDatabaseSchema.refine(apmSelected(selection)), `/apm/database${apmQuery(selection, range)}`, { signal }),
+    getApmTrace: (traceId: string, signal?: AbortSignal) =>
+      request(apmTraceSchema.refine((t) => t.traceId === traceId), `/apm/traces/${enc(traceId)}`, { signal }),
     memberships: (signal?: AbortSignal) => request(membershipSchema, "/me", { signal }),
     listAgents: (p: PageParams = {}, signal?: AbortSignal) =>
       request(

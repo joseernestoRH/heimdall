@@ -1,8 +1,10 @@
 package telemetry
 
 import (
+	"strconv"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestForbiddenMetricLabel(t *testing.T) {
@@ -113,6 +115,98 @@ func TestSeriesBudgetRepeatDoesNotConsumeCapacity(t *testing.T) {
 	if err := budget.Commit(reservation); err != nil {
 		t.Fatal(err)
 	}
+}
+
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// US1.12
+func TestSeriesBudgetReleasesSeriesIdleForOneHour(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)}
+	budget := NewSeriesBudget(2).WithClock(clock.Now)
+	if err := budget.Allow("owner-a", "old"); err != nil {
+		t.Fatal(err)
+	}
+	clock.advance(30 * time.Minute)
+	if err := budget.Allow("owner-a", "active"); err != nil {
+		t.Fatal(err)
+	}
+	clock.advance(29 * time.Minute)
+	if err := budget.Allow("owner-a", "new"); err == nil {
+		t.Fatal("released a series before one hour")
+	}
+	clock.advance(time.Minute)
+	if err := budget.Allow("owner-a", "new"); err != nil {
+		t.Fatalf("idle series not released: %v", err)
+	}
+	if err := budget.Allow("owner-a", "extra"); err == nil {
+		t.Fatal("series beyond the limit accepted while the others are recent")
+	}
+}
+
+func TestSeriesBudgetNeverReleasesASeriesInFlight(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)}
+	budget := NewSeriesBudget(1).WithClock(clock.Now)
+	if err := budget.Allow("owner-a", "a"); err != nil {
+		t.Fatal(err)
+	}
+	clock.advance(2 * time.Hour)
+	// An ingest holds the committed series while it writes.
+	held, err := budget.Reserve("owner-a", []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := budget.Reserve("owner-a", []string{"b"}); err == nil {
+		t.Fatal("expiry released a series held by an ingest")
+	}
+	if err := budget.Commit(held); err != nil {
+		t.Fatal(err)
+	}
+	if err := budget.Allow("owner-a", "b"); err == nil {
+		t.Fatal("commit must refresh the last seen time")
+	}
+}
+
+func TestSeriesBudgetConcurrentExpiryCannotExceedMax(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)}
+	budget := NewSeriesBudget(4).WithClock(clock.Now)
+	var wg sync.WaitGroup
+	for worker := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 200 {
+				clock.advance(time.Minute)
+				reservation, err := budget.Reserve("owner-a", []string{strconv.Itoa((worker + i) % 12)})
+				if err != nil {
+					continue
+				}
+				if used := budget.used("owner-a"); used > 4 {
+					t.Errorf("used=%d", used)
+				}
+				if i%2 == 0 {
+					_ = budget.Commit(reservation)
+				} else {
+					_ = budget.Rollback(reservation)
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func TestSeriesBudgetConcurrentReserveCannotExceedMax(t *testing.T) {

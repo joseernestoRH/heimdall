@@ -1,0 +1,111 @@
+{
+  "changed": [
+    ".cursor/commands/sindri.amend.md",
+    ".cursor/commands/sindri.implement.md",
+    ".cursor/commands/sindri.plan.md",
+    ".cursor/commands/sindri.review.md",
+    ".cursor/commands/sindri.tasks.md",
+    ".cursor/commands/sindri.validate.md",
+    ".cursor/rules/sindri-core.mdc",
+    ".sindri/guides/review.md",
+    ".sindri/manifest.json",
+    "docs/governance/ordered-backlog.md",
+    "docs/roadmap.md",
+    ".cursor/commands/sindri.fix.md",
+    ".sindri/workflows/WF-003/change.json",
+    "specs/014-t014-application-performance-monitoring/checklist.md",
+    "specs/014-t014-application-performance-monitoring/contracts/apm-api.md",
+    "specs/014-t014-application-performance-monitoring/data-model.md",
+    "specs/014-t014-application-performance-monitoring/plan.md",
+    "specs/014-t014-application-performance-monitoring/scenarios.json",
+    "specs/014-t014-application-performance-monitoring/spec.md",
+    "specs/014-t014-application-performance-monitoring/tasks.md",
+    "specs/014-t014-application-performance-monitoring/work-units.json"
+  ],
+  "state": {
+    ".cursor/commands/sindri.amend.md": {
+      "kind": "file",
+      "digest": "8b234a731ab6135f80203347874854d541e2af77180ee95a4096ae81be062281"
+    },
+    ".cursor/commands/sindri.implement.md": {
+      "kind": "file",
+      "digest": "115cd539a81ac8b073ef2c6037be09bb05de68c9b6358a8c3fa09cfd6ef60fa0"
+    },
+    ".cursor/commands/sindri.plan.md": {
+      "kind": "file",
+      "digest": "e45df991036bed410d05560de4ab92174015bb40268c3606dd492f3a29b53c83"
+    },
+    ".cursor/commands/sindri.review.md": {
+      "kind": "file",
+      "digest": "f6c722ab492f8543093f3bc9d597052b2efc9927f232d619a47b0717adaced5e"
+    },
+    ".cursor/commands/sindri.tasks.md": {
+      "kind": "file",
+      "digest": "03c8ca1e0c74d2482f688b9c88f8621118021b08cc9afb42b50e53e4ddba14ad"
+    },
+    ".cursor/commands/sindri.validate.md": {
+      "kind": "file",
+      "digest": "9c945c66d363cc93f7682a911881842498bc31154a09640527829d5c88054179"
+    },
+    ".cursor/rules/sindri-core.mdc": {
+      "kind": "file",
+      "digest": "ac81d7f5d38f4a5180ada90ab0dbd914760400b45031090f60184095bf49332b"
+    },
+    ".sindri/guides/review.md": {
+      "kind": "file",
+      "digest": "779af862dcee65cb0d7d10a8d3a13379129d356bf1f7f3cc3a1158ab7561b61e"
+    },
+    ".sindri/manifest.json": {
+      "kind": "file",
+      "digest": "27deaac37cc710eb6e2c11fc723ce1daa63cdd00740282efd42b8c48cc995251"
+    },
+    "docs/governance/ordered-backlog.md": {
+      "kind": "file",
+      "digest": "4c5436395ede815521dfb9e11c67f671a1975a96b693388f2bf5f97b5488d5cb"
+    },
+    "docs/roadmap.md": {
+      "kind": "file",
+      "digest": "88a041b1e496550913f86e566dde25da730433935634a29fb8be8d71b83a3082"
+    },
+    ".cursor/commands/sindri.fix.md": {
+      "kind": "file",
+      "digest": "6914069b037f921a1daca09f5b507f988b15f866ecdbd5375607e5502e4dee50"
+    },
+    ".sindri/workflows/WF-003/change.json": {
+      "kind": "file",
+      "digest": "d6de749b1e8d2b4dc79dc30d0cad4b6765e4fb096577d07a45ec9d3ef7588755"
+    },
+    "specs/014-t014-application-performance-monitoring/checklist.md": {
+      "kind": "file",
+      "digest": "b78f5c0371d2cabc8ea85cd1a9b9e60e5441778bacd18a6e18025b6899b6f5ea"
+    },
+    "specs/014-t014-application-performance-monitoring/contracts/apm-api.md": {
+      "kind": "file",
+      "digest": "b6402ec8bfb46893360e4ddc11333e80a5f2cac73ebf6700730def62dcd38336"
+    },
+    "specs/014-t014-application-performance-monitoring/data-model.md": {
+      "kind": "file",
+      "digest": "8e28ff00a98494fcfbaacb70db7d9e461525bb42cc5ff83b3e74c9416f9e9ba8"
+    },
+    "specs/014-t014-application-performance-monitoring/plan.md": {
+      "kind": "file",
+      "digest": "f88d31289a533bbc342db523ce3efe43c04c2d8ebc80994477b4547400ac0b85"
+    },
+    "specs/014-t014-application-performance-monitoring/scenarios.json": {
+      "kind": "file",
+      "digest": "77487dde87e2b3ec1b893dd1b3950b9b0162465b81c9eb2f8837f560d6ba3e66"
+    },
+    "specs/014-t014-application-performance-monitoring/spec.md": {
+      "kind": "file",
+      "digest": "2dead86c056b83173f7def2c42891ed3d6c71817583d32cac37ba0a1ec6f66eb"
+    },
+    "specs/014-t014-application-performance-monitoring/tasks.md": {
+      "kind": "file",
+      "digest": "c2f38f8cf5a9021fb221c5038977299fed37335b84d76a713ea8e1a87a2632f0"
+    },
+    "specs/014-t014-application-performance-monitoring/work-units.json": {
+      "kind": "file",
+      "digest": "d0faae2f2d47d3f484ebf42068255b7ebcf7537070d998b11767f4cfa86ad010"
+    }
+  }
+}

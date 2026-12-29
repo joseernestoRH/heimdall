@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -46,7 +47,60 @@ type recordRow struct {
 	Body        string            `json:"body"`
 	MetricValue *float64          `json:"metric_value,omitempty"`
 	BatchID     string            `json:"batch_id,omitempty"`
+
+	SeriesID         string    `json:"series_id,omitempty"`
+	SourceID         string    `json:"source_id,omitempty"`
+	ServiceNamespace string    `json:"service_namespace,omitempty"`
+	Environment      string    `json:"environment,omitempty"`
+	MetricType       string    `json:"metric_type,omitempty"`
+	Temporality      string    `json:"temporality,omitempty"`
+	Monotonic        bool      `json:"is_monotonic,omitempty"`
+	Unit             string    `json:"unit,omitempty"`
+	StartTime        string    `json:"start_ts,omitempty"`
+	PointCount       uint64    `json:"point_count,omitempty"`
+	PointSum         *float64  `json:"point_sum,omitempty"`
+	ExplicitBounds   []float64 `json:"explicit_bounds,omitempty"`
+	BucketCounts     []uint64  `json:"bucket_counts,omitempty"`
+	PointState       string    `json:"point_state,omitempty"`
+	Sanitized        bool      `json:"sanitized,omitempty"`
+
+	EndTime      string `json:"end_ts,omitempty"`
+	SpanKind     string `json:"span_kind,omitempty"`
+	StatusCode   string `json:"status_code,omitempty"`
+	ParentSpanID string `json:"parent_span_id,omitempty"`
+
+	ExceptionTypes    []string `json:"exception_types,omitempty"`
+	ExceptionMessages []string `json:"exception_messages,omitempty"`
+	ExceptionStacks   []string `json:"exception_stacks,omitempty"`
 }
+
+// apmSchema adds the APM columns. Each has a default, so a process without this
+// change keeps inserting and reading the table.
+const apmSchema = `ALTER TABLE heimdall.telemetry_records
+	ADD COLUMN IF NOT EXISTS series_id String,
+	ADD COLUMN IF NOT EXISTS source_id String,
+	ADD COLUMN IF NOT EXISTS service_namespace String,
+	ADD COLUMN IF NOT EXISTS environment String,
+	ADD COLUMN IF NOT EXISTS metric_type LowCardinality(String),
+	ADD COLUMN IF NOT EXISTS temporality LowCardinality(String),
+	ADD COLUMN IF NOT EXISTS is_monotonic Bool,
+	ADD COLUMN IF NOT EXISTS unit String,
+	ADD COLUMN IF NOT EXISTS start_ts DateTime64(9),
+	ADD COLUMN IF NOT EXISTS point_count UInt64,
+	ADD COLUMN IF NOT EXISTS point_sum Nullable(Float64),
+	ADD COLUMN IF NOT EXISTS explicit_bounds Array(Float64),
+	ADD COLUMN IF NOT EXISTS bucket_counts Array(UInt64),
+	ADD COLUMN IF NOT EXISTS point_state LowCardinality(String),
+	ADD COLUMN IF NOT EXISTS sanitized Bool,
+	ADD COLUMN IF NOT EXISTS end_ts DateTime64(9),
+	ADD COLUMN IF NOT EXISTS span_kind LowCardinality(String),
+	ADD COLUMN IF NOT EXISTS status_code LowCardinality(String),
+	ADD COLUMN IF NOT EXISTS parent_span_id String,
+	ADD COLUMN IF NOT EXISTS exception_types Array(String),
+	ADD COLUMN IF NOT EXISTS exception_messages Array(String),
+	ADD COLUMN IF NOT EXISTS exception_stacks Array(String),
+	ADD INDEX IF NOT EXISTS idx_ts ts TYPE minmax GRANULARITY 1,
+	ADD INDEX IF NOT EXISTS idx_body body TYPE set(100) GRANULARITY 4`
 
 // Open constructs a ClickHouse telemetry store.
 func Open(cfg Config) (*Store, error) {
@@ -99,6 +153,9 @@ func (s *Store) EnsureSchema(ctx context.Context) error {
 		return err
 	}
 	if _, err := s.query(ctx, `ALTER TABLE heimdall.telemetry_records MODIFY SETTING non_replicated_deduplication_window = 1000`, nil); err != nil {
+		return err
+	}
+	if _, err := s.query(ctx, apmSchema, nil); err != nil {
 		return err
 	}
 	_, err := s.query(ctx, `ALTER TABLE heimdall.telemetry_records MODIFY TTL `+ttl, nil)
@@ -155,8 +212,33 @@ func (s *Store) WriteBatch(ctx context.Context, recs []ports.Record) error {
 			OwnerID: rec.OwnerID, Signal: rec.Signal, ServiceName: rec.ServiceName,
 			TraceID: rec.TraceID, SpanID: rec.SpanID, Timestamp: rec.Timestamp.UTC().Format("2006-01-02 15:04:05.000000000"),
 			Attributes: rec.Attributes, Body: rec.Body, BatchID: rec.BatchID,
+			ServiceNamespace: rec.ServiceNamespace, Environment: rec.Environment, Sanitized: rec.Sanitized,
 		}
-		if rec.HasMetricValue {
+		if m := rec.Metric; m != nil {
+			row.SeriesID, row.SourceID, row.MetricType = m.SeriesID, m.SourceID, m.Type
+			row.Temporality, row.Monotonic, row.Unit = string(m.Temporality), m.Monotonic, m.Unit
+			row.PointCount, row.ExplicitBounds, row.BucketCounts = m.Count, m.Bounds, m.Counts
+			row.PointState = string(m.State)
+			if !m.StartTime.IsZero() {
+				row.StartTime = m.StartTime.UTC().Format(chTimeLayout)
+			}
+			if m.HasSum {
+				sum := m.Sum
+				row.PointSum = &sum
+			}
+		}
+		if span := rec.Span; span != nil {
+			row.SpanKind, row.StatusCode, row.ParentSpanID = span.Kind, span.Status, span.ParentID
+			if !span.End.IsZero() {
+				row.EndTime = span.End.UTC().Format(chTimeLayout)
+			}
+			for _, e := range span.Exceptions {
+				row.ExceptionTypes = append(row.ExceptionTypes, e.Type)
+				row.ExceptionMessages = append(row.ExceptionMessages, e.Message)
+				row.ExceptionStacks = append(row.ExceptionStacks, e.Stack)
+			}
+		}
+		if rec.HasMetricValue && !math.IsNaN(rec.MetricValue) && !math.IsInf(rec.MetricValue, 0) {
 			value := rec.MetricValue
 			row.MetricValue = &value
 		}

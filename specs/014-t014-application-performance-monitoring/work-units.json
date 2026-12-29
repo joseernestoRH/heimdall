@@ -1,0 +1,928 @@
+{
+  "work_units": [
+    {
+      "id": "WU-001",
+      "title": "Backend APM foundations and RED metrics",
+      "module": "backend",
+      "tasks": [
+        "T001",
+        "T002",
+        "T003",
+        "T004",
+        "T005",
+        "T006",
+        "T007",
+        "T008",
+        "T009",
+        "T010",
+        "T011",
+        "T012"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-003",
+        "FR-004",
+        "FR-005",
+        "FR-006",
+        "FR-007",
+        "FR-008",
+        "FR-013",
+        "FR-014",
+        "FR-015",
+        "NFR-001",
+        "NFR-002",
+        "NFR-003",
+        "NFR-004",
+        "NFR-005",
+        "NFR-007",
+        "NFR-008",
+        "NFR-009"
+      ],
+      "depends_on": [],
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/red.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/apm/histogram.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/apm/red_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/apm/histogram_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/sanitize.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/sanitize_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/ports/apm.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/apm_store.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/apm_store.go",
+          "action": "create"
+        },
+        {
+          "path": "docs/adr/0015-apm-read-model.md",
+          "action": "create"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/cardinality.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/cardinality_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/ports/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/grpc_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/errors.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/cmd/heimdall/main.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Test-first domain rules",
+        "Additive columns only",
+        "No new backend dependency"
+      ],
+      "acceptance": [
+        "US1 scenarios 1 to 15 pass",
+        "Memory and ClickHouse adapters pass the same contract suite",
+        "A foreign service returns the same response as a missing one and a foreign cursor is refused",
+        "A fifth concurrent query gets 429, a 5 s deadline or cancellation frees the slot, more than 500,000 points gets 422 and a mid-stream store error returns no numbers",
+        "Expiry during an ingest that holds a committed series never exceeds the series limit under -race",
+        "The T013 column set still writes and reads on the new ClickHouse schema",
+        "OTLP JSON and protobuf give the same stored values for every attribute kind, including integers, and non-finite numbers do not fail the batch"
+      ],
+      "tests": [
+        "backend/internal/domain/apm/red_test.go",
+        "backend/internal/domain/apm/histogram_test.go",
+        "backend/internal/domain/apm/accumulator_test.go",
+        "backend/internal/domain/telemetry/sanitize_test.go",
+        "backend/internal/domain/telemetry/cardinality_test.go",
+        "backend/internal/adapters/inbound/otlp/decode_test.go",
+        "backend/internal/adapters/inbound/otlp/http_test.go",
+        "backend/internal/adapters/inbound/otlp/grpc_test.go",
+        "backend/internal/application/usecases/telemetry_ingest_test.go",
+        "backend/internal/application/usecases/apm_query_test.go",
+        "backend/internal/adapters/inbound/http/apm_test.go",
+        "backend/internal/adapters/outbound/memory/apm_store_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+        "backend/internal/adapters/inbound/http/openapi_contract_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-002",
+      "title": "APM console, inventory and trace correlation",
+      "module": "frontend",
+      "tasks": [
+        "T013",
+        "T014",
+        "T015",
+        "T016",
+        "T017"
+      ],
+      "requirements": [
+        "FR-007",
+        "FR-009",
+        "FR-010",
+        "FR-013",
+        "NFR-004",
+        "NFR-009"
+      ],
+      "depends_on": [
+        "WU-001"
+      ],
+      "files": [
+        {
+          "path": "frontend/app/(console)/apm/page.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/app/(console)/apm/service/page.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/hooks.ts",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/ApmValue.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/ApmPage.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/ApmPage.test.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/ServiceDetail.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/ServiceDetail.test.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/RedCharts.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/TraceSamples.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/e2e/apm.spec.ts",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/api/schemas.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/queryKeys.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/test/fixtures.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/test/server.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/components/layout/AppShell.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/playwright.config.ts",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/red.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/ports/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/ports/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/client.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/errors.ts",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Read the bundled Next.js docs before writing pages",
+        "Explicit state for the 7 d window"
+      ],
+      "acceptance": [
+        "US2 scenarios 1 to 5 pass",
+        "Sample traces are limited to 20 and span responses carry no attributes",
+        "An identity switch never shows the previous owner data",
+        "Unit, lint, typecheck, build, bundle check and E2E pass",
+        "A producer retry does not duplicate spans in APM views"
+      ],
+      "tests": [
+        "backend/internal/adapters/inbound/http/apm_test.go",
+        "backend/internal/adapters/inbound/otlp/decode_test.go",
+        "frontend/src/features/apm/ApmPage.test.tsx",
+        "frontend/src/features/apm/ServiceDetail.test.tsx",
+        "frontend/e2e/apm.spec.ts"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-003",
+      "title": "Runtime, exceptions, databases and Java and Go demos",
+      "module": "backend",
+      "tasks": [
+        "T018",
+        "T019",
+        "T020",
+        "T021",
+        "T022",
+        "T023",
+        "T024",
+        "T025"
+      ],
+      "requirements": [
+        "FR-008",
+        "FR-010",
+        "FR-011",
+        "FR-012",
+        "FR-013",
+        "NFR-006",
+        "NFR-007"
+      ],
+      "depends_on": [
+        "WU-002"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/views.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/apm/views_test.go",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/RuntimeView.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/ExceptionsView.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/DatabaseView.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/Views.test.tsx",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-java/pom.xml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-java/Dockerfile",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-java/src/main/java/demo/apm/Application.java",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-java/src/main/resources/application.properties",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-go/go.mod",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-go/go.sum",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-go/main.go",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-go/main_test.go",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-go/Dockerfile",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/docker-compose.apm.yml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/demo/apm-demo.sh",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/apm/red.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/ports/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/ports/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator.go",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/ServiceDetail.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/hooks.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/apm.spec.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/schemas.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/queryKeys.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/test/fixtures.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/test/server.ts",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0015-apm-read-model.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/demo-lab.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/client.ts",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/sanitize.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/sanitize_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/TraceSamples.tsx",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Pin demo versions from official sources",
+        "Check the Java agent payload size and process attributes",
+        "Go demo database span uses a synthetic statement"
+      ],
+      "acceptance": [
+        "US3 scenarios 1 to 4 pass",
+        "Exception message, stack trace and events per span stay within NFR limits",
+        "Demo ingest stays on loopback",
+        "A local demo run records the observed commands and results",
+        "The T013 signals query returns no exception data",
+        "Exception data never turns an accepted batch into a rejected one",
+        "Secret and literal corpus is absent from exception messages, stack traces and database span names"
+      ],
+      "tests": [
+        "backend/internal/domain/apm/views_test.go",
+        "backend/internal/adapters/inbound/otlp/decode_test.go",
+        "backend/internal/adapters/inbound/http/apm_test.go",
+        "frontend/src/features/apm/Views.test.tsx",
+        "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java",
+        "infrastructure/local/telemetry/apm-go/main_test.go",
+        "frontend/e2e/apm.spec.ts",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+        "backend/internal/application/usecases/telemetry_ingest_test.go",
+        "backend/internal/domain/telemetry/sanitize_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-004",
+      "title": "Unidentified telemetry count and cumulative drop recovery",
+      "module": "backend",
+      "tasks": [
+        "T026",
+        "T027",
+        "T028",
+        "T029",
+        "T030",
+        "T031"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-005",
+        "FR-006",
+        "FR-007",
+        "FR-010",
+        "FR-013",
+        "FR-016"
+      ],
+      "depends_on": [
+        "WU-003"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/accumulator.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/ports/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/schemas.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/test/fixtures.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/test/server.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/hooks.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/ApmPage.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/ApmPage.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/apm.spec.ts",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0015-apm-read-model.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/roadmap.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/governance/ordered-backlog.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Keep owner isolation and leave identified RED unchanged",
+        "Count unit is one stored telemetry record with an empty service name",
+        "A new start time is a restart; a same-start drop makes that interval unknown and later increases recover from the lower value",
+        "Update only docs/roadmap.md and docs/governance/ordered-backlog.md for project status, and do not mark T014 accepted",
+        "Keep existing tests; change only the amended US1.15 expectation"
+      ],
+      "acceptance": [
+        "US1 scenarios 6, 15 and 17 pass",
+        "US1 scenario 16 and US2 scenario 6 pass",
+        "Memory and ClickHouse return the same unidentifiedRecords count for the same owner and window",
+        "Unidentified records do not change the RED values of an identified service",
+        "Another owner does not receive this owner's unidentifiedRecords",
+        "A cumulative drop that ends at or before the window start does not discard in-window increases",
+        "Existing tests still pass, including US1.6",
+        "docs/roadmap.md and docs/governance/ordered-backlog.md describe T014 as implemented and not accepted"
+      ],
+      "tests": [
+        "backend/internal/domain/apm/accumulator_test.go",
+        "backend/internal/application/usecases/apm_query_test.go",
+        "backend/internal/adapters/inbound/http/apm_test.go",
+        "backend/internal/adapters/outbound/memory/apm_store_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+        "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+        "frontend/src/features/apm/ApmPage.test.tsx",
+        "frontend/e2e/apm.spec.ts"
+      ],
+      "status": "done"
+    }
+  ],
+  "approval": {
+    "at": "2026-12-29T03:04:13+00:00",
+    "digest": "79ccaa543f86852a4b4f13eac2f910a1258132c79b64470c2d4f0b51f962fb43",
+    "contract": "aee0a5eeeb6e74a7751ab0769a7a0c38a30d1e3c296960b0aac96929516d4691",
+    "contract_version": 2,
+    "scenarios": [
+      "**Given** 300 requests with 15 errors spread over two instances in a 60 s window, **When** the operator queries the service, **Then** the rate is 5 requests/s, the error ratio is 0.05 and p50, p95 and p99 equal the hand-computed estimates.",
+      "**Given** two instances whose average p95 differs from the p95 of their combined distribution, **When** the operator queries p95, **Then** the value is the one of the combined distribution.",
+      "**Given** histograms of one endpoint with different bucket boundaries, **When** they are aggregated, **Then** latency is unknown with a reason and rate stays available.",
+      "**Given** a window without telemetry, **When** it is queried, **Then** rate, error ratio and latency are unknown, never zero.",
+      "**Given** a series that reports no new requests in the window, **When** it is queried, **Then** the rate is 0 and error ratio and latency are unknown.",
+      "**Given** a cumulative series that resets inside the window, **When** it is queried, **Then** the reset adds no negative or duplicated requests.",
+      "**Given** a producer that sends the same data points twice, **When** they are queried, **Then** each point counts once.",
+      "**Given** a histogram whose counts do not match its boundaries or total, **When** it is queried, **Then** the affected value is unknown or partial with a reason, and the ingest request is not rejected for that reason alone.",
+      "**Given** telemetry stored before this feature, **When** it is queried, **Then** APM values are unknown and the existing telemetry queries return the same results as before.",
+      "**Given** two owners with a service of the same name, **When** one queries the other's service, **Then** the response is the same as for a service that does not exist.",
+      "**Given** a database statement with literals or secrets, **When** it is ingested, **Then** neither the stored record nor any query response contains them.",
+      "**Given** an owner at the series limit whose series received no data for 1 hour, **When** a new instance sends metrics, **Then** they are accepted; series with data in the last hour still count and a series beyond the limit is rejected.",
+      "**Given** an instrumented service that reports the same requests under the old and the stable duration metric names, **When** RED is queried, **Then** each request counts once.",
+      "**Given** resource attributes with a process command line, **When** they are ingested, **Then** the stored record does not contain it.",
+      "**Given** two instances without an instance identifier that report cumulative counts under the same labels and the same start time, **When** a later point is lower than the previous point, **Then** that interval adds no requests and is unknown with `ambiguous_series`, later increases of the same start time count from the lower value, and the result is partial when any request was counted.",
+      "**Given** stored telemetry of this owner in the inventory window `[from, to]` whose `service.name` is empty, **When** the operator lists services, **Then** those records are not listed as a service, `unidentifiedRecords` equals the number of those stored records, and the RED values of every identified service stay the same as when those records are absent.",
+      "**Given** a cumulative stream, **When** it has a new start time, a lower count with the same start time, a lower count that ends at or before `from`, or a later increase after that lower count, **Then** the new start time is a restart that adds no negative or duplicated requests, the lower count with the same start time follows scenario 15, a lower count that ends at or before `from` does not change the window result, and the later increase counts from the lower value.",
+      "**Given** services with telemetry, **When** the operator opens the inventory, **Then** each shows its RED values or an explicit unknown state.",
+      "**Given** an endpoint with sampled traces, **When** the operator selects one, **Then** its spans show name, duration and status.",
+      "**Given** an endpoint with metrics but no stored trace, **When** the operator asks for samples, **Then** the page says no sample is available and keeps the RED values.",
+      "**Given** a slow response for a previous window or owner, **When** the operator has already changed the selection, **Then** the old data is not shown.",
+      "**Given** a failed or rejected query, **When** the page loads, **Then** it shows the failure and not zeros.",
+      "**Given** `unidentifiedRecords` greater than zero, **When** the operator opens the inventory, **Then** the page shows that count, and an empty service list does not say that no service sent telemetry.",
+      "**Given** the Java and Go demos, **When** they receive traffic, **Then** their services, RED values and runtime metrics appear for their owner only.",
+      "**Given** a request that raises an exception, **When** the operator opens exceptions, **Then** its type, sanitized message and bounded stack trace appear with a trace link.",
+      "**Given** an injected slow database call, **When** the operator opens the database view, **Then** the sanitized statement and its duration appear.",
+      "**Given** a service without runtime metrics, **When** the runtime view opens, **Then** it shows unknown."
+    ],
+    "requirements": [
+      "FR-001",
+      "FR-002",
+      "FR-003",
+      "FR-004",
+      "FR-005",
+      "FR-006",
+      "FR-007",
+      "FR-008",
+      "FR-009",
+      "FR-010",
+      "FR-011",
+      "FR-012",
+      "FR-013",
+      "FR-015",
+      "FR-014",
+      "FR-016",
+      "NFR-001",
+      "NFR-002",
+      "NFR-003",
+      "NFR-004",
+      "NFR-005",
+      "NFR-006",
+      "NFR-007",
+      "NFR-008",
+      "NFR-009"
+    ],
+    "branch": "feat/t014-apm"
+  }
+}

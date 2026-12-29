@@ -450,3 +450,149 @@ export type MonitorInput = MonitorSettings & (
 export type MonitorPatch =
   | (Partial<MonitorSettings> & { enabled?: boolean; url?: string; probeType?: ProbeType; probe?: ProbeSpec; locations?: MonitorLocation[] })
   | (Partial<MonitorSettings> & { enabled?: boolean; agentId: string; alias: string; locations?: MonitorLocation[] });
+
+export const apmValueSchema = z.object({
+  status: z.enum(["ok", "partial", "unknown"]),
+  value: z.number().nullable(),
+  reason: z.string(),
+  atLeast: z.boolean(),
+});
+export type ApmValueData = z.infer<typeof apmValueSchema>;
+
+export const apmSummarySchema = z.object({
+  requests: apmValueSchema,
+  errors: apmValueSchema,
+  rate: apmValueSchema,
+  errorRatio: apmValueSchema,
+  p50: apmValueSchema,
+  p95: apmValueSchema,
+  p99: apmValueSchema,
+});
+export type ApmSummary = z.infer<typeof apmSummarySchema>;
+
+export const apmServiceSchema = z.object({ namespace: z.string(), name: z.string(), environment: z.string() });
+export type ApmService = z.infer<typeof apmServiceSchema>;
+
+const apmRange = { from: timestamp, to: timestamp, lastSampleAt: timestamp.optional() };
+
+export const apmServicesSchema = z.object({
+  ...apmRange,
+  unidentifiedRecords: z.number().int().nonnegative(),
+  items: z.array(apmServiceSchema.extend({ summary: apmSummarySchema })),
+  nextCursor: z.string().optional(),
+});
+export type ApmServices = z.infer<typeof apmServicesSchema>;
+
+export const apmEndpointsSchema = z.object({
+  ...apmRange,
+  service: apmServiceSchema,
+  items: z.array(z.object({ protocol: z.string(), method: z.string(), route: z.string(), summary: apmSummarySchema })),
+  truncated: z.boolean(),
+});
+export type ApmEndpoints = z.infer<typeof apmEndpointsSchema>;
+
+export const apmRedSchema = z.object({
+  ...apmRange,
+  service: apmServiceSchema,
+  summary: apmSummarySchema,
+  series: z.array(z.object({ at: timestamp, rate: apmValueSchema, errorRatio: apmValueSchema, p95: apmValueSchema })),
+});
+export type ApmRed = z.infer<typeof apmRedSchema>;
+
+export const apmSpanStatusSchema = z.enum(["ok", "error", "unset"]);
+export type ApmSpanStatus = z.infer<typeof apmSpanStatusSchema>;
+
+export const apmSamplesSchema = z.object({
+  ...apmRange,
+  service: apmServiceSchema,
+  items: z.array(
+    z.object({
+      traceId: z.string().min(1),
+      spanId: z.string(),
+      name: z.string(),
+      status: apmSpanStatusSchema,
+      startedAt: timestamp,
+      duration: apmValueSchema,
+    }),
+  ),
+});
+export type ApmSamples = z.infer<typeof apmSamplesSchema>;
+
+export const apmTraceSchema = z.object({
+  traceId: z.string().min(1),
+  spans: z.array(
+    z.object({
+      spanId: z.string(),
+      parentSpanId: z.string(),
+      service: z.string(),
+      name: z.string(),
+      kind: z.string(),
+      status: apmSpanStatusSchema,
+      startedAt: timestamp,
+      duration: apmValueSchema,
+    }),
+  ),
+  truncated: z.boolean(),
+});
+export type ApmTrace = z.infer<typeof apmTraceSchema>;
+
+export const apmRuntimeSchema = z.object({
+  ...apmRange,
+  service: apmServiceSchema,
+  series: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      latest: z.object({ at: timestamp, value: z.number() }),
+      min: z.number(),
+      max: z.number(),
+      unit: z.string(),
+      type: z.enum(["gauge", "sum"]),
+      temporality: z.string(),
+      monotonic: z.boolean(),
+      instance: z.string(),
+      labels: z.record(z.string(), z.string()),
+      points: z.array(z.object({ at: timestamp, value: z.number() })),
+    }),
+  ),
+  truncated: z.boolean(),
+});
+export type ApmRuntime = z.infer<typeof apmRuntimeSchema>;
+
+export const apmExceptionsSchema = z.object({
+  ...apmRange,
+  service: apmServiceSchema,
+  items: z.array(
+    z.object({
+      type: z.string(),
+      message: z.string(),
+      stackTrace: z.string(),
+      count: z.number().int(),
+      lastSeenAt: timestamp,
+      traceId: z.string().min(1),
+      spanId: z.string(),
+    }),
+  ),
+  truncated: z.boolean(),
+});
+export type ApmExceptions = z.infer<typeof apmExceptionsSchema>;
+
+export const apmDatabaseSchema = z.object({
+  ...apmRange,
+  service: apmServiceSchema,
+  items: z.array(
+    z.object({
+      system: z.string(),
+      operation: z.string(),
+      statement: z.string(),
+      count: z.number().int(),
+      errors: z.number().int(),
+      averageDuration: apmValueSchema,
+      maxDuration: apmValueSchema,
+      traceId: z.string().min(1),
+      spanId: z.string(),
+    }),
+  ),
+  truncated: z.boolean(),
+});
+export type ApmDatabase = z.infer<typeof apmDatabaseSchema>;

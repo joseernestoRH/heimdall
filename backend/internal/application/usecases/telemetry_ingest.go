@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/ingestcred"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/telemetry"
 )
@@ -224,7 +225,14 @@ func (uc *TelemetryIngest) IngestAdmitted(ctx context.Context, token, headerOwne
 			return err
 		}
 		rec.OwnerID = owner
-		rec.Attributes = telemetry.Redact(rec.Attributes)
+		rec.Attributes = telemetry.DropProcessCommand(telemetry.Redact(rec.Attributes))
+		rec.Attributes, rec.Body = telemetry.SanitizeDatabase(rec.Attributes, rec.Signal == "span", rec.Body)
+		rec.Sanitized = true
+		if rec.Span != nil && len(rec.Span.Exceptions) > 0 {
+			span := *rec.Span
+			span.Exceptions = sanitizeExceptions(span.Exceptions)
+			rec.Span = &span
+		}
 		if rec.Signal == "metric" {
 			for key := range rec.Attributes {
 				if telemetry.ForbiddenMetricLabel(key) {
@@ -232,10 +240,11 @@ func (uc *TelemetryIngest) IngestAdmitted(ctx context.Context, token, headerOwne
 					return telemetry.ErrDenied
 				}
 			}
-			seriesIDs = append(seriesIDs, telemetry.SeriesIdentity(rec.ServiceName, rec.Body, rec.Attributes))
+			seriesIDs = append(seriesIDs, budgetSeriesID(rec))
 		}
 		bound = append(bound, rec)
 	}
+	fitExceptions(bound, uc.limits.MaxNormalizedBatchBytes-normalizedBatchBytes(records))
 	reservation, err := uc.series.Reserve(cred.OwnerID, seriesIDs)
 	if err != nil {
 		uc.addRejected()
@@ -273,6 +282,46 @@ func (uc *TelemetryIngest) IngestAdmitted(ctx context.Context, token, headerOwne
 	return nil
 }
 
+func sanitizeExceptions(list []apm.Exception) []apm.Exception {
+	list = list[:min(len(list), telemetry.MaxExceptionsPerSpan)]
+	out := make([]apm.Exception, len(list))
+	for i, e := range list {
+		out[i] = apm.Exception{
+			Type:    telemetry.SanitizeExceptionType(e.Type),
+			Message: telemetry.SanitizeExceptionMessage(e.Message),
+			Stack:   telemetry.SanitizeStackTrace(e.Stack),
+		}
+	}
+	return out
+}
+
+// fitExceptions charges exception data to what is left of the batch budget and
+// drops it where it does not fit, so it never rejects an accepted batch.
+func fitExceptions(records []ports.Record, left int) {
+	for i := range records {
+		span := records[i].Span
+		if span == nil || len(span.Exceptions) == 0 {
+			continue
+		}
+		size := 0
+		for _, e := range span.Exceptions {
+			size += len(e.Type) + len(e.Message) + len(e.Stack)
+		}
+		if size > left {
+			span.Exceptions = nil // span is this function's copy
+			continue
+		}
+		left -= size
+	}
+}
+
+func budgetSeriesID(rec ports.Record) string {
+	if rec.Metric != nil && rec.Metric.SeriesID != "" {
+		return rec.Metric.SeriesID
+	}
+	return telemetry.SeriesIdentity(rec.ServiceName, rec.Body, rec.Attributes)
+}
+
 func normalizedBatchBytes(records []ports.Record) int {
 	n := 0
 	for _, rec := range records {
@@ -283,6 +332,7 @@ func normalizedBatchBytes(records []ports.Record) int {
 		for key, value := range rec.Attributes {
 			n += len(key) + len(value)
 		}
+		n += rec.Metric.Size()
 	}
 	return n
 }

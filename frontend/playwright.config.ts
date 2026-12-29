@@ -4,6 +4,8 @@ import { defineConfig, devices } from "@playwright/test";
 // fixtures (scheduler disabled, so no outbound probes) and Next.js, which
 // proxies /api/v1 with a server-injected development owner header.
 const API_PORT = 18080;
+const OTLP_HTTP_PORT = 18081;
+const OTLP_GRPC_PORT = 18082;
 const WEB_PORT = 15173;
 const isCI = Boolean(process.env.CI);
 
@@ -24,7 +26,7 @@ export default defineConfig({
   projects: [
     {
       name: "e2e",
-      testMatch: /console\.spec\.ts/,
+      testMatch: /(?:console|apm)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
     },
     {
@@ -55,6 +57,8 @@ export default defineConfig({
         HEIMDALL_HTTP_ADDR: `127.0.0.1:${API_PORT}`,
         HEIMDALL_SCHEDULER_ENABLED: "false",
         HEIMDALL_DEV_FIXTURES: "mixed",
+        HEIMDALL_OTLP_HTTP_ADDR: `127.0.0.1:${OTLP_HTTP_PORT}`,
+        HEIMDALL_OTLP_GRPC_ADDR: `127.0.0.1:${OTLP_GRPC_PORT}`,
       },
     },
     {

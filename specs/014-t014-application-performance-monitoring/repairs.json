@@ -1,0 +1,1113 @@
+{
+  "schema_version": 1,
+  "repairs": [
+    {
+      "finding": "F-001",
+      "class": "in_scope",
+      "wu": "WU-003",
+      "requirement": "FR-011",
+      "acceptance": "Secret and literal corpus is absent from exception messages, stack traces and database span names",
+      "summary": "A prefixed literal that starts like a contraction still leaks",
+      "files": [
+        {
+          "path": "backend/internal/domain/telemetry/sanitize.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/sanitize_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-001",
+      "status": "done",
+      "cycles": 2,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 2
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-002",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-008",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "Inline statement data after a lone carriage return or a leading semicolon is still stored",
+      "files": [
+        {
+          "path": "backend/internal/domain/telemetry/sanitize.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/sanitize_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-002",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-003",
+      "class": "scope_change",
+      "wu": "WU-001",
+      "requirement": "FR-001",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "Unidentified telemetry count needs a new response field",
+      "files": [],
+      "id": "FX-003",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "scope_change"
+        },
+        {
+          "event": "deferred"
+        }
+      ]
+    },
+    {
+      "finding": "F-004",
+      "class": "in_scope",
+      "wu": "WU-002",
+      "requirement": "FR-010",
+      "acceptance": "US2 scenarios 1 to 5 pass",
+      "summary": "RED charts can be blank for isolated points",
+      "files": [
+        {
+          "path": "frontend/src/features/apm/RedCharts.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/ApmPage.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/ApmPage.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/ServiceDetail.test.tsx",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-004",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "9a062b3978a5b79194ed54278e38f377dd6b3cc5f71308f7c921482a9424fae1",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-005",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "One short flush, a missing start time or a short last step still doubles the chart rate",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/accumulator.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0015-apm-read-model.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-005",
+      "status": "done",
+      "cycles": 2,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "file_added_by_hand",
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "approved_by": "user"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 2
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "63d8a7d22c15ba05f69c5bdf2a75e77edcb02292aa98af461fb15b6f81db07df",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-006",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-005",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "A missing duration unit is assumed",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/accumulator.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-006",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "8c53080e707b325c59f272b88573eb035cefef3ab933f476b946f5e8a9abb9f6",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-007",
+      "class": "scope_change",
+      "wu": "WU-001",
+      "requirement": "FR-006",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "Cumulative drop rule conflicts with US1.15",
+      "files": [],
+      "id": "FX-007",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "scope_change"
+        },
+        {
+          "event": "deferred"
+        }
+      ]
+    },
+    {
+      "finding": "F-008",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "NFR-007",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "OTLP decoding expands points before the record limit",
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-008",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-009",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "NFR-002",
+      "acceptance": "A fifth concurrent query gets 429, a 5 s deadline or cancellation frees the slot, more than 500,000 points gets 422 and a mid-stream store error returns no numbers",
+      "summary": "The inventory fallback still hides quiet services and can exceed the deadline",
+      "files": [
+        {
+          "path": "backend/internal/application/ports/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0015-apm-read-model.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-009",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "9509deb1a1886e98c5a6c96b3a7ec25b37194d108e368f2d0025da15b3f9fb55",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-010",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-004",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "Tests pass when RED behaviour breaks",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/accumulator_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/apm_store.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-010",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "952c4b1c8d7558eeec1b7eba0a6ca802e37769510529b83f7c55f1275da9b80c",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-011",
+      "class": "in_scope",
+      "wu": "WU-003",
+      "requirement": "FR-012",
+      "acceptance": "US3 scenarios 1 to 4 pass",
+      "summary": "US3.1 evidence does not assert the scenario",
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-011",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "b1d732c99d39bffef53e41e578df51e51dfaea272d74584f408d6de5dbb3a250",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-012",
+      "class": "in_scope",
+      "wu": "WU-002",
+      "requirement": "FR-010",
+      "acceptance": "US2 scenarios 1 to 5 pass",
+      "summary": "A failed later page has no way back",
+      "files": [
+        {
+          "path": "frontend/src/features/apm/ApmPage.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/ApmPage.test.tsx",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-012",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "cd4a1b0965768f362641f3ef7f8cda671c42176227aeb7846c5c7a14d3323eaa",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-013",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-007",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "Lookback-only series leak into the window",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/accumulator.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/red.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/apm_store.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-013",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "3a1103432675cecdf0315d84be145a229cd6716393bb3cb6b582652f68603970",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-015",
+      "class": "non_blocking",
+      "wu": "WU-003",
+      "requirement": "FR-012",
+      "acceptance": "US3 scenarios 1 to 4 pass",
+      "summary": "Demo documentation overstates token safety",
+      "files": [],
+      "id": "FX-014",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-016",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "Stable metric name wins over the whole window",
+      "files": [],
+      "id": "FX-015",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-017",
+      "class": "non_blocking",
+      "wu": "WU-003",
+      "requirement": "FR-011",
+      "acceptance": "Secret and literal corpus is absent from exception messages, stack traces and database span names",
+      "summary": "Partial value leaks in exception messages",
+      "files": [],
+      "id": "FX-016",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-018",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "FR-008",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "Quadratic bracket scan for other_sql statements",
+      "files": [],
+      "id": "FX-017",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-019",
+      "class": "non_blocking",
+      "wu": "WU-003",
+      "requirement": "FR-011",
+      "acceptance": "US3 scenarios 1 to 4 pass",
+      "summary": "Database system name is unbounded in responses",
+      "files": [],
+      "id": "FX-018",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-020",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "NFR-005",
+      "acceptance": "A fifth concurrent query gets 429, a 5 s deadline or cancellation frees the slot, more than 500,000 points gets 422 and a mid-stream store error returns no numbers",
+      "summary": "Default limits have no assertion",
+      "files": [],
+      "id": "FX-019",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-021",
+      "class": "non_blocking",
+      "wu": "WU-003",
+      "requirement": "FR-011",
+      "acceptance": "Secret and literal corpus is absent from exception messages, stack traces and database span names",
+      "summary": "Some names with an apostrophe omit the whole exception message",
+      "files": [
+        {
+          "path": "backend/internal/domain/telemetry/sanitize.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-020",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-022",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "FR-008",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "A column named format can discard a statement that has no inline data",
+      "files": [
+        {
+          "path": "backend/internal/domain/telemetry/sanitize.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-021",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-023",
+      "class": "in_scope",
+      "wu": "WU-004",
+      "requirement": "FR-006",
+      "acceptance": "US1 scenarios 6, 15 and 17 pass",
+      "summary": "A same-start drop followed by the same count reports a partial rate of 0",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/accumulator.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-022",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "d8fa84c4f6b4d543abf307004023bcfeb39bd4bf7e3f5f1d1e1166f508aea3cc",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-024",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "Chart-step rate is wrong when the export interval is a single sample or longer than 5 minutes",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/accumulator.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0015-apm-read-model.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-023",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "6f39afaa4e01a9a8493011894d4279faec2cdc89e072aa183d69ad9ac09215b0",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-025",
+      "class": "in_scope",
+      "wu": "WU-004",
+      "requirement": "FR-013",
+      "acceptance": "Existing tests still pass, including US1.6",
+      "summary": "known-limitations.md still says a selection over 20,000 series is refused",
+      "files": [
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-024",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "9a9c47f75b1d646f5c062d9d0b688653c65905388f7c5b679df930b8d02fc5ff",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-026",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "NFR-002",
+      "acceptance": "A fifth concurrent query gets 429, a 5 s deadline or cancellation frees the slot, more than 500,000 points gets 422 and a mid-stream store error returns no numbers",
+      "summary": "Inventory series fallback can truncate a series stored between the count and the list; concurrency was not reproduced",
+      "files": [
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-025",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-027",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "A delta series without start times leaves every chart step unknown",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/accumulator.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-026",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "8c53080e707b325c59f272b88573eb035cefef3ab933f476b946f5e8a9abb9f6",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-028",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "An uncounted first cumulative point widens the whole chart to the age of the stream",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/accumulator.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0015-apm-read-model.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-027",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "6f39afaa4e01a9a8493011894d4279faec2cdc89e072aa183d69ad9ac09215b0",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-029",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "Consolidated repair of F-029 to F-032: separate the export interval from the cumulative start, read the stable rpc.status_code, and use lookback delta points for intervals and overlaps",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/accumulator.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/accumulator_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/red.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/red_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0015-apm-read-model.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-028",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "7f5a8e0eb51922462917f0d5d8e2303036cc6d4bf03f83f373746bb2eb122fa6",
+          "revision": "60853e18f0f0034467ac7889203ae033a6c61e2c"
+        }
+      ]
+    },
+    {
+      "finding": "F-033",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "US1 scenarios 1 to 15 pass",
+      "summary": "The HTTP RED test does not assert the p95 and p99 values (evidence gap from the PR #41 review)",
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t014-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-029",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    }
+  ]
+}

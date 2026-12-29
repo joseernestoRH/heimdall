@@ -544,6 +544,569 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /apm/services:
+    get:
+      summary: List services with RED values
+      operationId: listApmServices
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: cursor
+          in: query
+          schema: {type: string, maxLength: 8192}
+      responses:
+        '200':
+          description: Values with an explicit ok, partial or unknown status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmServices'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing owner identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Lacking read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Selection exceeds the scan limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests or queries in flight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Store failure or 5 s deadline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /apm/endpoints:
+    get:
+      summary: List endpoints of one service by request count
+      operationId: listApmEndpoints
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: service
+          in: query
+          required: true
+          schema: {type: string, maxLength: 255}
+        - name: namespace
+          in: query
+          schema: {type: string, maxLength: 255}
+        - name: environment
+          in: query
+          schema: {type: string, maxLength: 255}
+      responses:
+        '200':
+          description: Values with an explicit ok, partial or unknown status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmEndpoints'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing owner identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Lacking read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Same response for a missing and a foreign service
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Selection exceeds the scan limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests or queries in flight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Store failure or 5 s deadline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /apm/red:
+    get:
+      summary: RED summary and time series
+      operationId: getApmRed
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: service
+          in: query
+          required: true
+          schema: {type: string, maxLength: 255}
+        - name: namespace
+          in: query
+          schema: {type: string, maxLength: 255}
+        - name: environment
+          in: query
+          schema: {type: string, maxLength: 255}
+        - name: step
+          in: query
+          schema: {type: integer, minimum: 15, description: Seconds; at most 120 points}
+        - name: method
+          in: query
+          description: Absent selects every method; an empty value selects endpoints without one.
+          schema: {type: string, maxLength: 255}
+        - name: route
+          in: query
+          schema: {type: string, maxLength: 255}
+      responses:
+        '200':
+          description: Values with an explicit ok, partial or unknown status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmRed'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing owner identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Lacking read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Same response for a missing and a foreign service
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Selection exceeds the scan limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests or queries in flight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Store failure or 5 s deadline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /apm/runtime:
+    get:
+      summary: Runtime metric series of a service
+      operationId: getApmRuntime
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: service
+          in: query
+          required: true
+          schema: {type: string, maxLength: 255}
+        - name: namespace
+          in: query
+          schema: {type: string, maxLength: 255}
+        - name: environment
+          in: query
+          schema: {type: string, maxLength: 255}
+        - name: step
+          in: query
+          schema: {type: integer, minimum: 15}
+      responses:
+        '200':
+          description: At most 100 series with at most 120 points each; an empty list means no runtime metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmRuntime'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing owner identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Lacking read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Same response for a missing and a foreign service
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Selection exceeds the scan limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests or queries in flight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Store failure or 5 s deadline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /apm/exceptions:
+    get:
+      summary: Exception groups of a service
+      operationId: listApmExceptions
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: service
+          in: query
+          required: true
+          schema: {type: string, maxLength: 255}
+        - name: namespace
+          in: query
+          schema: {type: string, maxLength: 255}
+        - name: environment
+          in: query
+          schema: {type: string, maxLength: 255}
+      responses:
+        '200':
+          description: At most 50 groups of sanitized exceptions, most frequent first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmExceptions'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing owner identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Lacking read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Same response for a missing and a foreign service
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Selection exceeds the scan limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests or queries in flight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Store failure or 5 s deadline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /apm/database:
+    get:
+      summary: Database statements of a service
+      operationId: listApmDatabase
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: service
+          in: query
+          required: true
+          schema: {type: string, maxLength: 255}
+        - name: namespace
+          in: query
+          schema: {type: string, maxLength: 255}
+        - name: environment
+          in: query
+          schema: {type: string, maxLength: 255}
+      responses:
+        '200':
+          description: At most 50 sanitized statements, most total time first, counted from stored spans
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmDatabase'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing owner identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Lacking read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Same response for a missing and a foreign service
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Selection exceeds the scan limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests or queries in flight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Store failure or 5 s deadline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /apm/traces:
+    get:
+      summary: Sample traces of a service or endpoint, failed and slowest first
+      operationId: listApmTraces
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: service
+          in: query
+          required: true
+          schema: {type: string, maxLength: 255}
+        - name: namespace
+          in: query
+          schema: {type: string, maxLength: 255}
+        - name: environment
+          in: query
+          schema: {type: string, maxLength: 255}
+        - name: method
+          in: query
+          description: Absent selects every method; an empty value selects endpoints without one.
+          schema: {type: string, maxLength: 255}
+        - name: route
+          in: query
+          schema: {type: string, maxLength: 255}
+      responses:
+        '200':
+          description: At most 20 server spans, one per trace; none is a normal result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmSamples'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing owner identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Lacking read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Same response for a missing and a foreign service
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Selection exceeds the scan limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests or queries in flight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Store failure or 5 s deadline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /apm/traces/{traceId}:
+    get:
+      summary: Spans of one trace without attributes
+      operationId: getApmTrace
+      parameters:
+        - name: traceId
+          in: path
+          required: true
+          schema: {type: string, maxLength: 64}
+      responses:
+        '200':
+          description: At most 1000 spans, one per span id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmTrace'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing owner identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Lacking read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Same response for a missing and a foreign trace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests or queries in flight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Store failure or 5 s deadline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /agents:
     get:
       summary: List private agents for the authenticated owner
@@ -676,6 +1239,196 @@ components:
       name: X-Heimdall-Owner-Id
       description: Local/dev owner stub only. Never use as production auth.
   schemas:
+    ApmSample:
+      type: object
+      required: [traceId, spanId, name, status, startedAt, duration]
+      properties:
+        traceId: {type: string}
+        spanId: {type: string}
+        name: {type: string}
+        status: {type: string, enum: [ok, error, unset]}
+        startedAt: {type: string, format: date-time}
+        duration: {$ref: '#/components/schemas/ApmValue'}
+    ApmSamples:
+      type: object
+      required: [from, to, service, items]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        service: {$ref: '#/components/schemas/ApmService'}
+        items: {type: array, items: {$ref: '#/components/schemas/ApmSample'}}
+    ApmSpan:
+      type: object
+      required: [spanId, parentSpanId, service, name, kind, status, startedAt, duration]
+      properties:
+        spanId: {type: string}
+        parentSpanId: {type: string}
+        service: {type: string}
+        name: {type: string}
+        kind: {type: string, enum: ['', internal, server, client, producer, consumer]}
+        status: {type: string, enum: [ok, error, unset]}
+        startedAt: {type: string, format: date-time}
+        duration: {$ref: '#/components/schemas/ApmValue'}
+    ApmTrace:
+      type: object
+      required: [traceId, spans, truncated]
+      properties:
+        traceId: {type: string}
+        spans: {type: array, items: {$ref: '#/components/schemas/ApmSpan'}}
+        truncated: {type: boolean}
+    ApmRuntimePoint:
+      type: object
+      required: [at, value]
+      properties:
+        at: {type: string, format: date-time}
+        value: {type: number}
+    ApmRuntimeSeries:
+      type: object
+      required: [id, latest, min, max, name, unit, type, temporality, monotonic, instance, labels, points]
+      properties:
+        id: {type: string}
+        latest: {$ref: '#/components/schemas/ApmRuntimePoint'}
+        min: {type: number}
+        max: {type: number}
+        name: {type: string}
+        unit: {type: string}
+        type: {type: string, enum: [gauge, sum]}
+        temporality: {type: string, enum: ['', delta, cumulative]}
+        monotonic: {type: boolean}
+        instance: {type: string}
+        labels: {type: object, additionalProperties: {type: string}}
+        points: {type: array, items: {$ref: '#/components/schemas/ApmRuntimePoint'}}
+    ApmRuntime:
+      type: object
+      required: [from, to, service, series, truncated]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        service: {$ref: '#/components/schemas/ApmService'}
+        series: {type: array, items: {$ref: '#/components/schemas/ApmRuntimeSeries'}}
+        truncated: {type: boolean}
+    ApmException:
+      type: object
+      required: [type, message, stackTrace, count, lastSeenAt, traceId, spanId]
+      properties:
+        type: {type: string}
+        message: {type: string, maxLength: 1024}
+        stackTrace: {type: string, maxLength: 8192}
+        count: {type: integer}
+        lastSeenAt: {type: string, format: date-time}
+        traceId: {type: string}
+        spanId: {type: string}
+    ApmExceptions:
+      type: object
+      required: [from, to, service, items, truncated]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        service: {$ref: '#/components/schemas/ApmService'}
+        items: {type: array, items: {$ref: '#/components/schemas/ApmException'}}
+        truncated: {type: boolean}
+    ApmStatement:
+      type: object
+      required: [system, operation, statement, count, errors, averageDuration, maxDuration, traceId, spanId]
+      properties:
+        system: {type: string}
+        operation: {type: string}
+        statement: {type: string}
+        count: {type: integer}
+        errors: {type: integer}
+        averageDuration: {$ref: '#/components/schemas/ApmValue'}
+        maxDuration: {$ref: '#/components/schemas/ApmValue'}
+        traceId: {type: string}
+        spanId: {type: string}
+    ApmDatabase:
+      type: object
+      required: [from, to, service, items, truncated]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        service: {$ref: '#/components/schemas/ApmService'}
+        items: {type: array, items: {$ref: '#/components/schemas/ApmStatement'}}
+        truncated: {type: boolean}
+    ApmValue:
+      type: object
+      required: [status, value, reason, atLeast]
+      properties:
+        status: {type: string, enum: [ok, partial, unknown]}
+        value: {type: number, nullable: true}
+        reason: {type: string}
+        atLeast: {type: boolean, description: The percentile is in the overflow bucket}
+    ApmSummary:
+      type: object
+      required: [requests, errors, rate, errorRatio, p50, p95, p99]
+      properties:
+        requests: {$ref: '#/components/schemas/ApmValue'}
+        errors: {$ref: '#/components/schemas/ApmValue'}
+        rate: {$ref: '#/components/schemas/ApmValue'}
+        errorRatio: {$ref: '#/components/schemas/ApmValue'}
+        p50: {$ref: '#/components/schemas/ApmValue'}
+        p95: {$ref: '#/components/schemas/ApmValue'}
+        p99: {$ref: '#/components/schemas/ApmValue'}
+    ApmService:
+      type: object
+      required: [namespace, name, environment]
+      properties:
+        namespace: {type: string}
+        name: {type: string}
+        environment: {type: string}
+    ApmServiceItem:
+      type: object
+      required: [namespace, name, environment, summary]
+      properties:
+        namespace: {type: string}
+        name: {type: string}
+        environment: {type: string}
+        summary: {$ref: '#/components/schemas/ApmSummary'}
+    ApmServices:
+      type: object
+      required: [from, to, items, unidentifiedRecords]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        lastSampleAt: {type: string, format: date-time}
+        unidentifiedRecords: {type: integer, minimum: 0}
+        items: {type: array, items: {$ref: '#/components/schemas/ApmServiceItem'}}
+        nextCursor: {type: string}
+    ApmEndpoint:
+      type: object
+      required: [protocol, method, route, summary]
+      properties:
+        protocol: {type: string, enum: [http, rpc]}
+        method: {type: string}
+        route: {type: string}
+        summary: {$ref: '#/components/schemas/ApmSummary'}
+    ApmEndpoints:
+      type: object
+      required: [from, to, service, items, truncated]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        lastSampleAt: {type: string, format: date-time}
+        service: {$ref: '#/components/schemas/ApmService'}
+        items: {type: array, items: {$ref: '#/components/schemas/ApmEndpoint'}}
+        truncated: {type: boolean}
+    ApmStep:
+      type: object
+      required: [at, rate, errorRatio, p95]
+      properties:
+        at: {type: string, format: date-time}
+        rate: {$ref: '#/components/schemas/ApmValue'}
+        errorRatio: {$ref: '#/components/schemas/ApmValue'}
+        p95: {$ref: '#/components/schemas/ApmValue'}
+    ApmRed:
+      type: object
+      required: [from, to, service, summary, series]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        lastSampleAt: {type: string, format: date-time}
+        service: {$ref: '#/components/schemas/ApmService'}
+        summary: {$ref: '#/components/schemas/ApmSummary'}
+        series: {type: array, items: {$ref: '#/components/schemas/ApmStep'}}
     Agent:
       type: object
       required: [id, ownerId, name, status, capacity, pending, assignedMonitors]
@@ -1333,7 +2086,7 @@ components:
           properties:
             code:
               type: string
-              enum: [validation_failed, not_found, conflict, unauthorized, forbidden, internal]
+              enum: [validation_failed, not_found, conflict, unauthorized, forbidden, internal, query_too_broad, rate_limited]
             message: {type: string}
             details:
               type: array

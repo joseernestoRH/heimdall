@@ -22,7 +22,9 @@ import (
 
 	otlp "github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/otlp"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
+	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/clock"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/idgen"
 )
@@ -430,4 +432,40 @@ func bytes8(b byte) []byte {
 		out[i] = b
 	}
 	return out
+}
+
+func TestOTLPGRPCKeepsTypedMetricFields(t *testing.T) {
+	lab := startGRPCIngest(t, usecases.IngestLimits{}, 0)
+	issued, err := lab.creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := func(v string) *commonv1.AnyValue {
+		return &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: v}}
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	sum := 0.4
+	ctx := metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+issued.Token)
+	_, err = lab.metrics.Export(ctx, &colmetrics.ExportMetricsServiceRequest{ResourceMetrics: []*metricsv1.ResourceMetrics{{
+		Resource: &resourcev1.Resource{Attributes: []*commonv1.KeyValue{{Key: "service.name", Value: text("checkout")}}},
+		ScopeMetrics: []*metricsv1.ScopeMetrics{{Metrics: []*metricsv1.Metric{{Name: "http.server.request.duration", Unit: "s",
+			Data: &metricsv1.Metric_Histogram{Histogram: &metricsv1.Histogram{
+				AggregationTemporality: metricsv1.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA,
+				DataPoints: []*metricsv1.HistogramDataPoint{{
+					StartTimeUnixNano: uint64(now.Add(-time.Second).UnixNano()), TimeUnixNano: uint64(now.UnixNano()),
+					Count: 2, Sum: &sum, ExplicitBounds: []float64{1}, BucketCounts: []uint64{2, 0},
+				}},
+			}},
+		}}}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var points []apm.Point
+	err = lab.store.ScanPoints(context.Background(), "owner-a", ports.APMFilter{
+		Services: []apm.Service{{Name: "checkout"}}, Metrics: apm.DurationMetrics(), From: now.Add(-time.Minute), To: now,
+	}, func(p apm.Point) error { points = append(points, p); return nil })
+	if err != nil || len(points) != 1 || points[0].Count != 2 || points[0].Temporality != apm.Delta || len(points[0].Counts) != 2 {
+		t.Fatalf("points=%#v err=%v", points, err)
+	}
 }

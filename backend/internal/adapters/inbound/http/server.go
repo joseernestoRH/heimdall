@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/otel"
 )
@@ -30,6 +31,7 @@ type Server struct {
 	agents     *AgentsAPI
 	secrets    *SecretsAPI
 	telemetry  *TelemetryAPI
+	apm        *usecases.APMQuery
 	auth       AuthDeps
 	limiter    *TokenBucket
 }
@@ -41,6 +43,7 @@ type ServerOptions struct {
 	Agents         *AgentsAPI
 	Secrets        *SecretsAPI
 	Telemetry      *TelemetryAPI
+	APM            *usecases.APMQuery
 }
 
 type statusResponse struct {
@@ -67,6 +70,7 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 		s.agents = o.Agents
 		s.secrets = o.Secrets
 		s.telemetry = o.Telemetry
+		s.apm = o.APM
 	}
 	// Local and test servers start ready. When HEIMDALL_MIGRATION_REQUIRED=true
 	// the composition root calls SetReady(false) before Serve and opens the
@@ -113,6 +117,17 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 	if s.telemetry != nil && s.telemetry.Query != nil {
 		mux.Handle("/api/v1/telemetry/traces/{traceId}", s.protect(s.handleTelemetryTrace, identity.ActionRead, identity.ActionRead))
 		mux.Handle("/api/v1/telemetry/traces/{traceId}/signals", s.protect(s.handleTelemetryTraceSignals, identity.ActionRead, identity.ActionRead))
+	}
+
+	if s.apm != nil {
+		mux.Handle("/api/v1/apm/services", s.protect(s.handleAPMServices, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/apm/endpoints", s.protect(s.handleAPMEndpoints, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/apm/red", s.protect(s.handleAPMRED, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/apm/runtime", s.protect(s.handleAPMRuntime, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/apm/exceptions", s.protect(s.handleAPMExceptions, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/apm/database", s.protect(s.handleAPMDatabase, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/apm/traces", s.protect(s.handleAPMTraces, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/apm/traces/{traceId}", s.protect(s.handleAPMTrace, identity.ActionRead, identity.ActionRead))
 	}
 
 	s.httpServer = &stdhttp.Server{

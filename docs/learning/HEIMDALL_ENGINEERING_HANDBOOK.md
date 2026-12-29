@@ -1,8 +1,8 @@
 # Heimdall Engineering Handbook
 
-Canonical tutorials for every implemented Heimdall module (T001–T013) live in this file. T013 is implemented on `feat/t013-otlp` and stays pending acceptance. Planned T014–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
+Canonical tutorials for every implemented Heimdall module (T001–T014) live in this file. T013 is accepted. T014 is implemented on `feat/t014-apm` and stays pending acceptance. Planned T015–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
 
-## Index (T001–T013)
+## Index (T001–T014)
 
 | Task | Theme | Primary material |
 | --- | --- | --- |
@@ -19,6 +19,7 @@ Canonical tutorials for every implemented Heimdall module (T001–T013) live in 
 | T011 | Private monitoring agents | This handbook, T011 modules; ADR-0011 |
 | T012 | Advanced synthetics | This handbook, T012 modules; ADR-0012 |
 | T013 | OpenTelemetry ingestion | This handbook, T013 modules; ADR-0013; ADR-0014 |
+| T014 | Application performance monitoring | This handbook, T014 modules; ADR-0015 |
 
 ## T001 — Hexagonal Go foundation
 
@@ -473,7 +474,7 @@ rec, err := check.NewRecordAt(m.ID, loc.ID(), scheduledAt, res, retention)
 
 ## T013 — OpenTelemetry ingestion platform
 
-T013 is implemented on `feat/t013-otlp` and is pending acceptance. T014 stays blocked until T013 is accepted. ADR-0009 remains Heimdall's own process telemetry. Producer ingest is a separate authenticated path.
+T013 was accepted on 2026-12-28. ADR-0009 remains Heimdall's own process telemetry. Producer ingest is a separate authenticated path.
 
 ### Module 1 — OTLP gateway and collector pipeline
 
@@ -627,11 +628,36 @@ HEIMDALL_RUN_TELEMETRY_COMPARE=1 go test ./internal/telemetrycompare -count=1 -v
 
 **Refs.** [Issue #26](https://github.com/joseernestoRH/heimdall/issues/26), [research.md](../../specs/013-start-discovery-planning-heimdall/research.md), [ADR-0014](../adr/0014-telemetry-storage.md).
 
-## Planned topics (T014–T021) — not implemented
+## T014 — Application Performance Monitoring
+
+T014 is implemented on `feat/t014-apm` and is pending acceptance. Decisions are in [ADR-0015](../adr/0015-apm-read-model.md), evidence in [t014-ac-evidence.md](../operations/t014-ac-evidence.md).
+
+### Module 1 — RED from histograms
+
+**Problem.** Traces can be sampled, so counting spans gives wrong rates. Percentiles cannot be recovered from a sum, and averaging percentiles of instances is wrong.
+
+**Decision.** Request rate, error ratio and percentiles come from server duration histograms. Compatible bucket counts are added first and the percentile is interpolated once. Cumulative streams are turned into increments, and any doubt lowers the figure or marks it unknown.
+
+**Java/Spring equivalent.** Micrometer's `publishPercentileHistogram` plus `histogram_quantile(0.95, sum by (le) (...))` in Prometheus.
+
+**Interview.** EN: Why can you add buckets but not percentiles? Buckets are counts, which are additive; a percentile is a position in one distribution. ES: ¿Por qué se pueden sumar buckets y no percentiles? Los buckets son conteos y se pueden sumar; un percentil es una posición dentro de una sola distribución.
+
+### Module 2 — Exceptions, databases and runtime
+
+**Problem.** Exception messages and SQL often carry passwords and personal data, and a runtime metric means little without knowing whether it is a total or an interval.
+
+**Decision.** Ingest sanitizes before storage: statements lose literals, messages keep one redacted line or nothing, and stacks keep only frame lines. It is best effort and says so. Views group stored spans by type and message or by statement. Runtime values are shown as reported and labelled.
+
+**Alternatives.** Sanitizing at query time would keep secrets on disk. Storing raw stacks would keep cause messages.
+
+**Solved exercise.** Run `./infrastructure/local/demo/apm-demo.sh`. The Java service throws `synthetic card 4111111111111111 declined for 'synthetic-customer'`; Heimdall shows `synthetic card ? declined for ?`, the stack frames and the trace.
+
+**Interview.** EN: Why is a sanitizer an allowlist for stacks? Unknown lines can hold anything, so only recognized frames are kept. ES: ¿Por qué el saneado de pilas es una lista permitida? Una línea desconocida puede contener cualquier dato, así que solo se conservan los frames reconocidos.
+
+## Planned topics (T015–T021) — not implemented
 
 | Task | Planned theme (mark as planned until authorized) |
 | --- | --- |
-| T014 | APM — **planned**; blocked until T013 is accepted |
 | T015 | Infrastructure / Kubernetes monitoring — **planned** |
 | T016 | Distributed tracing / service maps — **planned** |
 | T017 | Centralized log management — **planned** |
@@ -640,7 +666,7 @@ HEIMDALL_RUN_TELEMETRY_COMPARE=1 go test ./internal/telemetrycompare -count=1 -v
 | T020 | (see roadmap) — **planned** |
 | T021 | (see roadmap) — **planned** |
 
-See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement later tasks in a T013 branch.
+See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement later tasks in a T014 branch.
 
 ## Code examples (T011)
 

@@ -1,17 +1,26 @@
 package otlp
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/telemetry"
 	collogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -37,6 +46,9 @@ type decodeBudget struct {
 	bytes   int
 }
 
+// allows reports whether a batch of this many records is within the limit.
+func (l decodeLimits) allows(records int) bool { return l.maxRecords <= 0 || records <= l.maxRecords }
+
 func (b *decodeBudget) add(rec ports.Record) error {
 	b.records++
 	if b.limits.maxRecords > 0 && b.records > b.limits.maxRecords {
@@ -57,7 +69,7 @@ func recordBytes(rec ports.Record) int {
 	for key, value := range rec.Attributes {
 		n += len(key) + len(value)
 	}
-	return n
+	return n + rec.Metric.Size()
 }
 
 func defaultDecodeLimits() decodeLimits {
@@ -105,7 +117,7 @@ func recordsFromTraces(resources []*tracev1.ResourceSpans, limits decodeLimits) 
 	out := make([]ports.Record, 0)
 	budget := decodeBudget{limits: limits}
 	for _, rs := range resources {
-		attrs := attrMap(rs.GetResource().GetAttributes())
+		attrs := resourceAttrs(rs.GetResource().GetAttributes())
 		service := attrs["service.name"]
 		for _, ss := range rs.GetScopeSpans() {
 			for _, span := range ss.GetSpans() {
@@ -114,6 +126,14 @@ func recordsFromTraces(resources []*tracev1.ResourceSpans, limits decodeLimits) 
 					Signal: "span", ServiceName: service, TraceID: hex.EncodeToString(span.GetTraceId()),
 					SpanID: hex.EncodeToString(span.GetSpanId()), Timestamp: unixNano(span.GetStartTimeUnixNano()),
 					Attributes: merged, Body: span.GetName(),
+					ServiceNamespace: attrs["service.namespace"], Environment: attrs["deployment.environment.name"],
+					Span: spanData(span.GetStartTimeUnixNano(), span.GetEndTimeUnixNano(), int(span.GetKind()),
+						int(span.GetStatus().GetCode()), hex.EncodeToString(span.GetParentSpanId())),
+				}
+				for _, event := range span.GetEvents() {
+					if event.GetName() == exceptionEvent && len(rec.Span.Exceptions) < telemetry.MaxExceptionsPerSpan {
+						rec.Span.Exceptions = append(rec.Span.Exceptions, exception(attrMap(event.GetAttributes())))
+					}
 				}
 				if err := budget.add(rec); err != nil {
 					return nil, err
@@ -125,24 +145,103 @@ func recordsFromTraces(resources []*tracev1.ResourceSpans, limits decodeLimits) 
 	return out, nil
 }
 
+const (
+	maxParentIDBytes = 32
+	exceptionEvent   = "exception"
+)
+
+// exception keeps the raw event text; ingest sanitizes and bounds it.
+func exception(attrs map[string]string) apm.Exception {
+	return apm.Exception{Type: attrs["exception.type"], Message: attrs["exception.message"], Stack: attrs["exception.stacktrace"]}
+}
+
+var spanKinds = []string{"", apm.KindInternal, apm.KindServer, apm.KindClient, apm.KindProducer, apm.KindConsumer}
+
+func spanData(startNano, endNano uint64, kind, status int, parentID string) *ports.SpanData {
+	data := &ports.SpanData{Status: apm.SpanUnset}
+	// Without a start, a substituted time would give a made up duration.
+	// A value past int64 nanoseconds would wrap and fail the whole batch.
+	if startNano != 0 && endNano != 0 && endNano <= math.MaxInt64 {
+		data.End = time.Unix(0, int64(endNano)).UTC()
+	}
+	if kind > 0 && kind < len(spanKinds) {
+		data.Kind = spanKinds[kind]
+	}
+	switch status {
+	case int(tracev1.Status_STATUS_CODE_OK):
+		data.Status = apm.SpanOK
+	case int(tracev1.Status_STATUS_CODE_ERROR):
+		data.Status = apm.SpanError
+	}
+	if len(parentID) <= maxParentIDBytes {
+		data.ParentID = parentID
+	}
+	return data
+}
+
+// jsonEnum accepts an enum as its number or its name.
+func jsonEnum(v any, names map[string]int32) int {
+	if n, ok := names[str(v)]; ok {
+		return int(n)
+	}
+	n, err := strconv.Atoi(str(v))
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// pointCount is the number of records a metric becomes.
+func pointCount(m *metricsv1.Metric) int {
+	return len(m.GetGauge().GetDataPoints()) + len(m.GetSum().GetDataPoints()) + len(m.GetHistogram().GetDataPoints()) +
+		len(m.GetExponentialHistogram().GetDataPoints()) + len(m.GetSummary().GetDataPoints())
+}
+
 func recordsFromMetrics(resources []*metricsv1.ResourceMetrics, limits decodeLimits) ([]ports.Record, error) {
+	// Counted before the points are expanded, which costs far more than parsing.
+	points := 0
+	for _, rm := range resources {
+		for _, sm := range rm.GetScopeMetrics() {
+			for _, metric := range sm.GetMetrics() {
+				points += pointCount(metric)
+			}
+		}
+	}
+	if !limits.allows(points) {
+		return nil, errTooManyRecords
+	}
 	out := make([]ports.Record, 0)
 	budget := decodeBudget{limits: limits}
 	for _, rm := range resources {
-		attrs := attrMap(rm.GetResource().GetAttributes())
+		attrs := resourceAttrs(rm.GetResource().GetAttributes())
 		service := attrs["service.name"]
 		for _, sm := range rm.GetScopeMetrics() {
 			for _, metric := range sm.GetMetrics() {
 				for _, point := range metricDataPoints(metric) {
+					pointAttrs := attrMap(point.attrs)
 					traceID, spanID := pointIdentity(point.attrs, point.exemplars)
 					if traceID == "" {
 						traceID, spanID = attrs["trace.id"], attrs["span.id"]
 					}
+					data := point.data
+					data.Unit = truncate(metric.GetUnit(), maxUnitBytes)
+					data.SeriesID = telemetry.SeriesID(service, metric.GetName()+"\x00"+data.Type+"\x00"+data.Unit, telemetry.Redact(attrs), telemetry.Redact(pointAttrs))
+					data.SourceID = telemetry.SourceID(telemetry.Redact(attrs))
 					rec := ports.Record{
 						Signal: "metric", ServiceName: service, Timestamp: unixNano(point.timeUnixNano),
-						Attributes: mergeAttrs(attrs, mergeAttrs(attrMap(point.attrs), map[string]string{"metric.name": metric.GetName()})),
+						Attributes: mergeAttrs(attrs, mergeAttrs(pointAttrs, map[string]string{"metric.name": metric.GetName()})),
 						Body:       metric.GetName(), TraceID: traceID, SpanID: spanID,
-						MetricValue: point.value, HasMetricValue: true,
+						ServiceNamespace: attrs["service.namespace"], Environment: attrs["deployment.environment.name"],
+						Metric: &data,
+					}
+					if finite(point.value) {
+						rec.MetricValue, rec.HasMetricValue = point.value, true
+					} else {
+						data.State = invalidState(data.State)
+					}
+					// Without a time, a retry cannot be told apart, so it is never counted.
+					if point.timeUnixNano == 0 {
+						data.State = apm.PointNoValue
 					}
 					if err := budget.add(rec); err != nil {
 						return nil, err
@@ -159,7 +258,7 @@ func recordsFromLogs(resources []*logsv1.ResourceLogs, limits decodeLimits) ([]p
 	out := make([]ports.Record, 0)
 	budget := decodeBudget{limits: limits}
 	for _, rl := range resources {
-		attrs := attrMap(rl.GetResource().GetAttributes())
+		attrs := resourceAttrs(rl.GetResource().GetAttributes())
 		service := attrs["service.name"]
 		for _, sl := range rl.GetScopeLogs() {
 			for _, rec := range sl.GetLogRecords() {
@@ -168,6 +267,7 @@ func recordsFromLogs(resources []*logsv1.ResourceLogs, limits decodeLimits) ([]p
 					Signal: "log", ServiceName: service, TraceID: hex.EncodeToString(rec.GetTraceId()),
 					SpanID: hex.EncodeToString(rec.GetSpanId()), Timestamp: unixNano(rec.GetTimeUnixNano()),
 					Attributes: merged, Body: anyString(rec.GetBody()),
+					ServiceNamespace: attrs["service.namespace"], Environment: attrs["deployment.environment.name"],
 				}
 				if err := budget.add(item); err != nil {
 					return nil, err
@@ -179,31 +279,106 @@ func recordsFromLogs(resources []*logsv1.ResourceLogs, limits decodeLimits) ([]p
 	return out, nil
 }
 
+const maxUnitBytes = 63
+
 type metricPoint struct {
 	attrs        []*commonv1.KeyValue
 	exemplars    []*metricsv1.Exemplar
 	timeUnixNano uint64
 	value        float64
+	data         ports.MetricData
 }
 
 func metricDataPoints(metric *metricsv1.Metric) []metricPoint {
 	out := make([]metricPoint, 0)
 	for _, point := range metric.GetGauge().GetDataPoints() {
-		out = append(out, metricPoint{attrs: point.GetAttributes(), exemplars: point.GetExemplars(), timeUnixNano: point.GetTimeUnixNano(), value: numberValue(point)})
+		out = append(out, metricPoint{attrs: point.GetAttributes(), exemplars: point.GetExemplars(), timeUnixNano: point.GetTimeUnixNano(), value: numberValue(point),
+			data: pointData(apm.TypeGauge, point.GetStartTimeUnixNano(), point.GetFlags())})
 	}
 	for _, point := range metric.GetSum().GetDataPoints() {
-		out = append(out, metricPoint{attrs: point.GetAttributes(), exemplars: point.GetExemplars(), timeUnixNano: point.GetTimeUnixNano(), value: numberValue(point)})
+		data := pointData(apm.TypeSum, point.GetStartTimeUnixNano(), point.GetFlags())
+		data.Temporality = temporality(metric.GetSum().GetAggregationTemporality())
+		data.Monotonic = metric.GetSum().GetIsMonotonic()
+		out = append(out, metricPoint{attrs: point.GetAttributes(), exemplars: point.GetExemplars(), timeUnixNano: point.GetTimeUnixNano(), value: numberValue(point), data: data})
 	}
 	for _, point := range metric.GetHistogram().GetDataPoints() {
-		out = append(out, metricPoint{attrs: point.GetAttributes(), exemplars: point.GetExemplars(), timeUnixNano: point.GetTimeUnixNano(), value: point.GetSum()})
+		data := pointData(apm.TypeHistogram, point.GetStartTimeUnixNano(), point.GetFlags())
+		data.Temporality = temporality(metric.GetHistogram().GetAggregationTemporality())
+		data.Count = point.GetCount()
+		setSum(&data, point.Sum)
+		if bounds, counts := point.GetExplicitBounds(), point.GetBucketCounts(); apm.ValidHistogram(point.GetCount(), bounds, counts) {
+			data.Bounds, data.Counts = bounds, counts
+		} else {
+			data.State = invalidState(data.State)
+		}
+		out = append(out, metricPoint{attrs: point.GetAttributes(), exemplars: point.GetExemplars(), timeUnixNano: point.GetTimeUnixNano(), value: point.GetSum(), data: data})
 	}
 	for _, point := range metric.GetExponentialHistogram().GetDataPoints() {
-		out = append(out, metricPoint{attrs: point.GetAttributes(), exemplars: point.GetExemplars(), timeUnixNano: point.GetTimeUnixNano(), value: point.GetSum()})
+		data := pointData(apm.TypeExponentialHistogram, point.GetStartTimeUnixNano(), point.GetFlags())
+		data.Temporality = temporality(metric.GetExponentialHistogram().GetAggregationTemporality())
+		data.Count = point.GetCount()
+		setSum(&data, point.Sum)
+		out = append(out, metricPoint{attrs: point.GetAttributes(), exemplars: point.GetExemplars(), timeUnixNano: point.GetTimeUnixNano(), value: point.GetSum(), data: data})
 	}
 	for _, point := range metric.GetSummary().GetDataPoints() {
-		out = append(out, metricPoint{attrs: point.GetAttributes(), timeUnixNano: point.GetTimeUnixNano(), value: point.GetSum()})
+		data := pointData(apm.TypeSummary, point.GetStartTimeUnixNano(), point.GetFlags())
+		data.Count = point.GetCount()
+		sum := point.GetSum()
+		setSum(&data, &sum)
+		out = append(out, metricPoint{attrs: point.GetAttributes(), timeUnixNano: point.GetTimeUnixNano(), value: sum, data: data})
 	}
 	return out
+}
+
+func pointData(metricType string, startNano uint64, flags uint32) ports.MetricData {
+	data := ports.MetricData{Type: metricType, State: apm.PointOK}
+	if startNano != 0 {
+		data.StartTime = time.Unix(0, int64(startNano)).UTC()
+	}
+	if flags&uint32(metricsv1.DataPointFlags_DATA_POINT_FLAGS_NO_RECORDED_VALUE_MASK) != 0 {
+		data.State = apm.PointNoValue
+	}
+	return data
+}
+
+func setSum(data *ports.MetricData, sum *float64) {
+	switch {
+	case sum == nil:
+	case finite(*sum):
+		data.Sum, data.HasSum = *sum, true
+	default:
+		data.State = invalidState(data.State)
+	}
+}
+
+func invalidState(current apm.PointState) apm.PointState {
+	if current == apm.PointNoValue {
+		return current
+	}
+	return apm.PointInvalid
+}
+
+func temporality(value metricsv1.AggregationTemporality) apm.Temporality {
+	switch value {
+	case metricsv1.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA:
+		return apm.Delta
+	case metricsv1.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE:
+		return apm.Cumulative
+	default:
+		return ""
+	}
+}
+
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max]
 }
 
 func numberValue(point *metricsv1.NumberDataPoint) float64 {
@@ -236,33 +411,8 @@ func pointIdentity(attrs []*commonv1.KeyValue, exemplars []*metricsv1.Exemplar) 
 	return "", ""
 }
 
-func jsonPointIdentity(point map[string]any, resource map[string]string) (string, string) {
-	for _, exemplar := range asMaps(point["exemplars"]) {
-		if id := str(exemplar["traceId"]); id != "" {
-			return id, str(exemplar["spanId"])
-		}
-	}
-	attrs := jsonKV(point["attributes"])
-	if attrs["trace.id"] != "" {
-		return attrs["trace.id"], attrs["span.id"]
-	}
-	return resource["trace.id"], resource["span.id"]
-}
-
-func jsonPointValue(point map[string]any) float64 {
-	if v, ok := point["asDouble"]; ok {
-		n, _ := strconv.ParseFloat(str(v), 64)
-		return n
-	}
-	if v, ok := point["asInt"]; ok {
-		n, _ := strconv.ParseFloat(str(v), 64)
-		return n
-	}
-	if v, ok := point["sum"]; ok {
-		n, _ := strconv.ParseFloat(str(v), 64)
-		return n
-	}
-	return 0
+func resourceAttrs(attrs []*commonv1.KeyValue) map[string]string {
+	return telemetry.DropProcessCommand(attrMap(attrs))
 }
 
 func attrMap(attrs []*commonv1.KeyValue) map[string]string {
@@ -289,9 +439,25 @@ func anyString(v *commonv1.AnyValue) string {
 		return strconv.FormatInt(value.IntValue, 10)
 	case *commonv1.AnyValue_DoubleValue:
 		return strconv.FormatFloat(value.DoubleValue, 'f', -1, 64)
+	case nil:
+		return ""
 	default:
-		return fmt.Sprint(v)
+		return canonicalJSON(v)
 	}
+}
+
+// canonicalJSON renders arrays, maps and bytes the same way in every build; the
+// protobuf text and JSON formats deliberately vary their spacing.
+func canonicalJSON(v *commonv1.AnyValue) string {
+	raw, err := protojson.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	var out bytes.Buffer
+	if err := json.Compact(&out, raw); err != nil {
+		return ""
+	}
+	return out.String()
 }
 
 func mergeAttrs(base, extra map[string]string) map[string]string {
@@ -315,8 +481,8 @@ func unixNano(n uint64) time.Time {
 type jsonEnvelope map[string]any
 
 func decodeTraceJSON(body []byte, limits decodeLimits) ([]ports.Record, error) {
-	var env jsonEnvelope
-	if err := json.Unmarshal(body, &env); err != nil {
+	env, err := decodeEnvelope(body)
+	if err != nil {
 		return nil, err
 	}
 	out := make([]ports.Record, 0)
@@ -330,6 +496,17 @@ func decodeTraceJSON(body []byte, limits decodeLimits) ([]ports.Record, error) {
 				rec := ports.Record{
 					Signal: "span", ServiceName: service, TraceID: str(span["traceId"]), SpanID: str(span["spanId"]),
 					Timestamp: jsonTime(span["startTimeUnixNano"]), Attributes: merged, Body: str(span["name"]),
+					ServiceNamespace: attrs["service.namespace"], Environment: attrs["deployment.environment.name"],
+				}
+				start, _ := strconv.ParseUint(str(span["startTimeUnixNano"]), 10, 64)
+				end, _ := strconv.ParseUint(str(span["endTimeUnixNano"]), 10, 64)
+				status, _ := span["status"].(map[string]any)
+				rec.Span = spanData(start, end, jsonEnum(span["kind"], tracev1.Span_SpanKind_value),
+					jsonEnum(status["code"], tracev1.Status_StatusCode_value), str(span["parentSpanId"]))
+				for _, event := range asMaps(span["events"]) {
+					if str(event["name"]) == exceptionEvent && len(rec.Span.Exceptions) < telemetry.MaxExceptionsPerSpan {
+						rec.Span.Exceptions = append(rec.Span.Exceptions, exception(jsonKV(event["attributes"])))
+					}
 				}
 				if err := budget.add(rec); err != nil {
 					return nil, err
@@ -341,42 +518,242 @@ func decodeTraceJSON(body []byte, limits decodeLimits) ([]ports.Record, error) {
 	return out, nil
 }
 
+// decodeMetricJSON rebuilds the payload with only the fields Heimdall reads,
+// each in the shape protojson expects. Both encodings then share one mapping,
+// and a field of the wrong shape is ignored instead of failing the batch.
 func decodeMetricJSON(body []byte, limits decodeLimits) ([]ports.Record, error) {
-	var env jsonEnvelope
-	if err := json.Unmarshal(body, &env); err != nil {
+	env, err := decodeEnvelope(body)
+	if err != nil {
 		return nil, err
 	}
-	out := make([]ports.Record, 0)
-	budget := decodeBudget{limits: limits}
+	if !limits.allows(jsonPointCount(env)) {
+		return nil, errTooManyRecords
+	}
+	ids := exemplarIDs{}
+	raw, err := json.Marshal(normalizeMetrics(env, ids))
+	if err != nil {
+		return nil, err
+	}
+	var req colmetrics.ExportMetricsServiceRequest
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, &req); err != nil {
+		return nil, err
+	}
+	records, err := recordsFromMetrics(req.ResourceMetrics, limits)
+	if err != nil {
+		return nil, err
+	}
+	for i := range records {
+		if original, ok := ids[records[i].TraceID]; ok {
+			records[i].TraceID, records[i].SpanID = original[0], original[1]
+		}
+	}
+	return records, nil
+}
+
+// exemplarIDs maps a placeholder trace ID to the trace and span ID as written,
+// so they keep the form the same producer uses in its spans and logs.
+type exemplarIDs map[string][2]string
+
+func (ids exemplarIDs) placeholder(traceID, spanID string) map[string]any {
+	var trace [16]byte
+	for i := range 8 {
+		trace[i] = 0xff
+	}
+	binary.BigEndian.PutUint64(trace[8:], uint64(len(ids)+1))
+	ids[hex.EncodeToString(trace[:])] = [2]string{traceID, spanID}
+	return map[string]any{
+		"traceId": base64.StdEncoding.EncodeToString(trace[:]),
+		"spanId":  base64.StdEncoding.EncodeToString(trace[8:]),
+	}
+}
+
+var metricKinds = []string{"gauge", "sum", "histogram", "exponentialHistogram", "summary"}
+
+// jsonPointCount is the number of points normalizeMetrics would rebuild.
+func jsonPointCount(env jsonEnvelope) int {
+	points := 0
 	for _, rm := range asMaps(env["resourceMetrics"]) {
-		attrs := jsonAttrs(rm["resource"])
 		for _, sm := range asMaps(rm["scopeMetrics"]) {
 			for _, metric := range asMaps(sm["metrics"]) {
-				for _, kind := range []string{"gauge", "sum", "histogram", "exponentialHistogram", "summary"} {
-					metricBody, _ := metric[kind].(map[string]any)
-					for _, point := range asMaps(metricBody["dataPoints"]) {
-						traceID, spanID := jsonPointIdentity(point, attrs)
-						rec := ports.Record{
-							Signal: "metric", ServiceName: attrs["service.name"], Timestamp: jsonTime(point["timeUnixNano"]),
-							Attributes: mergeAttrs(attrs, mergeAttrs(jsonKV(point["attributes"]), map[string]string{"metric.name": str(metric["name"])})),
-							Body:       str(metric["name"]), TraceID: traceID, SpanID: spanID,
-							MetricValue: jsonPointValue(point), HasMetricValue: true,
-						}
-						if err := budget.add(rec); err != nil {
-							return nil, err
-						}
-						out = append(out, rec)
-					}
+				for _, kind := range metricKinds {
+					data, _ := metric[kind].(map[string]any)
+					points += len(asMaps(data["dataPoints"]))
 				}
 			}
 		}
 	}
-	return out, nil
+	return points
+}
+
+// normalizeMetrics leaves out entries without points, which become no record.
+func normalizeMetrics(env jsonEnvelope, ids exemplarIDs) map[string]any {
+	var resources []any
+	for _, rm := range asMaps(env["resourceMetrics"]) {
+		resource, _ := rm["resource"].(map[string]any)
+		var scopes []any
+		for _, sm := range asMaps(rm["scopeMetrics"]) {
+			var metrics []any
+			for _, metric := range asMaps(sm["metrics"]) {
+				// One entry per kind: protobuf allows only one on a metric.
+				for _, kind := range metricKinds {
+					data, ok := metric[kind].(map[string]any)
+					if !ok {
+						continue
+					}
+					var points []any
+					for _, point := range asMaps(data["dataPoints"]) {
+						points = append(points, normalizePoint(kind, point, ids))
+					}
+					if len(points) == 0 {
+						continue
+					}
+					body := map[string]any{"dataPoints": points}
+					if kind != "gauge" && kind != "summary" {
+						switch str(data["aggregationTemporality"]) {
+						case "1", "AGGREGATION_TEMPORALITY_DELTA":
+							body["aggregationTemporality"] = 1
+						case "2", "AGGREGATION_TEMPORALITY_CUMULATIVE":
+							body["aggregationTemporality"] = 2
+						}
+					}
+					if kind == "sum" && data["isMonotonic"] == true {
+						body["isMonotonic"] = true
+					}
+					metrics = append(metrics, map[string]any{"name": str(metric["name"]), "unit": str(metric["unit"]), kind: body})
+				}
+			}
+			if len(metrics) > 0 {
+				scopes = append(scopes, map[string]any{"metrics": metrics})
+			}
+		}
+		if len(scopes) == 0 {
+			continue
+		}
+		resources = append(resources, map[string]any{
+			"resource":     map[string]any{"attributes": stringAttributes(resource["attributes"])},
+			"scopeMetrics": scopes,
+		})
+	}
+	return map[string]any{"resourceMetrics": resources}
+}
+
+func normalizePoint(kind string, point map[string]any, ids exemplarIDs) map[string]any {
+	out := map[string]any{"attributes": stringAttributes(point["attributes"])}
+	for _, key := range []string{"timeUnixNano", "startTimeUnixNano"} {
+		if n, ok := jsonUint(point[key]); ok {
+			out[key] = n
+		}
+	}
+	if n, err := strconv.ParseUint(str(point["flags"]), 10, 32); err == nil {
+		out["flags"] = n
+	}
+	for _, exemplar := range asMaps(point["exemplars"]) {
+		if id := str(exemplar["traceId"]); id != "" && kind != "summary" {
+			out["exemplars"] = []any{ids.placeholder(id, str(exemplar["spanId"]))}
+			break
+		}
+	}
+	if kind == "gauge" || kind == "sum" {
+		if v := point["asDouble"]; v != nil {
+			if f, ok := jsonDouble(v); ok {
+				out["asDouble"] = f
+			}
+		} else if n, err := strconv.ParseInt(str(point["asInt"]), 10, 64); err == nil {
+			out["asInt"] = strconv.FormatInt(n, 10)
+		} else if f, ok := jsonDouble(point["asInt"]); ok {
+			out["asDouble"] = f
+		}
+		return out
+	}
+	if n, ok := jsonUint(point["count"]); ok {
+		out["count"] = n
+	}
+	if f, ok := jsonDouble(point["sum"]); ok {
+		out["sum"] = f
+	}
+	if kind == "histogram" {
+		bounds, boundsOK := jsonList(point["explicitBounds"], jsonDouble)
+		counts, countsOK := jsonList(point["bucketCounts"], jsonUint)
+		if !boundsOK || !countsOK {
+			// Keep the point, marked unusable.
+			bounds, counts = []any{"NaN"}, []any{"0", "0"}
+		}
+		out["explicitBounds"], out["bucketCounts"] = bounds, counts
+	}
+	return out
+}
+
+// jsonUint accepts the integer forms protojson does, such as 3, "3" and 3.0.
+func jsonUint(v any) (any, bool) {
+	text := str(v)
+	if n, err := strconv.ParseUint(text, 10, 64); err == nil {
+		return strconv.FormatUint(n, 10), true
+	}
+	f, err := strconv.ParseFloat(text, 64)
+	if err != nil || f < 0 || f >= 1<<64 || f != math.Trunc(f) {
+		return nil, false
+	}
+	return strconv.FormatUint(uint64(f), 10), true
+}
+
+// jsonDouble accepts a number or numeric string, including NaN and infinities.
+// A number too large for a double is infinite, so the point is marked unusable.
+func jsonDouble(v any) (any, bool) {
+	f, err := strconv.ParseFloat(str(v), 64)
+	switch {
+	case err != nil && !errors.Is(err, strconv.ErrRange):
+		return nil, false
+	case math.IsNaN(f):
+		return "NaN", true
+	case math.IsInf(f, 1):
+		return "Infinity", true
+	case math.IsInf(f, -1):
+		return "-Infinity", true
+	default:
+		return f, true
+	}
+}
+
+func jsonList(raw any, convert func(any) (any, bool)) ([]any, bool) {
+	list, _ := raw.([]any)
+	out := make([]any, 0, len(list))
+	for _, item := range list {
+		v, ok := convert(item)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, v)
+	}
+	return out, true
+}
+
+// stringAttributes keeps one entry per key, the last one, so repeated keys are
+// not rebuilt.
+func stringAttributes(raw any) []any {
+	var out []any
+	for key, value := range jsonKV(raw) {
+		out = append(out, map[string]any{"key": key, "value": map[string]any{"stringValue": value}})
+	}
+	return out
+}
+
+// decodeEnvelope keeps numbers as written, so 64 bit integers are not rounded.
+func decodeEnvelope(body []byte) (jsonEnvelope, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var env jsonEnvelope
+	if err := dec.Decode(&env); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("unexpected data after JSON payload")
+	}
+	return env, nil
 }
 
 func decodeLogJSON(body []byte, limits decodeLimits) ([]ports.Record, error) {
-	var env jsonEnvelope
-	if err := json.Unmarshal(body, &env); err != nil {
+	env, err := decodeEnvelope(body)
+	if err != nil {
 		return nil, err
 	}
 	out := make([]ports.Record, 0)
@@ -389,6 +766,7 @@ func decodeLogJSON(body []byte, limits decodeLimits) ([]ports.Record, error) {
 				item := ports.Record{
 					Signal: "log", ServiceName: attrs["service.name"], TraceID: str(rec["traceId"]), SpanID: str(rec["spanId"]),
 					Timestamp: jsonTime(rec["timeUnixNano"]), Attributes: merged, Body: jsonAny(rec["body"]),
+					ServiceNamespace: attrs["service.namespace"], Environment: attrs["deployment.environment.name"],
 				}
 				if err := budget.add(item); err != nil {
 					return nil, err
@@ -405,7 +783,7 @@ func jsonAttrs(resource any) map[string]string {
 	if m == nil {
 		return map[string]string{}
 	}
-	return jsonKV(m["attributes"])
+	return telemetry.DropProcessCommand(jsonKV(m["attributes"]))
 }
 
 func jsonKV(raw any) map[string]string {
@@ -424,7 +802,16 @@ func jsonAny(raw any) string {
 	if v, ok := m["stringValue"]; ok {
 		return str(v)
 	}
-	return str(raw)
+	// Every other value kind goes through the protobuf form for parity.
+	encoded, err := json.Marshal(m)
+	if err != nil {
+		return ""
+	}
+	var value commonv1.AnyValue
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(encoded, &value); err != nil {
+		return str(raw)
+	}
+	return anyString(&value)
 }
 
 func asMaps(raw any) []map[string]any {

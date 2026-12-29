@@ -11,6 +11,9 @@ const (
 	codeConflict     = "conflict"
 	codeUnauthorized = "unauthorized"
 	codeInternal     = "internal"
+
+	codeQueryTooBroad = "query_too_broad"
+	codeRateLimited   = "rate_limited"
 )
 
 type errorBody struct {

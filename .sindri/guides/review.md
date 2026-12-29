@@ -19,6 +19,14 @@ Check in this order. A failure in an early level matters more than one in a late
 - Verify it in the code before writing it. Do not present a suspicion as a fact.
 - Do not report personal taste, or what the formatter and linter already control.
 
+## Classes
+
+- `in_scope`: the approved requirement is not met. Repair it with `/sindri.fix`.
+- `scope_change`: the contract, files, dependency or risk changed. Use `/sindri.amend`.
+- `non_blocking`: an improvement or an unverified risk. Record it. Do not widen the scope.
+
+Give each finding a stable id such as `F-001`. Do not raise severity because of preference.
+
 ## Verdict
 
 - **REJECTED**: any critical finding.

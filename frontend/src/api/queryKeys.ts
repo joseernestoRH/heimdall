@@ -1,3 +1,4 @@
+import type { ApmSelection } from "./client";
 import type { IncidentStatusFilter, TimeWindow } from "./schemas";
 
 // Every key starts with the owner so cached data can never be served to a
@@ -23,4 +24,20 @@ export const queryKeys = {
     ["owner", owner, "incidents", status, cursor] as const,
   incident: (owner: string, id: string) => ["owner", owner, "incident", id] as const,
   secrets: (owner: string) => ["owner", owner, "secrets"] as const,
+  apmServices: (owner: string, window: TimeWindow, cursor: string) =>
+    ["owner", owner, "apm", "services", window, cursor] as const,
+  apmService: (owner: string, view: "red" | "endpoints" | "samples" | "runtime" | "exceptions" | "database", window: TimeWindow, selection: ApmSelection) =>
+    [
+      "owner",
+      owner,
+      "apm",
+      view,
+      window,
+      selection.namespace,
+      selection.service,
+      selection.environment,
+      selection.method ?? null,
+      selection.route ?? "",
+    ] as const,
+  apmTrace: (owner: string, traceId: string) => ["owner", owner, "apm", "trace", traceId] as const,
 };
