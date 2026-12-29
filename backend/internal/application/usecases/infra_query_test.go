@@ -1,12 +1,15 @@
 package usecases
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"reflect"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -415,4 +418,114 @@ func TestInfraQueryCancelledComputationReturnsNothing(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || len(l.Items) != 0 {
 		t.Fatalf("%v %d", err, len(l.Items))
 	}
+}
+
+// wideWorkload gives one workload many member pods without points, so the
+// main detail evaluation lasts long enough to be cancelled while it runs.
+type wideWorkload struct {
+	ports.InfraStore
+	owners  []ports.InfraOwner
+	scanned chan struct{}
+	listed  bool // children were listed, which follows the main evaluation
+}
+
+func (s *wideWorkload) InfraOwners(context.Context, string, ports.InfraOwnerFilter) ([]ports.InfraOwner, error) {
+	return s.owners, nil
+}
+
+func (s *wideWorkload) InfraLoad(context.Context, string, ports.InfraScan) ([]ports.InfraLoad, error) {
+	return nil, nil
+}
+
+func (s *wideWorkload) ScanInfra(context.Context, string, ports.InfraScan, func(infra.Point) error) error {
+	close(s.scanned)
+	return nil
+}
+
+func (s *wideWorkload) InfraResources(ctx context.Context, o string, f ports.InfraFilter) ([]ports.InfraEntry, error) {
+	if f.Kind == infra.KindPod {
+		s.listed = true
+		return nil, nil
+	}
+	return s.InfraStore.InfraResources(ctx, o, f)
+}
+
+// evaluating reports whether a goroutine is inside an evaluation. It relies
+// on this test not running in parallel with others.
+func evaluating(buf []byte) bool {
+	n := runtime.Stack(buf, true)
+	for n == len(buf) {
+		buf = make([]byte, 2*n)
+		n = runtime.Stack(buf, true)
+	}
+	return bytes.Contains(buf[:n], []byte("/domain/infra.(*Evaluator).Evaluate"))
+}
+
+// F-010: cancelling the request while the main detail evaluation runs stops
+// that evaluation, so Detail returns the error before listing the children.
+func TestInfraDetailEvaluationObservesContext(t *testing.T) {
+	// The watcher needs a processor of its own while the evaluation runs.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(max(2, runtime.GOMAXPROCS(0))))
+	f := &infraFixture{owner: "a"}
+	w := f.workload()
+	store := f.store(t)
+	buf := make([]byte, 1<<20)
+	type outcome struct {
+		d   InfraDetail
+		err error
+	}
+	// When the evaluation ends before the cancellation lands, the attempt
+	// is repeated with more members.
+	for _, n := range []int{20_000, 40_000, 80_000, 160_000, 320_000, 320_000, 320_000} {
+		s := &wideWorkload{InfraStore: store, scanned: make(chan struct{}), owners: make([]ports.InfraOwner, n)}
+		for i := range s.owners {
+			s.owners[i] = ports.InfraOwner{Instance: infra.Instance{PodID: "p", UID: strconv.Itoa(i)}, Workload: infra.Resource{ID: w}}
+		}
+		uc := infraUC(s).WithLimits(InfraLimits{Timeout: time.Minute, MaxSeries: n, InFlight: 1})
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan outcome, 1)
+		go func() {
+			d, err := uc.Detail(ctx, "a", w, infraWin, 10*time.Minute)
+			done <- outcome{d, err}
+		}()
+		select {
+		case <-s.scanned:
+		case r := <-done:
+			cancel()
+			t.Fatalf("detail ended before the scan: %v", r.err)
+		}
+		var r outcome
+		caught := false
+	watch:
+		for {
+			select {
+			case r = <-done:
+				break watch
+			default:
+			}
+			if evaluating(buf) {
+				cancel()
+				caught, r = true, <-done
+				break
+			}
+			runtime.Gosched()
+		}
+		cancel()
+		if len(uc.inflight) != 0 {
+			t.Fatal("slot leaked")
+		}
+		if !caught {
+			if r.err != nil {
+				t.Fatal(r.err)
+			}
+			continue
+		}
+		if !errors.Is(r.err, context.Canceled) || !reflect.DeepEqual(r.d, InfraDetail{}) {
+			t.Fatalf("%v with %d values", r.err, len(r.d.Result.Current))
+		}
+		if !s.listed {
+			return
+		}
+	}
+	t.Fatal("cancelling during the main detail evaluation did not stop it")
 }

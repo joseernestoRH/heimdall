@@ -421,24 +421,54 @@
           "passed": true,
           "fingerprint": "ffd830a2ec028819d7bd475786df586d87e699427a1479f1cd2e121fddcc4d1a",
           "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "bc6614a6b9167f2929ac5574f87007206d720718e0deee358eb3e3640c3fe9c9",
+          "revision": "ff7e74cd80cc308831158a1a69d9fd43a2b3dfbc"
         }
       ]
     },
     {
       "finding": "F-010",
-      "class": "non_blocking",
+      "class": "in_scope",
       "wu": "WU-001",
       "requirement": "NFR-003",
       "acceptance": "Owners are isolated and budgets hold",
-      "summary": "Quadratic workload evaluation ignores the deadline",
-      "files": [],
+      "summary": "Main detail evaluation does not receive the query context",
+      "files": [
+        {
+          "path": "backend/internal/application/usecases/infra_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/infra_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t015-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
       "id": "FX-010",
-      "status": "deferred",
-      "cycles": 0,
+      "status": "done",
+      "cycles": 1,
       "history": [
         {
           "event": "recorded",
           "class": "non_blocking"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
         }
       ]
     },
@@ -640,6 +670,12 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "50c7a8fd8fcae4cfb8e2927bfca726b792d5dabb46dbe5070cc80174766e1383",
+          "revision": "ff7e74cd80cc308831158a1a69d9fd43a2b3dfbc"
         }
       ]
     }

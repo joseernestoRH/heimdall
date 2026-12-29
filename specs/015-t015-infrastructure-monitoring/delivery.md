@@ -54,18 +54,19 @@ Condensed from `sindri trace`, which also lists files and tests. The mapping fro
 
 | Gate | Result |
 |---|---|
-| `sindri fix verify` for FX-001 to FX-009, FX-012 and FX-017 | Passed |
+| `sindri fix verify` for FX-001 to FX-010, FX-012 and FX-017 | Passed |
 | `sindri wu verify` for WU-001 to WU-003 | Passed |
 | `sindri validate` | Passed |
 | Independent review of `a8b92a5` | NEEDS_REVISION; its findings were repaired by FX-017 and FX-012 |
+| Targeted re-review of `ff7e74c` | NEEDS_REVISION; the remaining F-010 wiring was repaired by FX-010 |
 | `sindri check --stage review` | Passed; the review of the repairs was written by the implementing agent |
-| `e2e/infra.spec.ts` after the repairs | 4 passed |
+| `e2e/infra.spec.ts` after FX-017 and FX-012 | 4 passed |
 | Full E2E suite before the repairs | 21 passed |
 | `BenchmarkWorkloadNearLimit` (2,000 pods, 20,000 series) | About 0.35 s per evaluation |
 | Infrastructure demo before FX-017 | 13 checks passed |
 | `infrastructure/collector/validate.sh` | Passed |
-| `sindri fix verify --all` | 10 finished repairs refreshed in 4 executions; no repair reopened |
-| GitHub Actions | Passed on `a8b92a5`; for later commits see PR #42 |
+| `sindri fix verify --all` | After FX-010, FX-009, FX-017, WU-002 and WU-003 refreshed in 8 executions; no repair reopened |
+| GitHub Actions | Passed on `a8b92a5` and `ff7e74c`; for later commits see PR #42 |
 
 The refresh used Sindri with SS-012 at commit `396599a` of [sindri-spec PR #22](https://github.com/joseernestoRH/sindri-spec/pull/22), run from an isolated environment with the developer's authorization. At that time the PR was an unmerged draft. Its updated prompts were not installed in this repository.
 

@@ -1,8 +1,8 @@
 {
   "id": "WU-001",
   "digest": "31a3a95427359205cc5c918318bbe168ac97660aaaa6cf34a26fc611c3aa0b57",
-  "fingerprint": "b6725bb2ae094e5aed05eb01b9fb439265be5486f5666c35e05ca196efd929bc",
-  "revision": "a8b92a5999646bcb6bc680d5ea14827d5106b5fe\n",
+  "fingerprint": "26b961618de7760217e756e399668542788a9cea28f624d53893110e69f4abdf",
+  "revision": "ff7e74cd80cc308831158a1a69d9fd43a2b3dfbc\n",
   "steps": [
     {
       "command": "go build ./...",
@@ -43,6 +43,6 @@
   ],
   "refreshed": true,
   "passed": true,
-  "batch": "7d0faffe03b2",
-  "source": "FX-009"
+  "batch": "05318d9fb61f",
+  "source": "FX-017"
 }

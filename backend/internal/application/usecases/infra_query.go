@@ -449,7 +449,11 @@ func (uc *InfraQuery) Detail(ctx context.Context, owner, id string, r APMRange, 
 	if err != nil {
 		return InfraDetail{}, err
 	}
-	out := InfraDetail{Range: r, Step: step, Resource: res, Last: self.Last, Fresh: infra.Fresh(self.Last, ref), Result: ev.Evaluate(res, owned, false)}
+	result, err := ev.EvaluateContext(ctx, res, owned, false)
+	if err != nil {
+		return InfraDetail{}, err
+	}
+	out := InfraDetail{Range: r, Step: step, Resource: res, Last: self.Last, Fresh: infra.Fresh(self.Last, ref), Result: result}
 	if n := len(out.Result.Events); n > uc.limits.Events {
 		out.Result.Events, out.EventsTruncated = out.Result.Events[n-uc.limits.Events:], true
 	}

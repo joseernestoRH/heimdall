@@ -108,3 +108,13 @@ Run on 2026-12-29 after the [review of `a8b92a5`](https://github.com/joseernesto
 
 - `go test -run XXX -bench BenchmarkWorkloadNearLimit ./internal/domain/infra` evaluates 2,000 pods with 20,000 series and 500,000 points over 120 steps. On an Apple M4 Pro one evaluation took about 0.35 s, against about 1.9 s with the previous code on the same input.
 - With a temporary test on that input, evaluation returned the deadline error within 2 ms of deadlines between 5 and 200 ms.
+
+## Repair after the targeted re-review
+
+Run on 2026-12-29 after the [re-review of `ff7e74c`](https://github.com/joseernestoRH/heimdall/pull/42#pullrequestreview-6552886415). FX-017 had left the main evaluation in `InfraQuery.Detail` without the query context.
+
+| Repair | Change | Tests |
+|---|---|---|
+| FX-010 (F-010) | The main detail evaluation receives the query context and returns its cancellation error | `TestInfraDetailEvaluationObservesContext` |
+
+- The test cancels the request once it observes the main detail evaluation running, and requires `context.Canceled`, an empty result and no listing of children afterwards. It failed before the change and passes after it.
