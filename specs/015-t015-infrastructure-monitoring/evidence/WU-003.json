@@ -1,0 +1,47 @@
+{
+  "id": "WU-003",
+  "digest": "31a3a95427359205cc5c918318bbe168ac97660aaaa6cf34a26fc611c3aa0b57",
+  "fingerprint": "773dbb9457ae6b32b66ffae4b82263baf7391060901c769c4f66576ee851d352",
+  "revision": "ff7e74cd80cc308831158a1a69d9fd43a2b3dfbc\n",
+  "steps": [
+    {
+      "command": "npm run build",
+      "module": "frontend",
+      "name": "build",
+      "test": "npm run build",
+      "execution": 5,
+      "shared": false,
+      "exit": 0
+    },
+    {
+      "command": "npm run lint",
+      "module": "frontend",
+      "name": "lint",
+      "test": "npm run lint",
+      "execution": 6,
+      "shared": false,
+      "exit": 0
+    },
+    {
+      "command": "npm run typecheck",
+      "module": "frontend",
+      "name": "typecheck",
+      "test": "npm run typecheck",
+      "execution": 7,
+      "shared": false,
+      "exit": 0
+    },
+    {
+      "command": "npm test",
+      "module": "frontend",
+      "name": "test",
+      "test": "npm test",
+      "execution": 8,
+      "shared": false,
+      "exit": 0
+    }
+  ],
+  "refreshed": true,
+  "passed": true,
+  "batch": "05318d9fb61f"
+}

@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -54,6 +55,11 @@ func (r *TelemetryRepository) WriteBatch(ctx context.Context, recs []ports.Recor
 			metric.Bounds = append([]float64(nil), rec.Metric.Bounds...)
 			metric.Counts = append([]uint64(nil), rec.Metric.Counts...)
 			item.Metric = &metric
+		}
+		if rec.Infra != nil {
+			class := *rec.Infra
+			class.Labels = maps.Clone(class.Labels)
+			item.Infra = &class
 		}
 		if rec.Span != nil {
 			span := *rec.Span

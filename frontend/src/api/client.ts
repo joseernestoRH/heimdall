@@ -16,6 +16,8 @@ import {
   enrollmentSchema,
   incidentDetailSchema,
   incidentListSchema,
+  infraDetailSchema,
+  infraListSchema,
   membershipSchema,
   monitorIncidentListSchema,
   monitorListSchema,
@@ -56,6 +58,12 @@ export interface ApmSelection {
   environment: string;
   method?: string;
   route?: string;
+}
+
+export interface InfraFilter {
+  kind: string;
+  scope: string;
+  namespace: string;
 }
 
 const EXPECTED_OWNER_HEADER = "X-Heimdall-Expected-Owner";
@@ -189,6 +197,23 @@ export function createApiClient(ownerId: string, fetchImpl: typeof fetch = (...a
       request(apmDatabaseSchema.refine(apmSelected(selection)), `/apm/database${apmQuery(selection, range)}`, { signal }),
     getApmTrace: (traceId: string, signal?: AbortSignal) =>
       request(apmTraceSchema.refine((t) => t.traceId === traceId), `/apm/traces/${enc(traceId)}`, { signal }),
+    getInfraResources: (filter: InfraFilter, range: ApmRange, cursor: string, signal?: AbortSignal) =>
+      request(
+        infraListSchema.refine((page) =>
+          page.items.every(
+            (i) =>
+              (!filter.kind || i.kind === filter.kind) &&
+              (!filter.scope || i.scope === filter.scope) &&
+              (!filter.namespace || i.namespace === filter.namespace),
+          ),
+        ),
+        `/infra/resources${query({ from: range.from, to: range.to, kind: filter.kind, scope: filter.scope, namespace: filter.namespace, cursor })}`,
+        { signal },
+      ),
+    getInfraResource: (id: string, range: ApmRange, signal?: AbortSignal) =>
+      request(infraDetailSchema.refine((d) => d.resource.id === id), `/infra/resources/${enc(id)}${query({ from: range.from, to: range.to })}`, {
+        signal,
+      }),
     memberships: (signal?: AbortSignal) => request(membershipSchema, "/me", { signal }),
     listAgents: (p: PageParams = {}, signal?: AbortSignal) =>
       request(

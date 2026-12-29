@@ -1,0 +1,395 @@
+{
+  "schema_version": 1,
+  "id": "WF-004",
+  "strategy": "sdd",
+  "state": "approved",
+  "preset": {
+    "id": "structured",
+    "version": 1,
+    "description": "The existing Spec-Driven flow, from specification to delivery.",
+    "strategy": "sdd",
+    "request_types": [
+      "bugfix",
+      "feature",
+      "refactor",
+      "docs",
+      "test",
+      "dependency",
+      "chore",
+      "migration",
+      "greenfield",
+      "unknown"
+    ],
+    "stages": [
+      "intake",
+      "clarify",
+      "specify",
+      "plan",
+      "tasks",
+      "implement",
+      "validate",
+      "review",
+      "deliver"
+    ],
+    "artifacts": [
+      "spec.md",
+      "plan.md",
+      "tasks.md",
+      "work-units.json",
+      "review.md",
+      "delivery.md"
+    ],
+    "approvals": [
+      "work_units"
+    ],
+    "gates": [
+      "approval",
+      "tests",
+      "code_review",
+      "security"
+    ],
+    "hash": "88926308b606bdd2b203929b231fc1810e0bcd7144d8c2131e74870a2f96b48a",
+    "source": "builtin"
+  },
+  "stage": "implement",
+  "objective": "T015 Infrastructure & Kubernetes Monitoring (issue #28) on feat/t015-infra: portable resource identity, ingestion and owner-scoped queries of CPU, memory, disk, network and workload metrics over the existing OTLP and ClickHouse platform, least-privilege collector profiles and manifests for hosts, Kubernetes and OpenShift, dashboard and local demo, in at most three Work Units. No deployment.",
+  "acceptance": [],
+  "paths": [
+    "backend/cmd/heimdall/main.go",
+    "backend/internal/adapters/inbound/http/infra.go",
+    "backend/internal/adapters/inbound/http/server.go",
+    "backend/internal/adapters/inbound/otlp/decode.go",
+    "backend/internal/adapters/outbound/memory/apm_store.go",
+    "backend/internal/adapters/outbound/telemetry/apm_store.go",
+    "backend/internal/adapters/outbound/telemetry/store.go",
+    "backend/internal/application/ports/telemetry.go",
+    "backend/internal/application/usecases/infra_query.go",
+    "backend/internal/application/usecases/telemetry_ingest.go",
+    "backend/internal/domain/infra",
+    "docs/adr",
+    "docs/api/openapi.yaml",
+    "docs/governance/ordered-backlog.md",
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+    "docs/operations",
+    "docs/roadmap.md",
+    "frontend/app/(console)/infrastructure",
+    "frontend/e2e",
+    "frontend/src/api/schemas.ts",
+    "frontend/src/components/layout/AppShell.tsx",
+    "frontend/src/features/infra",
+    "infrastructure/collector",
+    "infrastructure/k8s",
+    "infrastructure/local",
+    "specs"
+  ],
+  "modules": [
+    "backend",
+    "frontend"
+  ],
+  "assessment": {
+    "request": "T015 Infrastructure & Kubernetes Monitoring (issue #28) on feat/t015-infra: portable resource identity, ingestion and owner-scoped queries of CPU, memory, disk, network and workload metrics over the existing OTLP and ClickHouse platform, least-privilege collector profiles and manifests for hosts, Kubernetes and OpenShift, dashboard and local demo, in at most three Work Units. No deployment.",
+    "type": "feature",
+    "complexity": "high",
+    "scope": "cross_module",
+    "ambiguity": "medium",
+    "paths": [
+      "backend/cmd/heimdall/main.go",
+      "backend/internal/adapters/inbound/http/infra.go",
+      "backend/internal/adapters/inbound/http/server.go",
+      "backend/internal/adapters/inbound/otlp/decode.go",
+      "backend/internal/adapters/outbound/memory/apm_store.go",
+      "backend/internal/adapters/outbound/telemetry/apm_store.go",
+      "backend/internal/adapters/outbound/telemetry/store.go",
+      "backend/internal/application/ports/telemetry.go",
+      "backend/internal/application/usecases/infra_query.go",
+      "backend/internal/application/usecases/telemetry_ingest.go",
+      "backend/internal/domain/infra",
+      "docs/adr",
+      "docs/api/openapi.yaml",
+      "docs/governance/ordered-backlog.md",
+      "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+      "docs/operations",
+      "docs/roadmap.md",
+      "frontend/app/(console)/infrastructure",
+      "frontend/e2e",
+      "frontend/src/api/schemas.ts",
+      "frontend/src/components/layout/AppShell.tsx",
+      "frontend/src/features/infra",
+      "infrastructure/collector",
+      "infrastructure/k8s",
+      "infrastructure/local",
+      "specs"
+    ],
+    "modules": [
+      "backend",
+      "frontend"
+    ],
+    "risks": {
+      "authentication": "no",
+      "authorization": "yes",
+      "secrets": "yes",
+      "payments": "no",
+      "critical_data": "yes",
+      "migrations": "yes",
+      "public_contract": "yes",
+      "infrastructure": "yes"
+    },
+    "evidence": [
+      {
+        "source": "code",
+        "detail": "backend/internal/adapters/inbound/otlp/decode.go merges resource and point attributes and lets the point win, so infrastructure identity must be taken from resource attributes before the merge."
+      },
+      {
+        "source": "code",
+        "detail": "backend/internal/adapters/outbound/telemetry/apm_store.go CountUnidentified counts every record with an empty service_name; host and Kubernetes metrics carry none and would inflate the T014 count."
+      },
+      {
+        "source": "code",
+        "detail": "backend/internal/application/ports/apm.go queries only by service; there is no resource-scoped metric query."
+      },
+      {
+        "source": "code",
+        "detail": "backend/internal/application/usecases/telemetry_ingest.go shares one budget of 10,000 active series per owner and denies the whole batch on overflow."
+      },
+      {
+        "source": "code",
+        "detail": "infrastructure/local/docker-compose.apm.yml producers share the API network namespace because OTLP binds are loopback-only."
+      },
+      {
+        "source": "docs",
+        "detail": "Issue #28 defines AC-01 to AC-05: usage and limits with units, identity and history across pod restarts, stale/unknown, no secret reads or privileged access by default, local collector and manifest validation. It excludes a mandatory privileged DaemonSet, automatic remediation and live clusters."
+      },
+      {
+        "source": "docs",
+        "detail": "The upstream kube-state-metrics v2.21.0 standard ClusterRole grants list and watch on secrets, and several upstream kubelet_stats examples disable TLS verification."
+      },
+      {
+        "source": "docs",
+        "detail": "infrastructure/k8s/openshift/README.md requires restricted SCC compatibility without fixed runAsUser. .github/workflows/t010-release.yml validates only infrastructure/k8s/*.yaml."
+      },
+      {
+        "source": "history",
+        "detail": "T014 accepted: PR #41 merged at 50837bc with green exact-head CI and issue #27 closed as completed."
+      },
+      {
+        "source": "tests",
+        "detail": "backend/internal/application/arch_test.go forbids k8s.io/ and github.com/openshift/ imports in domain and application."
+      },
+      {
+        "source": "user",
+        "detail": "SDD with preset structured recommended. At most three Work Units. One consolidated approval before implementation. No real deployment."
+      }
+    ]
+  },
+  "decision": {
+    "schema_version": 1,
+    "policy_version": 1,
+    "executed": false,
+    "strategy": "sdd",
+    "recommended": "sdd",
+    "override": null,
+    "needs_clarification": false,
+    "confidence": "medium",
+    "reasons": [
+      {
+        "code": "sensitive_authorization",
+        "message": "Affects authorization: stated in the assessment."
+      },
+      {
+        "code": "sensitive_secrets",
+        "message": "Affects secrets: stated in the assessment."
+      },
+      {
+        "code": "sensitive_critical_data",
+        "message": "Affects critical data: stated in the assessment."
+      },
+      {
+        "code": "sensitive_migrations",
+        "message": "Affects migrations: stated in the assessment."
+      },
+      {
+        "code": "sensitive_public_contract",
+        "message": "Affects public contract: stated in the assessment."
+      },
+      {
+        "code": "sensitive_infrastructure",
+        "message": "Affects infrastructure: stated in the assessment."
+      },
+      {
+        "code": "sensitive_project",
+        "message": "docs/api/openapi.yaml is covered by adaptive.sensitive_paths."
+      },
+      {
+        "code": "sensitive_project",
+        "message": "infrastructure/collector is covered by adaptive.sensitive_paths."
+      },
+      {
+        "code": "sensitive_project",
+        "message": "infrastructure/k8s is covered by adaptive.sensitive_paths."
+      },
+      {
+        "code": "sensitive_project",
+        "message": "infrastructure/local is covered by adaptive.sensitive_paths."
+      },
+      {
+        "code": "ambiguous",
+        "message": "The ambiguity of the request is medium."
+      },
+      {
+        "code": "complex",
+        "message": "The complexity is high."
+      },
+      {
+        "code": "unbounded_scope",
+        "message": "The scope is cross_module."
+      },
+      {
+        "code": "unknown_paths",
+        "message": "docs/adr, docs/operations, frontend/e2e, infrastructure/k8s, infrastructure/local, specs: a directory does not say which files change."
+      }
+    ],
+    "evidence": [
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/adapters/inbound/otlp/decode.go merges resource and point attributes and lets the point win, so infrastructure identity must be taken from resource attributes before the merge."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/adapters/outbound/telemetry/apm_store.go CountUnidentified counts every record with an empty service_name; host and Kubernetes metrics carry none and would inflate the T014 count."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/application/ports/apm.go queries only by service; there is no resource-scoped metric query."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/application/usecases/telemetry_ingest.go shares one budget of 10,000 active series per owner and denies the whole batch on overflow."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "infrastructure/local/docker-compose.apm.yml producers share the API network namespace because OTLP binds are loopback-only."
+      },
+      {
+        "origin": "stated",
+        "source": "docs",
+        "detail": "Issue #28 defines AC-01 to AC-05: usage and limits with units, identity and history across pod restarts, stale/unknown, no secret reads or privileged access by default, local collector and manifest validation. It excludes a mandatory privileged DaemonSet, automatic remediation and live clusters."
+      },
+      {
+        "origin": "stated",
+        "source": "docs",
+        "detail": "The upstream kube-state-metrics v2.21.0 standard ClusterRole grants list and watch on secrets, and several upstream kubelet_stats examples disable TLS verification."
+      },
+      {
+        "origin": "stated",
+        "source": "docs",
+        "detail": "infrastructure/k8s/openshift/README.md requires restricted SCC compatibility without fixed runAsUser. .github/workflows/t010-release.yml validates only infrastructure/k8s/*.yaml."
+      },
+      {
+        "origin": "stated",
+        "source": "history",
+        "detail": "T014 accepted: PR #41 merged at 50837bc with green exact-head CI and issue #27 closed as completed."
+      },
+      {
+        "origin": "stated",
+        "source": "tests",
+        "detail": "backend/internal/application/arch_test.go forbids k8s.io/ and github.com/openshift/ imports in domain and application."
+      },
+      {
+        "origin": "stated",
+        "source": "user",
+        "detail": "SDD with preset structured recommended. At most three Work Units. One consolidated approval before implementation. No real deployment."
+      },
+      {
+        "origin": "observed",
+        "source": "repository",
+        "detail": "20 of 26 affected paths exist."
+      },
+      {
+        "origin": "observed",
+        "source": "configuration",
+        "detail": "Modules involved: backend, frontend."
+      }
+    ],
+    "uncertainty": [
+      {
+        "field": "ambiguity",
+        "message": "The request has medium ambiguity."
+      },
+      {
+        "field": "paths",
+        "message": "Do not exist yet: backend/internal/adapters/inbound/http/infra.go, backend/internal/application/usecases/infra_query.go, backend/internal/domain/infra, frontend/app/(console)/infrastructure, frontend/src/features/infra, infrastructure/collector."
+      },
+      {
+        "field": "paths",
+        "message": "Are directories: docs/adr, docs/operations, frontend/e2e, infrastructure/k8s, infrastructure/local, specs."
+      }
+    ],
+    "required_controls": [
+      {
+        "code": "specification",
+        "message": "Write the specification and the plan."
+      },
+      {
+        "code": "acceptance_criteria",
+        "message": "Every requirement has acceptance criteria."
+      },
+      {
+        "code": "work_unit_approval",
+        "message": "A person approves the Work Units."
+      },
+      {
+        "code": "traceability",
+        "message": "`sindri check` passes."
+      },
+      {
+        "code": "tests",
+        "message": "The project's checks run and pass."
+      },
+      {
+        "code": "code_review",
+        "message": "The change has an approved review."
+      },
+      {
+        "code": "security_review",
+        "message": "Review the change against the project's security rules."
+      },
+      {
+        "code": "rollback_plan",
+        "message": "Write and review how to undo the change without losing data."
+      },
+      {
+        "code": "contract_compatibility",
+        "message": "Check compatibility for every consumer of the contract."
+      }
+    ],
+    "next_step": "Use /sindri.specify.",
+    "input_hash": "65efdb716b17ac3cbbdccaa43a507d71146f508f3cf067297fcf7a4ecf528a6e",
+    "settings": {
+      "preference": "auto",
+      "sensitive_paths": [
+        ".github/workflows",
+        "docs/api/openapi.yaml",
+        "infrastructure"
+      ]
+    },
+    "decision_hash": "50877865553d91f9177b4781bd04d1ea181587632b37985752104a10f656b5b5"
+  },
+  "approval": {
+    "at": "2026-12-29T18:47:38+00:00",
+    "digest": "c662d779af77600c894e809ad80506e28518605389648f566773a13f69e4725b"
+  },
+  "baseline": null,
+  "tests_waived": null,
+  "validation": null,
+  "review": null,
+  "delivery": null,
+  "failures": 0,
+  "pause": null,
+  "escalation": null,
+  "feature": "015-t015-infrastructure-monitoring"
+}

@@ -1,0 +1,222 @@
+# Local demo collector (T015). It joins the three profiles of
+# infrastructure/collector and keeps their processors unchanged. Only sources,
+# intervals, the loopback exporter and transform/demo-age differ. Do not deploy it.
+receivers:
+  host_metrics:
+    collection_interval: 5s
+    scrapers:
+      cpu: {}
+      load: {}
+      memory:
+        metrics:
+          system.memory.limit: {enabled: true}
+      disk:
+        exclude: {devices: ['^(loop|ram|zram|sr|fd)[0-9].*'], match_type: regexp}
+      filesystem:
+        # A container has no real filesystem to report.
+        include_virtual_filesystems: true
+        include_mount_points: {mount_points: ["/"], match_type: strict}
+      network:
+        exclude: {interfaces: ['^(lo[0-9]*|veth.*|docker.*|br-.*|cni.*|flannel.*|cali.*|vxlan.*|virbr.*|tun.*|tap.*|kube-ipvs.*|genev.*|ovn.*|lxc.*|gre.*|erspan.*|ip6?_vti.*|ip6gre.*|ip6tnl.*|sit[0-9]+|dummy.*|ifb.*|teql.*)$'], match_type: regexp}
+  kubelet_stats:
+    collection_interval: 5s
+    auth_type: none
+    endpoint: http://127.0.0.1:10255
+    insecure_skip_verify: false
+    metric_groups: [node, pod, container]
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: kube-state-metrics
+          scrape_interval: 5s
+          scrape_timeout: 4s
+          sample_limit: 20000
+          body_size_limit: 16MB
+          static_configs:
+            - targets: ["127.0.0.1:10255"]
+          metric_relabel_configs:
+            - source_labels: [__name__]
+              regex: "(kube_pod_info|kube_pod_status_phase|kube_pod_container_status_restarts_total|kube_pod_container_status_ready|kube_deployment_spec_replicas|kube_deployment_status_replicas_available|kube_replicaset_spec_replicas|kube_replicaset_status_ready_replicas|kube_statefulset_replicas|kube_statefulset_status_replicas_ready|kube_daemonset_status_desired_number_scheduled|kube_daemonset_status_number_ready|kube_node_status_condition|kube_node_status_allocatable|kube_pod_container_resource_limits|kube_pod_container_resource_requests)"
+              action: keep
+            - source_labels: [__name__, resource]
+              regex: "(kube_pod_container_resource_requests|kube_pod_container_resource_limits|kube_node_status_allocatable);(cpu|memory)"
+              target_label: __tmp_keep
+              replacement: "1"
+            - source_labels: [__name__, condition]
+              regex: "kube_node_status_condition;Ready"
+              target_label: __tmp_keep
+              replacement: "1"
+            - source_labels: [__name__, __tmp_keep]
+              regex: "(kube_pod_container_resource_requests|kube_pod_container_resource_limits|kube_node_status_allocatable|kube_node_status_condition);"
+              action: drop
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+    spike_limit_mib: 40
+  batch:
+    timeout: 2s
+    send_batch_size: 1000
+    send_batch_max_size: 2000
+  transform/host-host:
+    error_mode: propagate
+    metric_statements:
+      - 'delete_key(datapoint.attributes, "device") where metric.name == "system.filesystem.usage"'
+  resource/host:
+    attributes:
+      - {key: host.id, value: "${env:HEIMDALL_HOST_ID}", action: upsert}
+      - {key: host.name, value: "${env:HEIMDALL_HOST_NAME}", action: upsert}
+      - {key: deployment.environment.name, value: "${env:HEIMDALL_ENVIRONMENT}", action: upsert}
+  filter/allow-host:
+    error_mode: propagate
+    metrics:
+      metric:
+        - 'not IsMatch(metric.name, "^(system\\.cpu\\.time|system\\.cpu\\.logical\\.count|system\\.cpu\\.load_average\\.1m|system\\.cpu\\.load_average\\.5m|system\\.cpu\\.load_average\\.15m|system\\.memory\\.usage|system\\.memory\\.limit|system\\.filesystem\\.usage|system\\.disk\\.io|system\\.disk\\.io_time|system\\.network\\.io|system\\.network\\.errors|system\\.network\\.dropped)$$")'
+  transform/clean-host:
+    error_mode: propagate
+    metric_statements:
+      - 'keep_keys(resource.attributes, ["host.id", "host.name", "deployment.environment.name"])'
+      - 'keep_keys(datapoint.attributes, ["state", "mountpoint", "device", "direction"])'
+  # Narrows what is exported. It does not narrow the nodes/stats permission.
+  filter/namespace-node:
+    error_mode: propagate
+    metrics:
+      datapoint:
+        - 'resource.attributes["k8s.namespace.name"] != nil and not IsMatch(resource.attributes["k8s.namespace.name"], "^(${env:HEIMDALL_NAMESPACES})$$")'
+  resource/node:
+    attributes:
+      - {key: k8s.cluster.name, value: "${env:HEIMDALL_CLUSTER_NAME}", action: upsert}
+  filter/allow-node:
+    error_mode: propagate
+    metrics:
+      metric:
+        - 'not IsMatch(metric.name, "^(container\\.cpu\\.time|container\\.memory\\.working_set|container\\.filesystem\\.usage|container\\.filesystem\\.capacity|k8s\\.pod\\.cpu\\.time|k8s\\.pod\\.memory\\.working_set|k8s\\.pod\\.filesystem\\.usage|k8s\\.pod\\.filesystem\\.capacity|k8s\\.pod\\.network\\.io|k8s\\.pod\\.network\\.errors|k8s\\.node\\.cpu\\.time|k8s\\.node\\.memory\\.working_set|k8s\\.node\\.filesystem\\.usage|k8s\\.node\\.filesystem\\.capacity|k8s\\.node\\.network\\.io|k8s\\.node\\.network\\.errors)$$")'
+  transform/clean-node:
+    error_mode: propagate
+    metric_statements:
+      - 'keep_keys(resource.attributes, ["k8s.cluster.name", "k8s.namespace.name", "k8s.pod.name", "k8s.pod.uid", "k8s.container.name", "k8s.node.name"])'
+      - 'keep_keys(datapoint.attributes, ["interface", "direction"])'
+  filter/source-cluster:
+    error_mode: propagate
+    metrics:
+      datapoint:
+        - '(metric.name == "kube_pod_status_phase" or metric.name == "kube_node_status_condition") and datapoint.value_double != 1'
+  transform/labels-cluster:
+    error_mode: propagate
+    metric_statements:
+      - 'set(datapoint.attributes["k8s.namespace.name"], datapoint.attributes["namespace"]) where datapoint.attributes["namespace"] != nil and datapoint.attributes["namespace"] != ""'
+      - 'set(datapoint.attributes["k8s.pod.name"], datapoint.attributes["pod"]) where datapoint.attributes["pod"] != nil and datapoint.attributes["pod"] != ""'
+      - 'set(datapoint.attributes["k8s.pod.uid"], datapoint.attributes["uid"]) where datapoint.attributes["uid"] != nil and datapoint.attributes["uid"] != ""'
+      - 'set(datapoint.attributes["k8s.container.name"], datapoint.attributes["container"]) where datapoint.attributes["container"] != nil and datapoint.attributes["container"] != ""'
+      - 'set(datapoint.attributes["k8s.node.name"], datapoint.attributes["node"]) where datapoint.attributes["node"] != nil and datapoint.attributes["node"] != ""'
+      - 'set(datapoint.attributes["k8s.deployment.name"], datapoint.attributes["deployment"]) where datapoint.attributes["deployment"] != nil and datapoint.attributes["deployment"] != ""'
+      - 'set(datapoint.attributes["k8s.replicaset.name"], datapoint.attributes["replicaset"]) where datapoint.attributes["replicaset"] != nil and datapoint.attributes["replicaset"] != ""'
+      - 'set(datapoint.attributes["k8s.statefulset.name"], datapoint.attributes["statefulset"]) where datapoint.attributes["statefulset"] != nil and datapoint.attributes["statefulset"] != ""'
+      - 'set(datapoint.attributes["k8s.daemonset.name"], datapoint.attributes["daemonset"]) where datapoint.attributes["daemonset"] != nil and datapoint.attributes["daemonset"] != ""'
+      - 'set(datapoint.attributes["k8s.deployment.name"], datapoint.attributes["created_by_name"]) where datapoint.attributes["created_by_name"] != nil and datapoint.attributes["created_by_name"] != "" and metric.name == "kube_pod_info" and datapoint.attributes["created_by_kind"] == "Deployment"'
+      - 'set(datapoint.attributes["k8s.statefulset.name"], datapoint.attributes["created_by_name"]) where datapoint.attributes["created_by_name"] != nil and datapoint.attributes["created_by_name"] != "" and metric.name == "kube_pod_info" and datapoint.attributes["created_by_kind"] == "StatefulSet"'
+      - 'set(datapoint.attributes["k8s.daemonset.name"], datapoint.attributes["created_by_name"]) where datapoint.attributes["created_by_name"] != nil and datapoint.attributes["created_by_name"] != "" and metric.name == "kube_pod_info" and datapoint.attributes["created_by_kind"] == "DaemonSet"'
+      - 'set(datapoint.attributes["k8s.replicaset.name"], datapoint.attributes["created_by_name"]) where datapoint.attributes["created_by_name"] != nil and datapoint.attributes["created_by_name"] != "" and metric.name == "kube_pod_info" and datapoint.attributes["created_by_kind"] == "ReplicaSet"'
+      - 'set(datapoint.attributes["k8s.deployment.name"], datapoint.attributes["k8s.replicaset.name"]) where metric.name == "kube_pod_info" and datapoint.attributes["k8s.replicaset.name"] != nil and IsMatch(datapoint.attributes["k8s.replicaset.name"], ".-[bcdfghjklmnpqrstvwxz2456789]{1,10}$$")'
+      - 'replace_pattern(datapoint.attributes["k8s.deployment.name"], "-[bcdfghjklmnpqrstvwxz2456789]{1,10}$$", "") where metric.name == "kube_pod_info" and datapoint.attributes["k8s.deployment.name"] != nil and datapoint.attributes["k8s.replicaset.name"] != nil'
+      - 'delete_key(datapoint.attributes, "k8s.replicaset.name") where metric.name == "kube_pod_info" and datapoint.attributes["k8s.deployment.name"] != nil'
+      - 'set(datapoint.value_double, 1.0) where metric.name == "kube_pod_status_phase" and datapoint.attributes["phase"] == "Pending"'
+      - 'set(datapoint.value_double, 2.0) where metric.name == "kube_pod_status_phase" and datapoint.attributes["phase"] == "Running"'
+      - 'set(datapoint.value_double, 3.0) where metric.name == "kube_pod_status_phase" and datapoint.attributes["phase"] == "Succeeded"'
+      - 'set(datapoint.value_double, 4.0) where metric.name == "kube_pod_status_phase" and datapoint.attributes["phase"] == "Failed"'
+      - 'set(datapoint.value_double, 5.0) where metric.name == "kube_pod_status_phase" and datapoint.attributes["phase"] == "Unknown"'
+      - 'set(datapoint.value_double, 0.0) where metric.name == "kube_node_status_condition" and datapoint.attributes["status"] == "false"'
+      - 'set(datapoint.value_double, -1.0) where metric.name == "kube_node_status_condition" and datapoint.attributes["status"] == "unknown"'
+      - 'set(datapoint.attributes["heimdall.split"], datapoint.attributes["resource"]) where datapoint.attributes["resource"] != nil'
+      - 'keep_keys(datapoint.attributes, ["k8s.namespace.name", "k8s.pod.name", "k8s.pod.uid", "k8s.container.name", "k8s.node.name", "k8s.deployment.name", "k8s.replicaset.name", "k8s.statefulset.name", "k8s.daemonset.name", "heimdall.split"])'
+  groupbyattrs/cluster:
+    keys: [k8s.namespace.name, k8s.pod.name, k8s.pod.uid, k8s.container.name, k8s.node.name, k8s.deployment.name, k8s.replicaset.name, k8s.statefulset.name, k8s.daemonset.name, heimdall.split]
+  transform/names-cluster:
+    error_mode: propagate
+    metric_statements:
+      - 'convert_sum_to_gauge() where metric.name == "kube_pod_container_status_restarts_total"'
+      - 'set(metric.name, "heimdall.pod.info") where metric.name == "kube_pod_info"'
+      - 'set(metric.name, "k8s.pod.phase") where metric.name == "kube_pod_status_phase"'
+      - 'set(metric.unit, "{restart}") where metric.name == "kube_pod_container_status_restarts_total"'
+      - 'set(metric.name, "k8s.container.restarts") where metric.name == "kube_pod_container_status_restarts_total"'
+      - 'set(metric.name, "k8s.container.ready") where metric.name == "kube_pod_container_status_ready"'
+      - 'set(metric.unit, "{pod}") where metric.name == "kube_deployment_spec_replicas"'
+      - 'set(metric.name, "k8s.deployment.desired") where metric.name == "kube_deployment_spec_replicas"'
+      - 'set(metric.unit, "{pod}") where metric.name == "kube_deployment_status_replicas_available"'
+      - 'set(metric.name, "k8s.deployment.available") where metric.name == "kube_deployment_status_replicas_available"'
+      - 'set(metric.unit, "{pod}") where metric.name == "kube_replicaset_spec_replicas"'
+      - 'set(metric.name, "k8s.replicaset.desired") where metric.name == "kube_replicaset_spec_replicas"'
+      - 'set(metric.unit, "{pod}") where metric.name == "kube_replicaset_status_ready_replicas"'
+      - 'set(metric.name, "k8s.replicaset.available") where metric.name == "kube_replicaset_status_ready_replicas"'
+      - 'set(metric.unit, "{pod}") where metric.name == "kube_statefulset_replicas"'
+      - 'set(metric.name, "k8s.statefulset.desired_pods") where metric.name == "kube_statefulset_replicas"'
+      - 'set(metric.unit, "{pod}") where metric.name == "kube_statefulset_status_replicas_ready"'
+      - 'set(metric.name, "k8s.statefulset.ready_pods") where metric.name == "kube_statefulset_status_replicas_ready"'
+      - 'set(metric.unit, "{node}") where metric.name == "kube_daemonset_status_desired_number_scheduled"'
+      - 'set(metric.name, "k8s.daemonset.desired_scheduled_nodes") where metric.name == "kube_daemonset_status_desired_number_scheduled"'
+      - 'set(metric.unit, "{node}") where metric.name == "kube_daemonset_status_number_ready"'
+      - 'set(metric.name, "k8s.daemonset.ready_nodes") where metric.name == "kube_daemonset_status_number_ready"'
+      - 'set(metric.name, "k8s.node.condition_ready") where metric.name == "kube_node_status_condition"'
+      - 'set(metric.unit, "{cpu}") where metric.name == "kube_pod_container_resource_requests" and resource.attributes["heimdall.split"] == "cpu"'
+      - 'set(metric.name, "k8s.container.cpu_request") where metric.name == "kube_pod_container_resource_requests" and resource.attributes["heimdall.split"] == "cpu"'
+      - 'set(metric.unit, "By") where metric.name == "kube_pod_container_resource_requests" and resource.attributes["heimdall.split"] == "memory"'
+      - 'set(metric.name, "k8s.container.memory_request") where metric.name == "kube_pod_container_resource_requests" and resource.attributes["heimdall.split"] == "memory"'
+      - 'set(metric.unit, "{cpu}") where metric.name == "kube_pod_container_resource_limits" and resource.attributes["heimdall.split"] == "cpu"'
+      - 'set(metric.name, "k8s.container.cpu_limit") where metric.name == "kube_pod_container_resource_limits" and resource.attributes["heimdall.split"] == "cpu"'
+      - 'set(metric.unit, "By") where metric.name == "kube_pod_container_resource_limits" and resource.attributes["heimdall.split"] == "memory"'
+      - 'set(metric.name, "k8s.container.memory_limit") where metric.name == "kube_pod_container_resource_limits" and resource.attributes["heimdall.split"] == "memory"'
+      - 'set(metric.unit, "{cpu}") where metric.name == "kube_node_status_allocatable" and resource.attributes["heimdall.split"] == "cpu"'
+      - 'set(metric.name, "k8s.node.allocatable_cpu") where metric.name == "kube_node_status_allocatable" and resource.attributes["heimdall.split"] == "cpu"'
+      - 'set(metric.unit, "By") where metric.name == "kube_node_status_allocatable" and resource.attributes["heimdall.split"] == "memory"'
+      - 'set(metric.name, "k8s.node.allocatable_memory") where metric.name == "kube_node_status_allocatable" and resource.attributes["heimdall.split"] == "memory"'
+  resource/cluster:
+    attributes:
+      - {key: k8s.cluster.name, value: "${env:HEIMDALL_CLUSTER_NAME}", action: upsert}
+  filter/allow-cluster:
+    error_mode: propagate
+    metrics:
+      metric:
+        - 'not IsMatch(metric.name, "^(heimdall\\.pod\\.info|k8s\\.pod\\.phase|k8s\\.container\\.restarts|k8s\\.container\\.ready|k8s\\.deployment\\.desired|k8s\\.deployment\\.available|k8s\\.replicaset\\.desired|k8s\\.replicaset\\.available|k8s\\.statefulset\\.desired_pods|k8s\\.statefulset\\.ready_pods|k8s\\.daemonset\\.desired_scheduled_nodes|k8s\\.daemonset\\.ready_nodes|k8s\\.node\\.condition_ready|k8s\\.container\\.cpu_request|k8s\\.container\\.memory_request|k8s\\.container\\.cpu_limit|k8s\\.container\\.memory_limit|k8s\\.node\\.allocatable_cpu|k8s\\.node\\.allocatable_memory)$$")'
+  transform/clean-cluster:
+    error_mode: propagate
+    metric_statements:
+      - 'keep_keys(resource.attributes, ["k8s.cluster.name", "k8s.namespace.name", "k8s.pod.name", "k8s.pod.uid", "k8s.container.name", "k8s.node.name", "k8s.deployment.name", "k8s.replicaset.name", "k8s.statefulset.name", "k8s.daemonset.name"])'
+      - 'keep_keys(datapoint.attributes, [])'
+  # Demo only: the stopped source is dated 6 minutes back, so it is stale at once.
+  transform/demo-age:
+    error_mode: propagate
+    metric_statements:
+      - 'set(datapoint.time, datapoint.time - Duration("6m")) where resource.attributes["k8s.pod.uid"] == "uid-legacy" or resource.attributes["k8s.deployment.name"] == "legacy"'
+      - 'set(datapoint.start_time, datapoint.start_time - Duration("6m")) where datapoint.start_time_unix_nano > 0 and (resource.attributes["k8s.pod.uid"] == "uid-legacy" or resource.attributes["k8s.deployment.name"] == "legacy")'
+exporters:
+  otlp_http:
+    # Loopback of the shared network namespace; never leaves this machine.
+    endpoint: http://127.0.0.1:4318
+    headers:
+      Authorization: "Bearer ${env:HEIMDALL_INGEST_TOKEN}"
+    timeout: 10s
+    sending_queue:
+      enabled: true
+      queue_size: 100
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 20s
+      max_elapsed_time: 60s
+service:
+  telemetry:
+    logs: {level: warn}
+    metrics: {level: none}
+  pipelines:
+    metrics/host:
+      receivers: [host_metrics]
+      processors: [memory_limiter, transform/host-host, resource/host, filter/allow-host, transform/clean-host, batch]
+      exporters: [otlp_http]
+    metrics/node:
+      receivers: [kubelet_stats]
+      processors: [memory_limiter, filter/namespace-node, resource/node, filter/allow-node, transform/clean-node, transform/demo-age, batch]
+      exporters: [otlp_http]
+    metrics/cluster:
+      receivers: [prometheus]
+      processors: [memory_limiter, filter/source-cluster, transform/labels-cluster, groupbyattrs/cluster, transform/names-cluster, resource/cluster, filter/allow-cluster, transform/clean-cluster, transform/demo-age, batch]
+      exporters: [otlp_http]

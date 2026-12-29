@@ -1,0 +1,724 @@
+{
+  "work_units": [
+    {
+      "id": "WU-001",
+      "title": "Resource model, ingestion and queries",
+      "module": "backend",
+      "tasks": [
+        "T001",
+        "T002",
+        "T003",
+        "T004",
+        "T005",
+        "T006",
+        "T007",
+        "T008",
+        "T009",
+        "T010",
+        "T011"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-003",
+        "FR-004",
+        "FR-005",
+        "FR-006",
+        "FR-007",
+        "FR-008",
+        "FR-009",
+        "FR-010",
+        "NFR-001",
+        "NFR-002",
+        "NFR-003",
+        "NFR-004",
+        "NFR-005",
+        "NFR-007",
+        "NFR-008"
+      ],
+      "depends_on": [],
+      "files": [
+        {
+          "path": "backend/internal/domain/infra/identity.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/infra/catalog.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/infra/counter.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/infra/aggregate.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/infra/budget.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/infra/identity_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/infra/counter_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/infra/aggregate_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/infra/budget_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/infra/property_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/infra_query_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/infra_ingest_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/infra_decode_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/infra_ingest_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/infra_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/infra_store_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/infra_store_integration_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/ports/infra.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/infra_query.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/infra.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/infra_store.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/infra_store.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/infra_store.go",
+          "action": "create"
+        },
+        {
+          "path": "docs/adr/0016-infrastructure-monitoring.md",
+          "action": "create"
+        },
+        {
+          "path": "docs/operations/t015-ac-evidence.md",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/ports/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/ports/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/cardinality.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/errors.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/openapi_contract_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/cmd/heimdall/main.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0015-apm-read-model.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/roadmap.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/governance/ordered-backlog.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Implement contracts/metrics.md and contracts/infra-api.md",
+        "Keep roadmap and backlog status in sync"
+      ],
+      "acceptance": [
+        "Known fixtures return the specified values and units",
+        "Restarts and recreated pods keep identity and history",
+        "Missing data is stale or unknown",
+        "Owners are isolated and budgets hold",
+        "Existing ingest and APM tests pass on memory and ClickHouse"
+      ],
+      "tests": [
+        "backend/internal/domain/infra/identity_test.go",
+        "backend/internal/domain/infra/counter_test.go",
+        "backend/internal/domain/infra/metrics_test.go",
+        "backend/internal/domain/infra/aggregate_test.go",
+        "backend/internal/domain/infra/budget_test.go",
+        "backend/internal/domain/infra/property_test.go",
+        "backend/internal/application/usecases/infra_query_test.go",
+        "backend/internal/application/usecases/infra_ingest_test.go",
+        "backend/internal/adapters/inbound/otlp/infra_decode_test.go",
+        "backend/internal/adapters/inbound/otlp/infra_ingest_test.go",
+        "backend/internal/adapters/inbound/http/infra_test.go",
+        "backend/internal/adapters/outbound/memory/infra_store_test.go",
+        "backend/internal/adapters/outbound/telemetry/infra_store_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-002",
+      "title": "Collection profiles and security",
+      "module": "backend",
+      "tasks": [
+        "T012",
+        "T013",
+        "T014",
+        "T015",
+        "T016",
+        "T017",
+        "T018"
+      ],
+      "requirements": [
+        "FR-011",
+        "FR-012",
+        "FR-013",
+        "FR-014",
+        "FR-015",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-001"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/infraprofile/profile_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/infraprofile/manifest_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/infraprofile/boundary_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/infraprofile/fixture_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/infraprofile/testdata/host.otlp.json",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/infraprofile/testdata/kubelet.otlp.json",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/infraprofile/testdata/cluster.otlp.json",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/collector/README.md",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/collector/host.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/collector/cluster.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/collector/node.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/collector/validate.sh",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/collector/fixtures/stats/summary",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/collector/fixtures/metrics",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/README.md",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/namespace/rbac.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/namespace/configmap.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/namespace/deployment.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/namespace/networkpolicy.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/cluster-wide/namespace.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/cluster-wide/rbac.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/cluster-wide/configmap.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/cluster-wide/deployment.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/cluster-wide/networkpolicy.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/node/namespace.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/node/rbac.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/node/configmap.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/node/daemonset.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/node/networkpolicy.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/openshift/README.md",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/openshift/configmap.yaml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/k8s/collector/openshift/networkpolicy.yaml",
+          "action": "create"
+        },
+        {
+          "path": "docs/adr/0016-infrastructure-monitoring.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t015-ac-evidence.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/runbooks.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/architecture/overview.md",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/k8s/README.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Implement contracts/collection.md"
+      ],
+      "acceptance": [
+        "Default manifests are read-only and namespace-scoped",
+        "Policy tests reject secret access, privilege and skipped TLS verification",
+        "The real collector validates the profiles and its output is classified"
+      ],
+      "tests": [
+        "backend/internal/infraprofile/profile_test.go",
+        "backend/internal/infraprofile/manifest_test.go",
+        "backend/internal/infraprofile/boundary_test.go",
+        "backend/internal/infraprofile/fixture_test.go",
+        "backend/internal/application/arch_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-003",
+      "title": "Dashboard, local demo and end-to-end tests",
+      "module": "frontend",
+      "tasks": [
+        "T019",
+        "T020",
+        "T021",
+        "T022",
+        "T023",
+        "T024",
+        "T025"
+      ],
+      "requirements": [
+        "FR-016",
+        "FR-017"
+      ],
+      "depends_on": [
+        "WU-002"
+      ],
+      "files": [
+        {
+          "path": "frontend/src/features/infra/InfraPage.test.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/infra/ResourceDetail.test.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/infra/format.test.ts",
+          "action": "create"
+        },
+        {
+          "path": "frontend/e2e/infra.spec.ts",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/infra-fixture/main_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/infraprofile/demo_test.go",
+          "action": "create"
+        },
+        {
+          "path": "frontend/app/(console)/infrastructure/page.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/app/(console)/infrastructure/[resourceId]/page.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/infra/hooks.ts",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/infra/format.ts",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/infra/InfraValue.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/infra/InfraPage.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/infra/ResourceDetail.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/infra/InfraCharts.tsx",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/infra-fixture/go.mod",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/infra-fixture/main.go",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/infra-fixture/cgroup.go",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/infra-fixture/Dockerfile",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/docker-compose.infra.yml",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/demo/infra-demo.sh",
+          "action": "create"
+        },
+        {
+          "path": "infrastructure/local/telemetry/collector-infra-demo.yaml",
+          "action": "create"
+        },
+        {
+          "path": "docs/screenshots/t015/inventory.png",
+          "action": "create"
+        },
+        {
+          "path": "docs/screenshots/t015/workload.png",
+          "action": "create"
+        },
+        {
+          "path": "docs/screenshots/t015/stale.png",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/api/schemas.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/client.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/queryKeys.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/test/fixtures.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/test/server.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/components/layout/AppShell.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/playwright.config.ts",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t015-ac-evidence.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/demo-lab.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/roadmap.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/governance/ordered-backlog.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Verify the pages in a browser"
+      ],
+      "acceptance": [
+        "Inventory and detail show values with units and every data state",
+        "Playwright covers the journey and owner isolation",
+        "The local demo script passes with the real collector"
+      ],
+      "tests": [
+        "frontend/src/features/infra/InfraPage.test.tsx",
+        "frontend/src/features/infra/ResourceDetail.test.tsx",
+        "frontend/src/features/infra/format.test.ts",
+        "frontend/e2e/infra.spec.ts",
+        "infrastructure/local/telemetry/infra-fixture/main_test.go",
+        "backend/internal/infraprofile/demo_test.go"
+      ],
+      "status": "done"
+    }
+  ],
+  "approval": {
+    "at": "2026-12-29T18:47:38+00:00",
+    "digest": "31a3a95427359205cc5c918318bbe168ac97660aaaa6cf34a26fc611c3aa0b57",
+    "contract": "6ba82fb023cc93031773e4af14b936d1aeede26bc56c7acbf7e6a5994ec48fca",
+    "contract_version": 2,
+    "scenarios": [
+      "**Given** a container whose CPU counter grows 15 s in 60 s with a limit of 0.5 cores and whose working set is 256 MiB with a limit of 512 MiB, **When** the operator queries it, **Then** CPU usage is 0.25 cores with utilization 0.5 and memory usage is 268435456 bytes with utilization 0.5, each with its unit.",
+      "**Given** a host with 4 logical CPUs, 60 busy CPU seconds out of 240 in 60 s, known memory, filesystem, disk and network samples, **When** the operator queries it, **Then** usage, capacity, utilization and rates equal the hand-computed values of the metric contract.",
+      "**Given** a workload with 3 desired and 2 available replicas and two pods using 0.25 and 0.5 cores, **When** the operator queries it, **Then** replicas are 3 and 2, workload CPU usage is 0.75 cores and replica counts never enter usage.",
+      "**Given** a pod whose container restarts and resets its CPU counter with a new start time, **When** the operator queries the pod, **Then** the resource id is unchanged, history before and after the restart is present, the restart is marked and no rate is negative.",
+      "**Given** a pod recreated with the same name and a new instance id, and another pod replaced under a new name, **When** the operator queries them, **Then** the recreated pod keeps its id with two instance segments, the replacement is a new pod, and the workload keeps one continuous history.",
+      "**Given** a cumulative counter that falls without a new start time, **When** rates are computed, **Then** that interval is unknown with `counter_reset` and the next increase counts from the lower value.",
+      "**Given** a single cumulative point whose start time is before the window, or two points more than 5 minutes apart, **When** rates are computed, **Then** no rate is invented for that span and it is unknown with a reason.",
+      "**Given** the same points delivered twice or in another order, **When** they are queried, **Then** the result equals the result of one ordered delivery.",
+      "**Given** a counter scraped every 60 s, **When** it is charted with 15 s and with 120 s steps, **Then** the increase attributed to the steps equals the increase in the window and covered steps show the same constant rate.",
+      "**Given** a resource whose latest sample is 6 minutes before the end of the window, **When** it is queried, **Then** the value is stale, has no current value and reports the last observed value and its time.",
+      "**Given** a container with usage and no limit, or a limit of 0, **When** it is queried, **Then** usage is shown and limit and utilization are unknown with a reason, never 0.",
+      "**Given** a pod in which one of two containers has no limit, **When** the pod is queried, **Then** the pod limit and utilization are unknown with `limit_not_set`.",
+      "**Given** a catalogued metric whose identity appears only in point attributes, or that lacks a required identity attribute, **When** it is ingested, **Then** the batch is accepted as ordinary telemetry and no infrastructure resource is created.",
+      "**Given** a catalogued metric with an unsupported unit or type, a negative value or an unknown dimension value, **When** it is queried, **Then** the affected value is unknown or partial with a reason and the batch is not rejected.",
+      "**Given** two owners with resources of the same names, **When** one owner queries the other's resource id or uses its cursor, **Then** the response equals that of a missing resource and the cursor is refused.",
+      "**Given** an owner at the infrastructure series, resource or dimension budget, **When** a batch adds a new one, **Then** the batch is denied, nothing of it is stored and application series of that owner are still accepted.",
+      "**Given** classified infrastructure records with and without a service name, **When** APM services are listed, **Then** they add no service and no unidentified record, and unclassified records count as before.",
+      "**Given** records stored before this feature and the new schema, **When** the previous column set is written and read, **Then** both work and old records are not shown as infrastructure.",
+      "**Given** a query above the point or series limit, **When** it runs, **Then** it is refused as too broad and returns no truncated numbers.",
+      "**Given** 4 queries of one owner in flight, or a store that exceeds 5 s, **When** another query arrives or the deadline passes, **Then** the fifth is refused as rate limited, the slow one is cancelled and its slot is released.",
+      "**Given** the same fixture sent as JSON and protobuf over HTTP and as protobuf over gRPC, **When** it is queried, **Then** the three results are equal.",
+      "**Given** the host, cluster and node collector profiles, **When** they are checked, **Then** every exported metric and attribute is in the catalog, and memory, batch, queue and retry limits are set.",
+      "**Given** the default manifests, **When** their permissions are checked, **Then** they grant only list and watch on pods, deployments, replicasets, statefulsets and daemonsets of one namespace, and contain no DaemonSet.",
+      "**Given** any shipped manifest, **When** it is checked, **Then** it grants no access to secrets, configmaps, exec, attach, port-forward or nodes/proxy, no write verb and no wildcard.",
+      "**Given** any shipped pod specification, **When** it is checked, **Then** it runs as non-root without privilege escalation, capabilities, host namespaces, host paths or a fixed user id.",
+      "**Given** the cluster and node profiles, **When** their transport is checked, **Then** export uses HTTPS with verification, the kubelet connection is authenticated with verification, and credentials come only from the environment.",
+      "**Given** a manifest mutated to read secrets, run privileged or skip TLS verification, **When** the policy check runs, **Then** each mutation is rejected.",
+      "**Given** the OpenShift variant, **When** it is checked, **Then** it uses only standard Kubernetes objects, requests no SCC and produces the same resource identity as Kubernetes.",
+      "**Given** the backend module, **When** its dependencies are inspected, **Then** no Kubernetes or OpenShift library is present and the backend builds and serves without a cluster.",
+      "**Given** recorded output of the real collector for the host, kubelet and cluster-state fixtures, **When** it is classified and queried, **Then** every point is classified and the values match the fixtures.",
+      "**Given** hosts, nodes, workloads and pods with telemetry, **When** the operator opens the infrastructure page, **Then** each is listed with its kind, state and CPU and memory usage with units.",
+      "**Given** a workload with usage, requests, limits and replicas, **When** the operator opens it, **Then** usage, request, limit and utilization appear with units, and replicas appear apart from usage.",
+      "**Given** a resource with stale, unknown and partial values and a gap in its chart, **When** the page renders, **Then** each state is labelled with its reason, stale values show their age and the gap is not drawn as 0.",
+      "**Given** a pod with a restart and two instances, **When** the operator opens it, **Then** one history is shown with the restart and the instance change marked.",
+      "**Given** a slow response for a previous owner, filter or window, **When** the selection has changed, **Then** the old data is not shown.",
+      "**Given** an empty list, a failed query or a 7 day window, **When** the page loads, **Then** it shows the matching empty, failure or unsupported state.",
+      "**Given** the local fixture, **When** time advances through its scenario, **Then** it serves kubelet and cluster-state data with a restart, a replaced pod, a missing limit and a stopped source.",
+      "**Given** the local demo definition, **When** it is inspected, **Then** ingest stays on loopback, no container is privileged or mounts the container runtime socket, and the constrained workload has CPU and memory limits."
+    ],
+    "requirements": [
+      "FR-001",
+      "FR-002",
+      "FR-003",
+      "FR-004",
+      "FR-005",
+      "FR-006",
+      "FR-007",
+      "FR-008",
+      "FR-009",
+      "FR-010",
+      "FR-011",
+      "FR-012",
+      "FR-013",
+      "FR-014",
+      "FR-015",
+      "FR-016",
+      "FR-017",
+      "NFR-001",
+      "NFR-002",
+      "NFR-003",
+      "NFR-004",
+      "NFR-005",
+      "NFR-006",
+      "NFR-007",
+      "NFR-008"
+    ],
+    "branch": "feat/t015-infra"
+  }
+}

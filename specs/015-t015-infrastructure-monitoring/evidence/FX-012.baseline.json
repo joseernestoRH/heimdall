@@ -1,0 +1,96 @@
+{
+  "changed": [
+    "backend/internal/application/usecases/infra_query.go",
+    "backend/internal/application/usecases/infra_query_test.go",
+    "backend/internal/domain/infra/aggregate.go",
+    "backend/internal/domain/infra/aggregate_test.go",
+    "backend/internal/domain/infra/counter.go",
+    "backend/internal/domain/infra/metrics.go",
+    "backend/internal/domain/infra/metrics_test.go",
+    "backend/internal/domain/infra/property_test.go",
+    "docs/adr/0016-infrastructure-monitoring.md",
+    "docs/operations/known-limitations.md",
+    "docs/operations/t015-ac-evidence.md",
+    "specs/015-t015-infrastructure-monitoring/acceptance.json",
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-001.json",
+    "specs/015-t015-infrastructure-monitoring/repairs.json",
+    "specs/015-t015-infrastructure-monitoring/review.md",
+    "specs/015-t015-infrastructure-monitoring/validation.md",
+    "specs/015-t015-infrastructure-monitoring/evidence/FX-017.baseline.json",
+    "specs/015-t015-infrastructure-monitoring/evidence/FX-017.json"
+  ],
+  "state": {
+    "backend/internal/application/usecases/infra_query.go": {
+      "kind": "file",
+      "digest": "a48c6e64399ad68bed098f191c285f3388b67e69605c6edaf8cf1f54bc507be4"
+    },
+    "backend/internal/application/usecases/infra_query_test.go": {
+      "kind": "file",
+      "digest": "aed5ac0cca85f74c99fe2991d0991da0660daa7e647c1b9da87c11c22f6fa754"
+    },
+    "backend/internal/domain/infra/aggregate.go": {
+      "kind": "file",
+      "digest": "7f171a95aa1f3693c0b579077070643b2fc5baa906522b7f35f16bab7936c397"
+    },
+    "backend/internal/domain/infra/aggregate_test.go": {
+      "kind": "file",
+      "digest": "fd6667c177f9c60c5b24d4b67cc25e01dbc885f46ea2b2439a9b1ad65152649d"
+    },
+    "backend/internal/domain/infra/counter.go": {
+      "kind": "file",
+      "digest": "c9fd58fd1ed2d005527ed0972d253f46bb42d115cea27a8b3b4a2b40843eada0"
+    },
+    "backend/internal/domain/infra/metrics.go": {
+      "kind": "file",
+      "digest": "f37a1023bb0e35e84d92830f2d983cc6642ea7cb467b99d18295efd1265eeb02"
+    },
+    "backend/internal/domain/infra/metrics_test.go": {
+      "kind": "file",
+      "digest": "a168554431b2c46417c8df2ee34ef1abcf5771c4466f415017e4eda4d53b78ac"
+    },
+    "backend/internal/domain/infra/property_test.go": {
+      "kind": "file",
+      "digest": "fb482c5fd5b26c8aa6407115c6979f69f610a621c46f5cacc48e35b42e5e68f7"
+    },
+    "docs/adr/0016-infrastructure-monitoring.md": {
+      "kind": "file",
+      "digest": "aea0a2b8b499f95e54ed203a37336a9e3b407fa0fdb43b66683736a380a06351"
+    },
+    "docs/operations/known-limitations.md": {
+      "kind": "file",
+      "digest": "342886f5d50e0a4335ccbf7738275fc3e9c5556d3428e54e329f8fbf38932e2c"
+    },
+    "docs/operations/t015-ac-evidence.md": {
+      "kind": "file",
+      "digest": "a334e329717390044fb9b311051623870916cc7454de02f0ae00bbf5e201a28f"
+    },
+    "specs/015-t015-infrastructure-monitoring/acceptance.json": {
+      "kind": "file",
+      "digest": "16d4a24118770bddab87092651411b986f1511eeef5bde19a6d64f1740090218"
+    },
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-001.json": {
+      "kind": "file",
+      "digest": "a138e40fe9536ef36731e102e4f0576b25350eeb4999cb7eedab578160e745f2"
+    },
+    "specs/015-t015-infrastructure-monitoring/repairs.json": {
+      "kind": "file",
+      "digest": "25d741d4b63542a2d48925bdc9e469ea961a4795c2da3d3c37a93c44980f9627"
+    },
+    "specs/015-t015-infrastructure-monitoring/review.md": {
+      "kind": "file",
+      "digest": "16a100c94674853154b32988579e4dee618d9fe55423887eba9d950019229a82"
+    },
+    "specs/015-t015-infrastructure-monitoring/validation.md": {
+      "kind": "file",
+      "digest": "3a9ef7085df9a4781cdae512af3a6a03680c4c16e861a37671b64719aed85d02"
+    },
+    "specs/015-t015-infrastructure-monitoring/evidence/FX-017.baseline.json": {
+      "kind": "file",
+      "digest": "f5d570f361aa98c3176ccaf17f5517d83295e71d2fa8132db8607e900254cd53"
+    },
+    "specs/015-t015-infrastructure-monitoring/evidence/FX-017.json": {
+      "kind": "file",
+      "digest": "9cda1f9bc2795f47a4a84f0718bba3a0966d6deaba3f8d7e639eeb4726e7f8cf"
+    }
+  }
+}

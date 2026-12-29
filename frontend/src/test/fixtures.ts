@@ -1,4 +1,4 @@
-import type { ApmSummary, ApmValueData, Check, Coverage, Incident, LatencyStats, Monitor, Overview, OverviewRow } from "@/api/schemas";
+import type { ApmSummary, ApmValueData, Check, Coverage, Incident, InfraDetail, InfraItem, InfraMeasure, InfraPoint, InfraUnit, LatencyStats, Monitor, Overview, OverviewRow } from "@/api/schemas";
 
 // Test-only builders. These values exist solely inside unit tests and are
 // never bundled into the application.
@@ -134,3 +134,75 @@ export function apmSummaryFixture(over: Partial<ApmSummary> = {}): ApmSummary {
 }
 
 export const apmRangeFixture = { from: "2026-12-15T11:00:00Z", to: T0, lastSampleAt: "2026-12-15T11:59:30Z" };
+
+export const infraId = (c: string) => c.repeat(64);
+export const infraRangeFixture = { from: "2026-12-15T11:00:00Z", to: T0 };
+
+export function infraMeasure(value: number | null, unit: InfraUnit, over: Partial<InfraMeasure> = {}): InfraMeasure {
+  return value === null
+    ? { status: "unknown", value, unit, reason: "no_data", observedAt: null, lastValue: null, ...over }
+    : { status: "ok", value, unit, reason: "", observedAt: "2026-12-15T11:59:30Z", lastValue: null, ...over };
+}
+
+export function infraStale(lastValue: number | null, unit: InfraUnit, over: Partial<InfraMeasure> = {}): InfraMeasure {
+  return { status: "stale", value: null, unit, reason: "stale", observedAt: "2026-12-15T11:54:00Z", lastValue, ...over };
+}
+
+export function infraItemFixture(over: Partial<InfraItem> = {}): InfraItem {
+  return {
+    id: infraId("a"),
+    kind: "workload",
+    workloadKind: "deployment",
+    scope: "demo",
+    namespace: "shop",
+    name: "web",
+    lastSampleAt: "2026-12-15T11:59:30Z",
+    freshness: "fresh",
+    summary: {
+      "cpu.usage": infraMeasure(0.75, "cores"),
+      "cpu.utilization": infraMeasure(0.75, "ratio"),
+      "memory.usage": infraMeasure(256 * 2 ** 20, "bytes"),
+      "memory.utilization": infraMeasure(0.5, "ratio"),
+      "replicas.desired": infraMeasure(3, "count"),
+      "replicas.available": infraMeasure(2, "count"),
+    },
+    ...over,
+  };
+}
+
+/** One point per minute, ending at T0. */
+export function infraPoints(values: (number | null)[]): InfraPoint[] {
+  return values.map((value, i) => ({
+    at: new Date(Date.parse(T0) - (values.length - 1 - i) * 60_000).toISOString(),
+    status: value === null ? "unknown" : "ok",
+    value,
+    reason: value === null ? "no_data" : "",
+  }));
+}
+
+export function infraDetailFixture(over: Partial<InfraDetail> = {}): InfraDetail {
+  const { summary, lastSampleAt, freshness, ...resource } = infraItemFixture();
+  return {
+    ...infraRangeFixture,
+    step: 60,
+    lastSampleAt,
+    freshness,
+    resource,
+    parent: null,
+    current: {
+      ...summary,
+      "cpu.request": infraMeasure(0.5, "cores"),
+      "cpu.limit": infraMeasure(1, "cores"),
+      "memory.request": infraMeasure(128 * 2 ** 20, "bytes"),
+      "memory.limit": infraMeasure(512 * 2 ** 20, "bytes"),
+      "replicas.missing": infraMeasure(1, "count"),
+    },
+    breakdowns: [],
+    series: [{ metric: "cpu.usage", unit: "cores", points: infraPoints([0.5, 0.6, 0.75]) }],
+    children: [],
+    childrenTruncated: false,
+    events: [],
+    eventsTruncated: false,
+    ...over,
+  };
+}

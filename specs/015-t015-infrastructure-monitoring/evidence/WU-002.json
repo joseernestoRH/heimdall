@@ -1,0 +1,47 @@
+{
+  "id": "WU-002",
+  "digest": "31a3a95427359205cc5c918318bbe168ac97660aaaa6cf34a26fc611c3aa0b57",
+  "fingerprint": "aea60c93fba3f89f226211c481a494c53b4379a121834f33993270613ae7590f",
+  "revision": "ff7e74cd80cc308831158a1a69d9fd43a2b3dfbc\n",
+  "steps": [
+    {
+      "command": "go build ./...",
+      "module": "backend",
+      "name": "build",
+      "test": "go build ./...",
+      "exit": 0,
+      "execution": 1,
+      "shared": true
+    },
+    {
+      "command": "go vet ./...",
+      "module": "backend",
+      "name": "lint",
+      "test": "go vet ./...",
+      "exit": 0,
+      "execution": 2,
+      "shared": true
+    },
+    {
+      "command": "go test ./...",
+      "module": "backend",
+      "name": "test",
+      "test": "go test ./...",
+      "exit": 0,
+      "execution": 3,
+      "shared": true
+    },
+    {
+      "command": "go test -race ./...",
+      "module": "backend",
+      "name": "test",
+      "test": "go test -race ./...",
+      "exit": 0,
+      "execution": 4,
+      "shared": true
+    }
+  ],
+  "refreshed": true,
+  "passed": true,
+  "batch": "05318d9fb61f"
+}

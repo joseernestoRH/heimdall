@@ -1,0 +1,656 @@
+{
+  "changed": [
+    "backend/cmd/heimdall/main.go",
+    "backend/internal/adapters/inbound/http/server.go",
+    "backend/internal/adapters/inbound/otlp/decode.go",
+    "backend/internal/adapters/outbound/memory/apm_store.go",
+    "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+    "backend/internal/adapters/outbound/telemetry/apm_store.go",
+    "backend/internal/adapters/outbound/telemetry/store.go",
+    "backend/internal/application/ports/telemetry.go",
+    "backend/internal/application/usecases/telemetry_ingest.go",
+    "docs/adr/0015-apm-read-model.md",
+    "docs/api/openapi.yaml",
+    "docs/architecture/overview.md",
+    "docs/governance/ordered-backlog.md",
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+    "docs/operations/demo-lab.md",
+    "docs/operations/known-limitations.md",
+    "docs/operations/runbooks.md",
+    "docs/roadmap.md",
+    "frontend/playwright.config.ts",
+    "frontend/src/api/client.ts",
+    "frontend/src/api/queryKeys.ts",
+    "frontend/src/api/schemas.ts",
+    "frontend/src/components/layout/AppShell.tsx",
+    "frontend/src/test/fixtures.ts",
+    "frontend/src/test/server.ts",
+    "infrastructure/k8s/README.md",
+    ".sindri/workflows/WF-004/change.json",
+    "backend/internal/adapters/inbound/http/infra.go",
+    "backend/internal/adapters/inbound/http/infra_test.go",
+    "backend/internal/adapters/inbound/otlp/infra_decode_test.go",
+    "backend/internal/adapters/inbound/otlp/infra_ingest_test.go",
+    "backend/internal/adapters/outbound/memory/infra_store.go",
+    "backend/internal/adapters/outbound/memory/infra_store_test.go",
+    "backend/internal/adapters/outbound/repocontract/infra_store.go",
+    "backend/internal/adapters/outbound/telemetry/infra_store.go",
+    "backend/internal/adapters/outbound/telemetry/infra_store_integration_test.go",
+    "backend/internal/application/ports/infra.go",
+    "backend/internal/application/usecases/infra_ingest_test.go",
+    "backend/internal/application/usecases/infra_query.go",
+    "backend/internal/application/usecases/infra_query_test.go",
+    "backend/internal/domain/infra/aggregate.go",
+    "backend/internal/domain/infra/aggregate_test.go",
+    "backend/internal/domain/infra/budget.go",
+    "backend/internal/domain/infra/budget_test.go",
+    "backend/internal/domain/infra/catalog.go",
+    "backend/internal/domain/infra/counter.go",
+    "backend/internal/domain/infra/counter_test.go",
+    "backend/internal/domain/infra/identity.go",
+    "backend/internal/domain/infra/identity_test.go",
+    "backend/internal/domain/infra/metrics.go",
+    "backend/internal/domain/infra/metrics_test.go",
+    "backend/internal/domain/infra/property_test.go",
+    "backend/internal/infraprofile/boundary_test.go",
+    "backend/internal/infraprofile/demo_test.go",
+    "backend/internal/infraprofile/fixture_test.go",
+    "backend/internal/infraprofile/manifest_test.go",
+    "backend/internal/infraprofile/profile_test.go",
+    "backend/internal/infraprofile/testdata/cluster.otlp.json",
+    "backend/internal/infraprofile/testdata/host.otlp.json",
+    "backend/internal/infraprofile/testdata/kubelet.otlp.json",
+    "docs/adr/0016-infrastructure-monitoring.md",
+    "docs/operations/t015-ac-evidence.md",
+    "docs/screenshots/t015/inventory.png",
+    "docs/screenshots/t015/stale.png",
+    "docs/screenshots/t015/workload.png",
+    "frontend/app/(console)/infrastructure/[resourceId]/page.tsx",
+    "frontend/app/(console)/infrastructure/page.tsx",
+    "frontend/e2e/infra.spec.ts",
+    "frontend/src/features/infra/InfraCharts.tsx",
+    "frontend/src/features/infra/InfraPage.test.tsx",
+    "frontend/src/features/infra/InfraPage.tsx",
+    "frontend/src/features/infra/InfraValue.tsx",
+    "frontend/src/features/infra/ResourceDetail.test.tsx",
+    "frontend/src/features/infra/ResourceDetail.tsx",
+    "frontend/src/features/infra/format.test.ts",
+    "frontend/src/features/infra/format.ts",
+    "frontend/src/features/infra/hooks.ts",
+    "infrastructure/collector/README.md",
+    "infrastructure/collector/cluster.yaml",
+    "infrastructure/collector/fixtures/metrics",
+    "infrastructure/collector/fixtures/stats/summary",
+    "infrastructure/collector/host.yaml",
+    "infrastructure/collector/node.yaml",
+    "infrastructure/collector/validate.sh",
+    "infrastructure/k8s/collector/README.md",
+    "infrastructure/k8s/collector/cluster-wide/configmap.yaml",
+    "infrastructure/k8s/collector/cluster-wide/deployment.yaml",
+    "infrastructure/k8s/collector/cluster-wide/namespace.yaml",
+    "infrastructure/k8s/collector/cluster-wide/networkpolicy.yaml",
+    "infrastructure/k8s/collector/cluster-wide/rbac.yaml",
+    "infrastructure/k8s/collector/namespace/configmap.yaml",
+    "infrastructure/k8s/collector/namespace/deployment.yaml",
+    "infrastructure/k8s/collector/namespace/networkpolicy.yaml",
+    "infrastructure/k8s/collector/namespace/rbac.yaml",
+    "infrastructure/k8s/collector/node/configmap.yaml",
+    "infrastructure/k8s/collector/node/daemonset.yaml",
+    "infrastructure/k8s/collector/node/namespace.yaml",
+    "infrastructure/k8s/collector/node/networkpolicy.yaml",
+    "infrastructure/k8s/collector/node/rbac.yaml",
+    "infrastructure/k8s/collector/openshift/README.md",
+    "infrastructure/k8s/collector/openshift/configmap.yaml",
+    "infrastructure/k8s/collector/openshift/networkpolicy.yaml",
+    "infrastructure/local/demo/infra-demo.sh",
+    "infrastructure/local/docker-compose.infra.yml",
+    "infrastructure/local/telemetry/collector-infra-demo.yaml",
+    "infrastructure/local/telemetry/infra-fixture/Dockerfile",
+    "infrastructure/local/telemetry/infra-fixture/cgroup.go",
+    "infrastructure/local/telemetry/infra-fixture/go.mod",
+    "infrastructure/local/telemetry/infra-fixture/main.go",
+    "infrastructure/local/telemetry/infra-fixture/main_test.go",
+    "specs/015-t015-infrastructure-monitoring/checklist.md",
+    "specs/015-t015-infrastructure-monitoring/contracts/collection.md",
+    "specs/015-t015-infrastructure-monitoring/contracts/infra-api.md",
+    "specs/015-t015-infrastructure-monitoring/contracts/metrics.md",
+    "specs/015-t015-infrastructure-monitoring/data-model.md",
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-001.baseline.json",
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-001.json",
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-002.baseline.json",
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-002.json",
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-003.baseline.json",
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-003.json",
+    "specs/015-t015-infrastructure-monitoring/plan.md",
+    "specs/015-t015-infrastructure-monitoring/repairs.json",
+    "specs/015-t015-infrastructure-monitoring/research.md",
+    "specs/015-t015-infrastructure-monitoring/review.md",
+    "specs/015-t015-infrastructure-monitoring/scenarios.json",
+    "specs/015-t015-infrastructure-monitoring/spec.md",
+    "specs/015-t015-infrastructure-monitoring/tasks.md",
+    "specs/015-t015-infrastructure-monitoring/validation.md",
+    "specs/015-t015-infrastructure-monitoring/work-units.json"
+  ],
+  "state": {
+    "backend/cmd/heimdall/main.go": {
+      "kind": "file",
+      "digest": "b26c25fb7697c3e78a0f48081032446c4365f01b457ecea3902627588f277d67"
+    },
+    "backend/internal/adapters/inbound/http/server.go": {
+      "kind": "file",
+      "digest": "69953de66766b5dc1548d79a21f1ebaee2e8775e819116e536c6e187bbcd5260"
+    },
+    "backend/internal/adapters/inbound/otlp/decode.go": {
+      "kind": "file",
+      "digest": "b9c69a2f4316790328d74ecea142019eae500d0b30a9d66252d441a604d56dda"
+    },
+    "backend/internal/adapters/outbound/memory/apm_store.go": {
+      "kind": "file",
+      "digest": "663d33b5f2bae3d80175fd5c927edfdd43f81b4a6d8b8ee5839ffc118ca58067"
+    },
+    "backend/internal/adapters/outbound/memory/telemetry_repository.go": {
+      "kind": "file",
+      "digest": "149858b6f4c7951bc1ff8a600196717ffa1db31898ae9ef3e18083c3eae4bfb0"
+    },
+    "backend/internal/adapters/outbound/telemetry/apm_store.go": {
+      "kind": "file",
+      "digest": "38d40e1afe94deb4ceb6bc2c099506592eff327ce20af016257f80340fcf807b"
+    },
+    "backend/internal/adapters/outbound/telemetry/store.go": {
+      "kind": "file",
+      "digest": "552f9296866cb97047ae87e4221469b0d566bff3e218e97ffae14c6ca87ea73d"
+    },
+    "backend/internal/application/ports/telemetry.go": {
+      "kind": "file",
+      "digest": "eadfba5fd1618a10d277b8330975ebb95536d4e9ee9a9f61f643c7f0604fecfb"
+    },
+    "backend/internal/application/usecases/telemetry_ingest.go": {
+      "kind": "file",
+      "digest": "5c14e21ba420a1678b46f7dd77ed06dac01a70552bdc30d5b15bc6f255997c37"
+    },
+    "docs/adr/0015-apm-read-model.md": {
+      "kind": "file",
+      "digest": "82a1c3e5e117649c4be4792c613c6ee1cf1b30fb37e9cde99f8705a4f3dee8af"
+    },
+    "docs/api/openapi.yaml": {
+      "kind": "file",
+      "digest": "9a8e8d3bb749a170f519b375db5f8813dd6742a1250111e0a49d87447e6e6622"
+    },
+    "docs/architecture/overview.md": {
+      "kind": "file",
+      "digest": "6f49fa3fd89e757277edc4092e2936db4dace8ffaf92c000f782300ff165b102"
+    },
+    "docs/governance/ordered-backlog.md": {
+      "kind": "file",
+      "digest": "919061f0409b45dab150d7a83c16de698e90cdef8587d5589ce6db023c541b51"
+    },
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md": {
+      "kind": "file",
+      "digest": "4f95a5f15c738235bad1731a94da7d0b9c2263dae9421cb2fbfc61f102c58b17"
+    },
+    "docs/operations/demo-lab.md": {
+      "kind": "file",
+      "digest": "e9896394ba9c2ca4992db48209b58defe97f707002950ad70dd5ed09dd3912ad"
+    },
+    "docs/operations/known-limitations.md": {
+      "kind": "file",
+      "digest": "cbb6669173e093e765bee804f384ae7316a4e94eac0b5ce816715f576965bcfc"
+    },
+    "docs/operations/runbooks.md": {
+      "kind": "file",
+      "digest": "e8d1db11a104f5def79fc45feb6b13a6ab09b9ebf0a613bbf88016b23af1818a"
+    },
+    "docs/roadmap.md": {
+      "kind": "file",
+      "digest": "fdcaf1c46605b21bd39adb298fb532f8ac19ed15e1e9def43ab61d5d0c961e91"
+    },
+    "frontend/playwright.config.ts": {
+      "kind": "file",
+      "digest": "4ab442b53f48c4f3dc9b074664b0b82ed4dcab78fd18748e2ea6d13575fb782e"
+    },
+    "frontend/src/api/client.ts": {
+      "kind": "file",
+      "digest": "654ec6431ee41a1a2520140c7948bb6454a02a86e06bc43ae4db1b437aa93d3b"
+    },
+    "frontend/src/api/queryKeys.ts": {
+      "kind": "file",
+      "digest": "31d6734cdf001814b045cd9f67d4b3bf49587c8531235f895d59653624b30e49"
+    },
+    "frontend/src/api/schemas.ts": {
+      "kind": "file",
+      "digest": "4d870f868e2b7d1139d286b7a6e7e99bc17c7332cbdcb9b9e3a43298e44c41ea"
+    },
+    "frontend/src/components/layout/AppShell.tsx": {
+      "kind": "file",
+      "digest": "b2a28bfa9018b5a62a18920730da706d2dc59d26982cfd0c2b4ec2384e8269ab"
+    },
+    "frontend/src/test/fixtures.ts": {
+      "kind": "file",
+      "digest": "a124c11c6215e5185e761374294285349ffb270cb5673f355b61029681db1074"
+    },
+    "frontend/src/test/server.ts": {
+      "kind": "file",
+      "digest": "a34db5d18c5bf6704f66eadd119836d7974ad91ed458f8a583e1dc20ed475526"
+    },
+    "infrastructure/k8s/README.md": {
+      "kind": "file",
+      "digest": "6d9c7247c40ede767780bdab456e8a0cc278d6b9a8b8fd75b0c54b70bd013e4d"
+    },
+    ".sindri/workflows/WF-004/change.json": {
+      "kind": "file",
+      "digest": "6403e3b15c409e39eb8615cd5bc014360d446fce4241d14a103b54f731dfac72"
+    },
+    "backend/internal/adapters/inbound/http/infra.go": {
+      "kind": "file",
+      "digest": "368089a5222fc1246c25881b637148051c78b43f1cd095f0f9b35154a63d28ac"
+    },
+    "backend/internal/adapters/inbound/http/infra_test.go": {
+      "kind": "file",
+      "digest": "90bf01d44151607a1e82901624d20c8b529c9f6e666987f97ad55ce0c3b12d90"
+    },
+    "backend/internal/adapters/inbound/otlp/infra_decode_test.go": {
+      "kind": "file",
+      "digest": "444b2590d7072363feb52129ed68867817735a2fe41f2d90d492fcc56789656f"
+    },
+    "backend/internal/adapters/inbound/otlp/infra_ingest_test.go": {
+      "kind": "file",
+      "digest": "5a98336f1e3ecf434567e2948c6d44431fa47d73c5b299a50e9af8e85fffda59"
+    },
+    "backend/internal/adapters/outbound/memory/infra_store.go": {
+      "kind": "file",
+      "digest": "fd6ed5101ca6726a6050e00b1a408b31ff01a1221330cb02de57637c9fb0efde"
+    },
+    "backend/internal/adapters/outbound/memory/infra_store_test.go": {
+      "kind": "file",
+      "digest": "a292686f53b2557da8e2a5b07f9f100742913f1de5a54cb1173c39ac70fe596d"
+    },
+    "backend/internal/adapters/outbound/repocontract/infra_store.go": {
+      "kind": "file",
+      "digest": "effc9757eb5b235aabfeb431f7be88265413982b0f5a1943065ee37bc19485aa"
+    },
+    "backend/internal/adapters/outbound/telemetry/infra_store.go": {
+      "kind": "file",
+      "digest": "9d916e170eaa7f0afd4436d71ad170d3ae69b0258ea8a943bc37eb307325b7fc"
+    },
+    "backend/internal/adapters/outbound/telemetry/infra_store_integration_test.go": {
+      "kind": "file",
+      "digest": "fd7bbb0b1274f7e1dda1d957dad57aead56d5b80b1b85e9d0a4781e881333f59"
+    },
+    "backend/internal/application/ports/infra.go": {
+      "kind": "file",
+      "digest": "d0b9dcbbde21840d277ba88dcd3329bd42a6e0ee64dec468e9714eed49414040"
+    },
+    "backend/internal/application/usecases/infra_ingest_test.go": {
+      "kind": "file",
+      "digest": "c0153a84490320aa255abf2be110c73551d4eb9e6027695086eff4a70441dede"
+    },
+    "backend/internal/application/usecases/infra_query.go": {
+      "kind": "file",
+      "digest": "aa09dc2b962f39cf40e1dc654b1d15200e251fb970d75f8c204e1141e5cc8266"
+    },
+    "backend/internal/application/usecases/infra_query_test.go": {
+      "kind": "file",
+      "digest": "840081300dd45034b48863eb38d32ac01be24a7e2e74f2e8d1103cc27f6fead8"
+    },
+    "backend/internal/domain/infra/aggregate.go": {
+      "kind": "file",
+      "digest": "0b564908d0580868be50d659cfc09934a0d58a88b1a6eaaa7426d6fc3d948e7a"
+    },
+    "backend/internal/domain/infra/aggregate_test.go": {
+      "kind": "file",
+      "digest": "6d7006f20327788ebde4c232a2356bbe7e2cbc5abed1fa99146fe6b3798117e0"
+    },
+    "backend/internal/domain/infra/budget.go": {
+      "kind": "file",
+      "digest": "0b45ceb0d6d33870f45dbca9e8e10d495a582addba254ac05a9ef95dcac988ca"
+    },
+    "backend/internal/domain/infra/budget_test.go": {
+      "kind": "file",
+      "digest": "73ff0eadb68af30d7d3bff2698dd98bb8682f6d454ab32f372b2770a3164535d"
+    },
+    "backend/internal/domain/infra/catalog.go": {
+      "kind": "file",
+      "digest": "aba90c4e34a34921925bd71a87d55a5b0fd03652263274df09b693962afe3991"
+    },
+    "backend/internal/domain/infra/counter.go": {
+      "kind": "file",
+      "digest": "c423ac39b160aa9516931c77c2e00411340f9c979c27fb5f76eba860af96b6f1"
+    },
+    "backend/internal/domain/infra/counter_test.go": {
+      "kind": "file",
+      "digest": "ca760e9870d250c7ea7e6b5c2170abc83817399db7c5d213ef155b352ade028d"
+    },
+    "backend/internal/domain/infra/identity.go": {
+      "kind": "file",
+      "digest": "6be08713809243739f9db2bf1adbb2b7f940d32b69eacbd86b7f256b81658291"
+    },
+    "backend/internal/domain/infra/identity_test.go": {
+      "kind": "file",
+      "digest": "98279162fd4ae254878bec9403e46479ac43f1c13f9dd6ee02d1f41f4ed530be"
+    },
+    "backend/internal/domain/infra/metrics.go": {
+      "kind": "file",
+      "digest": "74222e2e1ab3d15654ea3d78fa54618fdcef27a353f425c3479252fbbd06ee21"
+    },
+    "backend/internal/domain/infra/metrics_test.go": {
+      "kind": "file",
+      "digest": "aa021b63ef91d746a1b2f57c93318e3f37e19140037dbc87cb55be6a9c41cf0a"
+    },
+    "backend/internal/domain/infra/property_test.go": {
+      "kind": "file",
+      "digest": "52cceb85b3d8e571f6ecb24c24804126e8521117f851f368558510d87d0e904f"
+    },
+    "backend/internal/infraprofile/boundary_test.go": {
+      "kind": "file",
+      "digest": "33797d45008ac6d44e1f2eff8a96bf4505e50a6e80ebedc210888e4051b6f4b6"
+    },
+    "backend/internal/infraprofile/demo_test.go": {
+      "kind": "file",
+      "digest": "575222f5e8496892e679d02decaa8a3266aa9efcc9f2ee4c1b92716bae014b1a"
+    },
+    "backend/internal/infraprofile/fixture_test.go": {
+      "kind": "file",
+      "digest": "bce9d2e4b93880bf41f75239715f1dd947a288555aeda20502bfc0cc6d995ead"
+    },
+    "backend/internal/infraprofile/manifest_test.go": {
+      "kind": "file",
+      "digest": "d918088bc08064c4bbbfe6d67f17d7c144acc24182a8beccd3b0c2621382e5e8"
+    },
+    "backend/internal/infraprofile/profile_test.go": {
+      "kind": "file",
+      "digest": "4a6e93b9f35502f0b27819110d984ad6698c0f82ce486c2b1ee7b54d44477f26"
+    },
+    "backend/internal/infraprofile/testdata/cluster.otlp.json": {
+      "kind": "file",
+      "digest": "32ce13ae028a5ddf6c1265e1f75a6c86ac8f3491f23e4824dca5fafc0183b2b5"
+    },
+    "backend/internal/infraprofile/testdata/host.otlp.json": {
+      "kind": "file",
+      "digest": "b9944c2c119342e058019f27b372c9e8d670a3b6b9ae562fe1a3ab600a521251"
+    },
+    "backend/internal/infraprofile/testdata/kubelet.otlp.json": {
+      "kind": "file",
+      "digest": "4bc4bbf14c168a76c078d8137eaea093ac74eb946399f6d0ed2b1b53f8eb17a9"
+    },
+    "docs/adr/0016-infrastructure-monitoring.md": {
+      "kind": "file",
+      "digest": "bae334db2e4ab6859a6a9b084e0c7bd8968d8d32dbd6b17f09f01eb19678463b"
+    },
+    "docs/operations/t015-ac-evidence.md": {
+      "kind": "file",
+      "digest": "3aaccda47baf5e5b13514dd1a147825e59baba355fee236b9a36e24727e5bc2f"
+    },
+    "docs/screenshots/t015/inventory.png": {
+      "kind": "file",
+      "digest": "e50c70748855554ce2d86c0bbdb9e685a05cc2c6b6cdeda5e601f6c5e592c094"
+    },
+    "docs/screenshots/t015/stale.png": {
+      "kind": "file",
+      "digest": "c691989090331f8ff696a077ce4979dccae42a85c325873ce0ca9e41406908cb"
+    },
+    "docs/screenshots/t015/workload.png": {
+      "kind": "file",
+      "digest": "9076ca179bffe3b20ae00688359094e53799259523cb71fa35e213cef20bf62f"
+    },
+    "frontend/app/(console)/infrastructure/[resourceId]/page.tsx": {
+      "kind": "file",
+      "digest": "10c90ee16c7dc3407eb837ffcf819c9394df30fdd6a43ed6ca8676acf66650f9"
+    },
+    "frontend/app/(console)/infrastructure/page.tsx": {
+      "kind": "file",
+      "digest": "3fc3fb06337ecae009cae86534e9cb9edc54649c897831ed8eae976d2e05fd73"
+    },
+    "frontend/e2e/infra.spec.ts": {
+      "kind": "file",
+      "digest": "fe3cc3718d5577fd473a0adc0ee6a9d2b0fbff78fb71924c8b2630c9fb2fdf30"
+    },
+    "frontend/src/features/infra/InfraCharts.tsx": {
+      "kind": "file",
+      "digest": "16158557d91a2a9f7b30e84962901deb9684e85934d1b2218d70b33bf3fa2d0c"
+    },
+    "frontend/src/features/infra/InfraPage.test.tsx": {
+      "kind": "file",
+      "digest": "23def4d315ecc9a4c6039cbf74014576d44b14b079a6f85f3b7c2adbf421b212"
+    },
+    "frontend/src/features/infra/InfraPage.tsx": {
+      "kind": "file",
+      "digest": "ec32a69dccf6915e7c77a3089d1b32fd92d41a512417cbf2ba0d13f9e3a7f847"
+    },
+    "frontend/src/features/infra/InfraValue.tsx": {
+      "kind": "file",
+      "digest": "fea37e7547322281c0851ccea5761fb19f5fdc6bfc7aceb79ae2cba9611752d8"
+    },
+    "frontend/src/features/infra/ResourceDetail.test.tsx": {
+      "kind": "file",
+      "digest": "4aee59b9f1696facfaa02437526a77a9eb8c3de4683fd1d816e039ace1a1790c"
+    },
+    "frontend/src/features/infra/ResourceDetail.tsx": {
+      "kind": "file",
+      "digest": "ce9c3943e837903c2e151a1f884cd4c675f1e9ebd6b823391fc2ff9688f530b0"
+    },
+    "frontend/src/features/infra/format.test.ts": {
+      "kind": "file",
+      "digest": "0bbb2579949166aaaee96fa6fc84a35b25998ef8bb6b719af749f733d5b25cdf"
+    },
+    "frontend/src/features/infra/format.ts": {
+      "kind": "file",
+      "digest": "4ed3a53ed42f5aa36dfd5c96f77d38c103d366a39a636915f951b100283f2a7a"
+    },
+    "frontend/src/features/infra/hooks.ts": {
+      "kind": "file",
+      "digest": "3034f79ee37913a6ca799ef1723061c084b172a3c69854e7b2adf55ec22e5ca6"
+    },
+    "infrastructure/collector/README.md": {
+      "kind": "file",
+      "digest": "c684d8ac87bcbc595771007ead0bbec7892754e5900ccb05a0871b23dc6e2595"
+    },
+    "infrastructure/collector/cluster.yaml": {
+      "kind": "file",
+      "digest": "51d3bfb4f7c7a0c4392cb1ed0bf3c6e3572da8281d30268e80e94a89bcc6d330"
+    },
+    "infrastructure/collector/fixtures/metrics": {
+      "kind": "file",
+      "digest": "dca893869d3781cf4271dbe741848d3e736a1d979278fbe58557fe3b4f16f639"
+    },
+    "infrastructure/collector/fixtures/stats/summary": {
+      "kind": "file",
+      "digest": "d7c661146d3a6f5531db52c09b8757cb1099bd21000fedc63b12872f2400789c"
+    },
+    "infrastructure/collector/host.yaml": {
+      "kind": "file",
+      "digest": "df2cfc869f090e1d3bc1598f9f7ff624e5db74692628ca4f17e5a7a7aefc9cae"
+    },
+    "infrastructure/collector/node.yaml": {
+      "kind": "file",
+      "digest": "f72de096c375385638693504fb3c199055c40fa584307e588f02b8c3ffd51cb3"
+    },
+    "infrastructure/collector/validate.sh": {
+      "kind": "file",
+      "digest": "ae11b2bf4050ff476381155ea5369508a7ce4724877edcadae4afd448889ccee"
+    },
+    "infrastructure/k8s/collector/README.md": {
+      "kind": "file",
+      "digest": "51990fcfc1d70c38f40281f350e0249fbe3cf1b1d8ce8facdf0a63ccf19af902"
+    },
+    "infrastructure/k8s/collector/cluster-wide/configmap.yaml": {
+      "kind": "file",
+      "digest": "9f5fde5b72a5760ab7fbd4a01d66be730ef5c2f45c83ad701c3e1208cbcc158e"
+    },
+    "infrastructure/k8s/collector/cluster-wide/deployment.yaml": {
+      "kind": "file",
+      "digest": "9b4406b38a98129b761af4169769d18203931de117c325c148700288a2972d6d"
+    },
+    "infrastructure/k8s/collector/cluster-wide/namespace.yaml": {
+      "kind": "file",
+      "digest": "3cedfa7aa2b4be0b307189de9c805900501f69fca5df46f925b73d68a98feb91"
+    },
+    "infrastructure/k8s/collector/cluster-wide/networkpolicy.yaml": {
+      "kind": "file",
+      "digest": "5a51946f57328c40a4dd431b551a8c4aa0ea4ab73bcc603397d222d46ee2e458"
+    },
+    "infrastructure/k8s/collector/cluster-wide/rbac.yaml": {
+      "kind": "file",
+      "digest": "beb30bb228e0348237944ebcc13b5a9c92634e006cafe501d2bc4d846b40c68c"
+    },
+    "infrastructure/k8s/collector/namespace/configmap.yaml": {
+      "kind": "file",
+      "digest": "8112ffe9ccfb35e10c195509fd12033b3015de920e560af1fa3f53b7f787ffad"
+    },
+    "infrastructure/k8s/collector/namespace/deployment.yaml": {
+      "kind": "file",
+      "digest": "a68a46a6857305298b87007a279ef89ee2c7d264d91b621af555fb0eb7311551"
+    },
+    "infrastructure/k8s/collector/namespace/networkpolicy.yaml": {
+      "kind": "file",
+      "digest": "9a6870e51212fc21ec993e6e63d615bf664e198e36e5120a983f20593d7247eb"
+    },
+    "infrastructure/k8s/collector/namespace/rbac.yaml": {
+      "kind": "file",
+      "digest": "1e60a11d274f7250f7b0e48e48abbccdd4007ea85cf1a1e7a0e903e4485f02b6"
+    },
+    "infrastructure/k8s/collector/node/configmap.yaml": {
+      "kind": "file",
+      "digest": "7258ac01254a03653ea81f251f031fc61363ef3dcd61e43cde36f6a0fb956e2b"
+    },
+    "infrastructure/k8s/collector/node/daemonset.yaml": {
+      "kind": "file",
+      "digest": "a7c8fb146d74004d465c8a65468a743c4e8bdd44a86a6ec8e7554c449054d952"
+    },
+    "infrastructure/k8s/collector/node/namespace.yaml": {
+      "kind": "file",
+      "digest": "a6a2fe24be4c349d32e6068ff6f34d9529150052a4e413ce7e3c33fe8bc66ef2"
+    },
+    "infrastructure/k8s/collector/node/networkpolicy.yaml": {
+      "kind": "file",
+      "digest": "50dae08d406fa35640aa08be98937bace8fd734f43581eab71ea6ee11756f305"
+    },
+    "infrastructure/k8s/collector/node/rbac.yaml": {
+      "kind": "file",
+      "digest": "7434affcf4035eb7a46224f22e17718a3eea15930a3e6041eab9016ecc9e45ae"
+    },
+    "infrastructure/k8s/collector/openshift/README.md": {
+      "kind": "file",
+      "digest": "6375ee9e40636c1b6f8a8b030972a8da52b2638bdb88b041b2116bf0a1487f52"
+    },
+    "infrastructure/k8s/collector/openshift/configmap.yaml": {
+      "kind": "file",
+      "digest": "3190e0fcbca1d1d9b123e6d11eaa38d335f9c0d367f20c2044c94825f00569f7"
+    },
+    "infrastructure/k8s/collector/openshift/networkpolicy.yaml": {
+      "kind": "file",
+      "digest": "f7b0820f22fd7a785fa89f5c1971eafae76966115be77483b89c143b2f0f9159"
+    },
+    "infrastructure/local/demo/infra-demo.sh": {
+      "kind": "file",
+      "digest": "93f3d16f29187ab39b7766ded49c6f07156045af8347bea2b39ad17b6bd79307"
+    },
+    "infrastructure/local/docker-compose.infra.yml": {
+      "kind": "file",
+      "digest": "892c901bd3a62fd3bfb39a3083e976d058923df60a87b91268ee77ab931811e5"
+    },
+    "infrastructure/local/telemetry/collector-infra-demo.yaml": {
+      "kind": "file",
+      "digest": "4529e8661c5367a6fd953a0f94378dd901c6fd7f437c2a2e5548f5f56dba9629"
+    },
+    "infrastructure/local/telemetry/infra-fixture/Dockerfile": {
+      "kind": "file",
+      "digest": "1769aa72a24ae3d531077acbc65c576e116a0a3c01a398a0f11c00e5f385b7ff"
+    },
+    "infrastructure/local/telemetry/infra-fixture/cgroup.go": {
+      "kind": "file",
+      "digest": "72973455f70180cfdbaeb1a2968298cee87c7bc9f9b19e2359c6e791d2da8617"
+    },
+    "infrastructure/local/telemetry/infra-fixture/go.mod": {
+      "kind": "file",
+      "digest": "79ab71b84bbe18683e0a0a781a78f4dd5e0ad75c5c5fde17217515ab62ccde2c"
+    },
+    "infrastructure/local/telemetry/infra-fixture/main.go": {
+      "kind": "file",
+      "digest": "5fb52e8b5d12a5c6b04a23423ed3076ff97e6b18bf612cfcbad91521ef063112"
+    },
+    "infrastructure/local/telemetry/infra-fixture/main_test.go": {
+      "kind": "file",
+      "digest": "c3e29e1fd8b7f282badc03a415811b0deafd3f5e0a3675f9673fb00b4da0971b"
+    },
+    "specs/015-t015-infrastructure-monitoring/checklist.md": {
+      "kind": "file",
+      "digest": "1edd035f55fb84b8e09e4d057e8f1b5ca9400f14f5fc3687d363ad1b31c03016"
+    },
+    "specs/015-t015-infrastructure-monitoring/contracts/collection.md": {
+      "kind": "file",
+      "digest": "2ea26754768bcf837c0a6817d2ad90f8fa3859b6e7ba4e49c406eebb64b8782a"
+    },
+    "specs/015-t015-infrastructure-monitoring/contracts/infra-api.md": {
+      "kind": "file",
+      "digest": "e12085fd8f29996c23a9eef592fc7288d1c74ce1be153f8b709bb32533e1de1d"
+    },
+    "specs/015-t015-infrastructure-monitoring/contracts/metrics.md": {
+      "kind": "file",
+      "digest": "237e5d50ed6ce229da33f4fcaa2f6bf48859121ee09e9f1261424defc046beb4"
+    },
+    "specs/015-t015-infrastructure-monitoring/data-model.md": {
+      "kind": "file",
+      "digest": "e2a1a9f5b53d6c03d30e15422ddc1f9c930526a197c862155accabc116a37b87"
+    },
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-001.baseline.json": {
+      "kind": "file",
+      "digest": "6242cdca000e5e53a42b9f9fa3e35c15c0461ec69db299486756a4496066647a"
+    },
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-001.json": {
+      "kind": "file",
+      "digest": "708a912e5b8335716027e5d0721547b92e4417df85f196a12ba9903a4bfe09ef"
+    },
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-002.baseline.json": {
+      "kind": "file",
+      "digest": "976bbb004f6facf7d23c89f20dd1e9405ab6472b4e4734c8c354d937395c4bd1"
+    },
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-002.json": {
+      "kind": "file",
+      "digest": "5781c78a2d2ff582e03c21ce70afb1f32a7a0b2ad938351ef7fd3066883ebc58"
+    },
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-003.baseline.json": {
+      "kind": "file",
+      "digest": "ea8c33e4563f54c8be41d28ab881fa604e021e12a258f4f8c2e4c0badf8c2a01"
+    },
+    "specs/015-t015-infrastructure-monitoring/evidence/WU-003.json": {
+      "kind": "file",
+      "digest": "59a09e9ac30693c10e6f9c7346c4083c095052cf87056438043ab520238a2b01"
+    },
+    "specs/015-t015-infrastructure-monitoring/plan.md": {
+      "kind": "file",
+      "digest": "12dbc10555cabf75019fc4f7d054ac65643a723564dabaf77bf8fd1088e0d301"
+    },
+    "specs/015-t015-infrastructure-monitoring/repairs.json": {
+      "kind": "file",
+      "digest": "3d9709d66a12bf59f5d895298351596d94c706d6474b912163075a10a0d43f08"
+    },
+    "specs/015-t015-infrastructure-monitoring/research.md": {
+      "kind": "file",
+      "digest": "2211187b212a390a3c765023a8240482a3bb7d0ac77db37a531cf58dfa477925"
+    },
+    "specs/015-t015-infrastructure-monitoring/review.md": {
+      "kind": "file",
+      "digest": "397d888bf8000bd67d43c47d380e13c971e1c57381fbf4cf2a160eecee0d8f11"
+    },
+    "specs/015-t015-infrastructure-monitoring/scenarios.json": {
+      "kind": "file",
+      "digest": "b8a47079250521091149472eca0f5223d1ef510b1d48bfc81f766529e9c34e38"
+    },
+    "specs/015-t015-infrastructure-monitoring/spec.md": {
+      "kind": "file",
+      "digest": "328865110caeeb1ce11eff03615bc441c98da8414560cf8fb6b10404d698329d"
+    },
+    "specs/015-t015-infrastructure-monitoring/tasks.md": {
+      "kind": "file",
+      "digest": "a7bdf7147809e7aed94f045d236cd3be5d3c70882606c57ada09e3da4e8e958c"
+    },
+    "specs/015-t015-infrastructure-monitoring/validation.md": {
+      "kind": "file",
+      "digest": "06494ed4435c39b1409e86dbc87e702119b4f240217c983364c813af6053f9fd"
+    },
+    "specs/015-t015-infrastructure-monitoring/work-units.json": {
+      "kind": "file",
+      "digest": "8574d3a6e08b4de2a5b97c4253724ea2495b5cbeb3d2b2871fab1559b2548953"
+    }
+  }
+}

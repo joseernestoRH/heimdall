@@ -56,7 +56,7 @@ func (r *TelemetryRepository) match(ctx context.Context, ownerID string, keep fu
 // ListServices returns services with any record in the range.
 func (r *TelemetryRepository) ListServices(ctx context.Context, ownerID string, from, to time.Time, after apm.Service, limit int) ([]apm.Service, error) {
 	records, err := r.match(ctx, ownerID, func(rec ports.Record) bool {
-		return rec.ServiceName != "" && listable(recordService(rec)) && within(rec.Timestamp, from, to) && compareServices(recordService(rec), after) > 0
+		return !classified(rec) && rec.ServiceName != "" && listable(recordService(rec)) && within(rec.Timestamp, from, to) && compareServices(recordService(rec), after) > 0
 	})
 	if err != nil {
 		return nil, err
@@ -76,7 +76,7 @@ func (r *TelemetryRepository) ListServices(ctx context.Context, ownerID string, 
 // CountUnidentified counts stored records of the owner with an empty service name.
 func (r *TelemetryRepository) CountUnidentified(ctx context.Context, ownerID string, from, to time.Time) (int, error) {
 	records, err := r.match(ctx, ownerID, func(rec ports.Record) bool {
-		return rec.ServiceName == "" && within(rec.Timestamp, from, to)
+		return !classified(rec) && rec.ServiceName == "" && within(rec.Timestamp, from, to)
 	})
 	return len(records), err
 }
@@ -87,7 +87,7 @@ func listable(s apm.Service) bool {
 
 // ServiceExists reports whether the owner has any record of the service.
 func (r *TelemetryRepository) ServiceExists(ctx context.Context, ownerID string, service apm.Service) (bool, error) {
-	records, err := r.match(ctx, ownerID, func(rec ports.Record) bool { return recordService(rec) == service })
+	records, err := r.match(ctx, ownerID, func(rec ports.Record) bool { return !classified(rec) && recordService(rec) == service })
 	return len(records) > 0, err
 }
 

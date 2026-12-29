@@ -86,4 +86,6 @@ The DynamoDB adapter uses access-pattern-specific keys, conditional updates and 
 
 T013 ingest authenticates a revocable credential, derives `ownerId` on the server and keeps query on existing membership. Local OTLP listeners bind loopback. Existing DynamoDB monitor, check, incident, agent and secret tables stay unchanged.
 
+T015 classifies infrastructure metrics during the same ingest. `domain/infra` computes usage from points read through `ports.InfraStore`. External OpenTelemetry collectors gather host and cluster data; the backend has no Kubernetes dependency ([ADR-0016](../adr/0016-infrastructure-monitoring.md)).
+
 Related ADRs: [0001](../adr/0001-modular-monolith.md), [0002](../adr/0002-dynamodb-primary-store.md), [0003](../adr/0003-aws-deployment.md), [0013](../adr/0013-telemetry-ingestion.md), [0014](../adr/0014-telemetry-storage.md).

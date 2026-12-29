@@ -83,3 +83,7 @@ Restricted SCC, arbitrary UID and the Route overlay are described in `openshift/
 ## AWS plan-only boundary
 
 Nothing in this directory runs `terraform apply` or creates ECR, EKS, DynamoDB, load balancers or other paid resources. Table names and the OIDC issuer are placeholders. Publishing images, loading them into a cluster and any AWS or OpenShift apply stay unauthorized until José approves that step separately. A client dry-run is not a staging smoke test.
+
+## Infrastructure collectors
+
+Optional collectors that report cluster state to Heimdall are in [`collector/`](collector/README.md). They are separate from running Heimdall on Kubernetes.

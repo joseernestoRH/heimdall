@@ -20,6 +20,7 @@ import (
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/infra"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/telemetry"
 	collogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
@@ -233,6 +234,9 @@ func recordsFromMetrics(resources []*metricsv1.ResourceMetrics, limits decodeLim
 						Body:       metric.GetName(), TraceID: traceID, SpanID: spanID,
 						ServiceNamespace: attrs["service.namespace"], Environment: attrs["deployment.environment.name"],
 						Metric: &data,
+					}
+					if class, ok := infra.Classify(metric.GetName(), attrs, pointAttrs); ok && point.timeUnixNano != 0 {
+						rec.Infra = &class
 					}
 					if finite(point.value) {
 						rec.MetricValue, rec.HasMetricValue = point.value, true
