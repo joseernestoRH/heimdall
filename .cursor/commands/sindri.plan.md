@@ -15,6 +15,10 @@ Only write planning artifacts. Do not write source code.
    - Name the exact files to create, modify or delete, and the requirements each one serves.
    - Record each relevant decision with its reason and the rejected alternatives.
    - Cover security, migration, rollback and tests.
+   - Before implementation, review failure modes in proportion to the risk: authorization,
+     stale state, concurrency, timeouts, partial failure, lost acknowledgement, precision,
+     malformed input, resource limits and rollback. For each applicable case, add a Given/When/Then
+     scenario. Mark a case not applicable with a reason. Do not invent a requirement.
 5. Create other files in the same directory only when they add something:
    `research.md` (open questions investigated), `data-model.md` (entities, fields, rules, states),
    `contracts/` (API or event contracts in the format the project uses) and
