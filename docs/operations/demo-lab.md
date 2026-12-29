@@ -157,6 +157,25 @@ cd frontend && HEIMDALL_API_PROXY=http://127.0.0.1:18090 npm run dev
 
 The script needs Docker and `python3`. It creates a short-lived ingest token that it neither prints nor writes to a file. The services share the API network namespace, so OTLP stays on loopback and no ingest port is published. The only published port is `127.0.0.1:18090`, which forwards to the query API and accepts the development owner header: use it only on a developer machine. The demo sends no logs.
 
+## Infrastructure demo (T015)
+
+Another separate Compose project: one API with in-memory stores, the real `otelcol-contrib` 0.167.0 and a Go fixture. It uses the same port as the APM demo, so stop that one first.
+
+```bash
+./infrastructure/local/demo/infra-demo.sh        # build, collect for 60 s, check, leave running
+cd frontend && HEIMDALL_API_PROXY=http://127.0.0.1:18090 npm run dev   # then open /infrastructure
+./infrastructure/local/demo/infra-demo.sh down
+```
+
+The script needs Docker with cgroup v2 and `python3`. Each run starts from an empty store. Token handling, the shared network namespace and the single published port `127.0.0.1:18090` follow the APM demo.
+
+- The host is real: the collector reports the Docker host's CPU and memory and the container's root filesystem.
+- The cluster `demo` is synthetic. The fixture serves a kubelet summary and kube-state-metrics data. Thirty seconds after the first scrape, `db-0` restarts, one `web` pod is replaced, the `cache` pod is recreated with a new uid and `legacy` stops. `cache` has no limits.
+- `burner` is the fixture container itself, limited to 0.5 CPU and 128 MiB. It keeps a core busy and reports its own cgroup usage and limits. No container is privileged or mounts the Docker socket. Stop the demo when you are done, because it keeps using that CPU.
+- `telemetry/collector-infra-demo.yaml` reuses the processors of the shipped profiles, which `demo_test.go` checks. It samples every 5 s, reads the fixture without authentication and exports over plain HTTP on loopback. A demo-only processor dates `legacy` 6 minutes back so that it is stale at once.
+
+Screenshots: [inventory](../screenshots/t015/inventory.png), [workload](../screenshots/t015/workload.png), [stale resource](../screenshots/t015/stale.png).
+
 ## Learning exercise (Module H)
 
 1. Set payment to `unavailable`; wait until an open incident appears and a webhook delivery is recorded.

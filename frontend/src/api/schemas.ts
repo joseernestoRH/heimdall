@@ -596,3 +596,87 @@ export const apmDatabaseSchema = z.object({
   truncated: z.boolean(),
 });
 export type ApmDatabase = z.infer<typeof apmDatabaseSchema>;
+
+// Infrastructure (T015).
+export const infraKindSchema = z.enum(["host", "node", "workload", "pod", "container"]);
+export type InfraKind = z.infer<typeof infraKindSchema>;
+
+export const infraUnitSchema = z.enum(["cores", "bytes", "bytes_per_second", "per_second", "ratio", "count", "threads", "state"]);
+export type InfraUnit = z.infer<typeof infraUnitSchema>;
+
+const infraStatusSchema = z.enum(["ok", "partial", "stale", "unknown"]);
+// A missing value is never a number, and a present one is never null.
+const infraConsistent = (m: { status: string; value: number | null }) =>
+  (m.status === "ok" || m.status === "partial") === (m.value !== null);
+
+export const infraMeasureSchema = z
+  .object({
+    status: infraStatusSchema,
+    value: z.number().nullable(),
+    unit: infraUnitSchema,
+    reason: z.string(),
+    label: z.string().optional(),
+    observedAt: timestamp.nullable(),
+    lastValue: z.number().nullable(),
+  })
+  .refine(infraConsistent);
+export type InfraMeasure = z.infer<typeof infraMeasureSchema>;
+const infraMeasuresSchema = z.record(z.string(), infraMeasureSchema);
+export type InfraMeasures = z.infer<typeof infraMeasuresSchema>;
+
+export const infraIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
+export const infraResourceSchema = z.object({
+  id: infraIdSchema,
+  kind: infraKindSchema,
+  workloadKind: z.string(),
+  scope: z.string(),
+  namespace: z.string(),
+  name: z.string(),
+});
+export type InfraResource = z.infer<typeof infraResourceSchema>;
+
+const infraFreshness = { lastSampleAt: timestamp, freshness: z.enum(["fresh", "stale"]) };
+
+export const infraItemSchema = infraResourceSchema.extend({ ...infraFreshness, summary: infraMeasuresSchema });
+export type InfraItem = z.infer<typeof infraItemSchema>;
+
+export const infraListSchema = z.object({
+  from: timestamp,
+  to: timestamp,
+  items: z.array(infraItemSchema),
+  nextCursor: z.string().optional(),
+});
+export type InfraList = z.infer<typeof infraListSchema>;
+
+export const infraPointSchema = z
+  .object({ at: timestamp, status: infraStatusSchema, value: z.number().nullable(), reason: z.string() })
+  .refine(infraConsistent);
+export type InfraPoint = z.infer<typeof infraPointSchema>;
+
+export const infraSeriesSchema = z.object({ metric: z.string(), unit: infraUnitSchema, points: z.array(infraPointSchema) });
+export type InfraSeries = z.infer<typeof infraSeriesSchema>;
+
+export const infraEventSchema = z.object({
+  at: timestamp,
+  type: z.enum(["restart", "instance_changed"]),
+  resourceId: z.string(),
+  instance: z.string(),
+});
+export type InfraEvent = z.infer<typeof infraEventSchema>;
+
+export const infraDetailSchema = z.object({
+  from: timestamp,
+  to: timestamp,
+  step: z.number().int().positive(),
+  ...infraFreshness,
+  resource: infraResourceSchema,
+  parent: infraResourceSchema.nullable(),
+  current: infraMeasuresSchema,
+  breakdowns: z.array(z.object({ dimension: z.string(), name: z.string(), current: infraMeasuresSchema })),
+  series: z.array(infraSeriesSchema),
+  children: z.array(infraItemSchema),
+  childrenTruncated: z.boolean(),
+  events: z.array(infraEventSchema),
+  eventsTruncated: z.boolean(),
+});
+export type InfraDetail = z.infer<typeof infraDetailSchema>;

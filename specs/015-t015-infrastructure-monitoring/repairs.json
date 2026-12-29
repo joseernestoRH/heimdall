@@ -1,0 +1,500 @@
+{
+  "schema_version": 1,
+  "repairs": [
+    {
+      "finding": "F-001",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-006",
+      "acceptance": "Known fixtures return the specified values and units",
+      "summary": "Group CPU ignores a present member whose usage stopped",
+      "files": [
+        {
+          "path": "backend/internal/domain/infra/aggregate.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/aggregate_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-001",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "c37c7646e7e1aed83ff937d3655bddc3ba4ba2b4c9e40e56193fbc0021f8e2ae",
+          "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        }
+      ]
+    },
+    {
+      "finding": "F-002",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-007",
+      "acceptance": "Missing data is stale or unknown",
+      "summary": "Stale derived values carry the newest observation time",
+      "files": [
+        {
+          "path": "backend/internal/domain/infra/metrics.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-002",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "c7358ddd237edda1dab0d1eaac8956593a7897060fc8d3fff4cbc0b9faf85655",
+          "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        }
+      ]
+    },
+    {
+      "finding": "F-003",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-004",
+      "acceptance": "Restarts and recreated pods keep identity and history",
+      "summary": "restarts.increase drops earlier instances",
+      "files": [
+        {
+          "path": "backend/internal/domain/infra/aggregate.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/aggregate_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-003",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "a4db3e70d2ed9d9ff8e76a06cb8d403df6d79751f916e9085b2610aa0a5c42ec",
+          "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        }
+      ]
+    },
+    {
+      "finding": "F-004",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-007",
+      "acceptance": "Missing data is stale or unknown",
+      "summary": "Stale group rate without present members reports 0",
+      "files": [
+        {
+          "path": "backend/internal/domain/infra/aggregate.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/aggregate_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-004",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "a4db3e70d2ed9d9ff8e76a06cb8d403df6d79751f916e9085b2610aa0a5c42ec",
+          "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        }
+      ]
+    },
+    {
+      "finding": "F-005",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-007",
+      "acceptance": "Missing data is stale or unknown",
+      "summary": "Invalid dimensions are reported as no_data",
+      "files": [
+        {
+          "path": "backend/internal/domain/infra/metrics.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-005",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "c7358ddd237edda1dab0d1eaac8956593a7897060fc8d3fff4cbc0b9faf85655",
+          "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        }
+      ]
+    },
+    {
+      "finding": "F-006",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-007",
+      "acceptance": "Missing data is stale or unknown",
+      "summary": "Unreported iowait and steal are 0",
+      "files": [
+        {
+          "path": "backend/internal/domain/infra/metrics.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-006",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "c7358ddd237edda1dab0d1eaac8956593a7897060fc8d3fff4cbc0b9faf85655",
+          "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        }
+      ]
+    },
+    {
+      "finding": "F-007",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-006",
+      "acceptance": "Known fixtures return the specified values and units",
+      "summary": "Group ratio includes usage of a pod without containers",
+      "files": [
+        {
+          "path": "backend/internal/domain/infra/aggregate.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/aggregate_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-007",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "a4db3e70d2ed9d9ff8e76a06cb8d403df6d79751f916e9085b2610aa0a5c42ec",
+          "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        }
+      ]
+    },
+    {
+      "finding": "F-008",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-007",
+      "acceptance": "Missing data is stale or unknown",
+      "summary": "Stale zero limits and empty limit steps are misreported",
+      "files": [
+        {
+          "path": "backend/internal/domain/infra/aggregate.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/aggregate_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-008",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "refreshed",
+          "passed": true,
+          "fingerprint": "c37c7646e7e1aed83ff937d3655bddc3ba4ba2b4c9e40e56193fbc0021f8e2ae",
+          "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59"
+        }
+      ]
+    },
+    {
+      "finding": "F-009",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "Restarts and recreated pods keep identity and history",
+      "summary": "Missing regression tests for restart, host formulas and limits",
+      "files": [
+        {
+          "path": "backend/internal/domain/infra/aggregate_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/metrics_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/infra/budget_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/infra_query_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-009",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-010",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "NFR-003",
+      "acceptance": "Owners are isolated and budgets hold",
+      "summary": "Quadratic workload evaluation ignores the deadline",
+      "files": [],
+      "id": "FX-010",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-011",
+      "class": "non_blocking",
+      "wu": "WU-002",
+      "requirement": "FR-011",
+      "acceptance": "The real collector validates the profiles and its output is classified",
+      "summary": "Deployment-owned ReplicaSets appear as workloads",
+      "files": [],
+      "id": "FX-011",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-012",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "Restarts and recreated pods keep identity and history",
+      "summary": "No restart events without usage counters",
+      "files": [],
+      "id": "FX-012",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-013",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "NFR-005",
+      "acceptance": "Owners are isolated and budgets hold",
+      "summary": "Share of 1 for a total budget of 1",
+      "files": [],
+      "id": "FX-013",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-014",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "FR-008",
+      "acceptance": "Owners are isolated and budgets hold",
+      "summary": "Late reclamation of dimension pools",
+      "files": [],
+      "id": "FX-014",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-015",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "FR-007",
+      "acceptance": "Missing data is stale or unknown",
+      "summary": "Stale folded workload rate keeps one container's interval",
+      "files": [],
+      "id": "FX-015",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-016",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "FR-007",
+      "acceptance": "Missing data is stale or unknown",
+      "summary": "An invalid dimension beside valid ones is not signalled on some host outputs",
+      "files": [],
+      "id": "FX-016",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    }
+  ]
+}

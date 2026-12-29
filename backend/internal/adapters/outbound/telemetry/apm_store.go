@@ -170,7 +170,7 @@ func (s *Store) ListServices(ctx context.Context, ownerID string, from, to time.
 	var out []apm.Service
 	err := s.each(ctx, `SELECT DISTINCT service_namespace AS a_namespace, service_name AS a_name, environment AS a_environment
 		FROM heimdall.telemetry_records
-		WHERE owner_id = {owner:String} AND ts >= {from:DateTime64(9)} AND ts <= {to:DateTime64(9)} AND service_name != ''
+		WHERE owner_id = {owner:String} AND ts >= {from:DateTime64(9)} AND ts <= {to:DateTime64(9)} AND service_name != '' AND infra_kind = ''
 			AND length(service_name) <= {max:UInt32} AND length(service_namespace) <= {max:UInt32} AND length(environment) <= {max:UInt32}
 			AND (service_namespace, service_name, environment) > ({ns:String}, {name:String}, {env:String})
 		ORDER BY a_namespace, a_name, a_environment
@@ -191,7 +191,7 @@ func (s *Store) CountUnidentified(ctx context.Context, ownerID string, from, to 
 	}
 	count := 0
 	err := s.each(ctx, `SELECT count() AS a_points FROM heimdall.telemetry_records
-		WHERE owner_id = {owner:String} AND ts >= {from:DateTime64(9)} AND ts <= {to:DateTime64(9)} AND service_name = ''`,
+		WHERE owner_id = {owner:String} AND ts >= {from:DateTime64(9)} AND ts <= {to:DateTime64(9)} AND service_name = '' AND infra_kind = ''`,
 		rangeParams(ownerID, from, to), func(row apmRow) error {
 			count = row.Points
 			return nil
@@ -210,7 +210,7 @@ func (s *Store) ServiceExists(ctx context.Context, ownerID string, service apm.S
 	}
 	found := false
 	err := s.each(ctx, `SELECT service_name AS a_name FROM heimdall.telemetry_records
-		WHERE owner_id = {owner:String} AND service_namespace = {ns:String} AND service_name = {name:String} AND environment = {env:String}
+		WHERE owner_id = {owner:String} AND service_namespace = {ns:String} AND service_name = {name:String} AND environment = {env:String} AND infra_kind = ''
 		LIMIT 1`, params, func(apmRow) error {
 		found = true
 		return nil

@@ -1,0 +1,37 @@
+{
+  "id": "WU-003",
+  "digest": "31a3a95427359205cc5c918318bbe168ac97660aaaa6cf34a26fc611c3aa0b57",
+  "fingerprint": "75478f3bfd62ea3053637e2ccd7c4f51578c907fd3e2df5568cb08fa9a28be71",
+  "revision": "50837bcc8c18a565a0f182ca742a1d3f299efd59\n",
+  "passed": true,
+  "steps": [
+    {
+      "command": "npm run build",
+      "module": "frontend",
+      "exit": 0,
+      "name": "build",
+      "test": "npm run build"
+    },
+    {
+      "command": "npm run lint",
+      "module": "frontend",
+      "exit": 0,
+      "name": "lint",
+      "test": "npm run lint"
+    },
+    {
+      "command": "npm run typecheck",
+      "module": "frontend",
+      "exit": 0,
+      "name": "typecheck",
+      "test": "npm run typecheck"
+    },
+    {
+      "command": "npm test",
+      "module": "frontend",
+      "exit": 0,
+      "name": "test",
+      "test": "npm test"
+    }
+  ]
+}

@@ -32,6 +32,7 @@ type Server struct {
 	secrets    *SecretsAPI
 	telemetry  *TelemetryAPI
 	apm        *usecases.APMQuery
+	infra      *usecases.InfraQuery
 	auth       AuthDeps
 	limiter    *TokenBucket
 }
@@ -44,6 +45,7 @@ type ServerOptions struct {
 	Secrets        *SecretsAPI
 	Telemetry      *TelemetryAPI
 	APM            *usecases.APMQuery
+	Infra          *usecases.InfraQuery
 }
 
 type statusResponse struct {
@@ -71,6 +73,7 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 		s.secrets = o.Secrets
 		s.telemetry = o.Telemetry
 		s.apm = o.APM
+		s.infra = o.Infra
 	}
 	// Local and test servers start ready. When HEIMDALL_MIGRATION_REQUIRED=true
 	// the composition root calls SetReady(false) before Serve and opens the
@@ -119,6 +122,10 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 		mux.Handle("/api/v1/telemetry/traces/{traceId}/signals", s.protect(s.handleTelemetryTraceSignals, identity.ActionRead, identity.ActionRead))
 	}
 
+	if s.infra != nil {
+		mux.Handle("/api/v1/infra/resources", s.protect(s.handleInfraList, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/infra/resources/{id}", s.protect(s.handleInfraDetail, identity.ActionRead, identity.ActionRead))
+	}
 	if s.apm != nil {
 		mux.Handle("/api/v1/apm/services", s.protect(s.handleAPMServices, identity.ActionRead, identity.ActionRead))
 		mux.Handle("/api/v1/apm/endpoints", s.protect(s.handleAPMEndpoints, identity.ActionRead, identity.ActionRead))

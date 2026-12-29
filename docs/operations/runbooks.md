@@ -97,3 +97,15 @@ disagreeing accounting requires investigation and offline reconciliation.
 ## Cost alarms
 
 NAT Gateway + ALB dominate baseline cost. See [aws-cost-assumptions.md](./aws-cost-assumptions.md).
+
+## Infrastructure collection (T015)
+
+See `infrastructure/collector/README.md` and `infrastructure/k8s/collector/README.md`.
+
+- **Exposure.** Reading pods reveals pod specifications, including literal environment values. `nodes/stats` reveals usage of every pod on a node. Prefer the namespace set.
+- **No data or stale values.** Check the collector log for 401/403 from the exporter, certificate errors and refused batches. Values turn stale after 5 minutes.
+- **Partial usage (`missing_members`).** A pod or container has state but no recent usage. Check the per-node collector of that node and whether fewer pods than desired report.
+- **Refused batches.** An owner may have 5,000 infrastructure series, 1,000 resources and 32 values per dimension. Narrow namespaces or exclude devices. Idle entries expire after an hour.
+- **Query too broad.** Shorten the window.
+- **Leaked ingest token.** Revoke the credential, issue a new one, replace the `heimdall-ingest` Secret and restart the collector.
+- **Removal.** Delete the collector objects and revoke the credential. Stored data expires with telemetry retention.

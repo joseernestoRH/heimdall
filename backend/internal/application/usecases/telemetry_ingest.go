@@ -11,6 +11,7 @@ import (
 
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/infra"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/ingestcred"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/telemetry"
 )
@@ -42,6 +43,7 @@ type TelemetryIngest struct {
 	store  ports.TelemetryStore
 	limits IngestLimits
 	series *telemetry.SeriesBudget
+	infra  *infra.Budget
 
 	mu       sync.Mutex
 	buckets  map[string]*ingestBucket
@@ -63,6 +65,7 @@ func NewTelemetryIngest(creds *IngestCredentialService, store ports.TelemetrySto
 	limits := defaultIngestLimits()
 	return &TelemetryIngest{
 		creds: creds, store: store, limits: limits, series: telemetry.NewSeriesBudget(limits.MaxSeries),
+		infra:   infra.NewBudget(limits.MaxSeries),
 		buckets: map[string]*ingestBucket{}, inflight: map[string]int{},
 	}
 }
@@ -101,6 +104,7 @@ func (uc *TelemetryIngest) WithLimits(limits IngestLimits) *TelemetryIngest {
 	}
 	uc.limits = limits
 	uc.series = telemetry.NewSeriesBudget(limits.MaxSeries)
+	uc.infra = infra.NewBudget(limits.MaxSeries)
 	return uc
 }
 
@@ -218,6 +222,7 @@ func (uc *TelemetryIngest) IngestAdmitted(ctx context.Context, token, headerOwne
 
 	bound := make([]ports.Record, 0, len(records))
 	seriesIDs := make([]string, 0)
+	var claims []infra.Claim
 	for _, rec := range records {
 		owner, err := telemetry.BindOwner(cred.OwnerID, rec.Attributes)
 		if err != nil {
@@ -233,6 +238,9 @@ func (uc *TelemetryIngest) IngestAdmitted(ctx context.Context, token, headerOwne
 			span.Exceptions = sanitizeExceptions(span.Exceptions)
 			rec.Span = &span
 		}
+		if rec.Signal != "metric" {
+			rec.Infra = nil
+		}
 		if rec.Signal == "metric" {
 			for key := range rec.Attributes {
 				if telemetry.ForbiddenMetricLabel(key) {
@@ -241,10 +249,21 @@ func (uc *TelemetryIngest) IngestAdmitted(ctx context.Context, token, headerOwne
 				}
 			}
 			seriesIDs = append(seriesIDs, budgetSeriesID(rec))
+			if rec.Infra != nil {
+				class := rec.Infra.Bind(owner)
+				rec.Infra = &class
+				claims = append(claims, infra.Claim{Series: budgetSeriesID(rec), Metric: rec.Body, Class: class})
+			}
 		}
 		bound = append(bound, rec)
 	}
 	fitExceptions(bound, uc.limits.MaxNormalizedBatchBytes-normalizedBatchBytes(records))
+	infraClaim, err := uc.infra.Reserve(cred.OwnerID, claims)
+	if err != nil {
+		uc.addRejected()
+		return telemetry.ErrDenied
+	}
+	defer infraClaim.Rollback()
 	reservation, err := uc.series.Reserve(cred.OwnerID, seriesIDs)
 	if err != nil {
 		uc.addRejected()
@@ -276,6 +295,7 @@ func (uc *TelemetryIngest) IngestAdmitted(ctx context.Context, token, headerOwne
 		return err
 	}
 	committed = true
+	infraClaim.Commit()
 	uc.mu.Lock()
 	uc.accepted += uint64(len(bound))
 	uc.mu.Unlock()

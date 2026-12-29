@@ -1,0 +1,72 @@
+# Local infrastructure demo (T015): one API with in-memory stores, a real
+# collector and a fixture. Run it with ./demo/infra-demo.sh.
+#
+# OTLP ingest, the query API and the fixture listen on loopback of one shared
+# network namespace, so no ingest port is published. The API accepts the
+# development owner header: never use this file outside a developer machine.
+# The "console" profile forwards the query API to 127.0.0.1:18090.
+
+name: heimdall-infra
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  infra-api:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    image: heimdall-api:infra-demo
+    environment:
+      HEIMDALL_HTTP_ADDR: 127.0.0.1:8080
+      HEIMDALL_DEV_OWNER_AUTH: "true"
+      HEIMDALL_SCHEDULER_ENABLED: "false"
+      HEIMDALL_OTLP_HTTP_ADDR: 127.0.0.1:4318
+      HEIMDALL_OTLP_GRPC_ADDR: 127.0.0.1:4317
+    ports:
+      - "127.0.0.1:18090:8090"
+    init: true
+
+  # Constrained workload: it burns CPU and reports its own cgroup v2 usage.
+  infra-fixture:
+    <<: *hardening
+    build:
+      context: ./telemetry/infra-fixture
+    image: heimdall-infra-fixture:local
+    profiles: ["producers"]
+    network_mode: service:infra-api
+    depends_on: [infra-api]
+    cpus: 0.5
+    mem_limit: 128m
+    memswap_limit: 128m
+    init: true
+
+  infra-collector:
+    <<: *hardening
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    profiles: ["producers"]
+    network_mode: service:infra-api
+    depends_on: [infra-api, infra-fixture]
+    command: ["--config", "/etc/collector.yaml"]
+    volumes:
+      - ./telemetry/collector-infra-demo.yaml:/etc/collector.yaml:ro
+    environment:
+      # Set by the demo script for one run.
+      HEIMDALL_INGEST_TOKEN: ${HEIMDALL_DEMO_TOKEN:-}
+      HEIMDALL_HOST_ID: demo-host-1
+      HEIMDALL_HOST_NAME: demo-host
+      HEIMDALL_ENVIRONMENT: local
+      HEIMDALL_CLUSTER_NAME: demo
+      HEIMDALL_NAMESPACES: shop
+    mem_limit: 256m
+
+  infra-console-forward:
+    <<: *hardening
+    image: heimdall-infra-fixture:local
+    profiles: ["console"]
+    network_mode: service:infra-api
+    depends_on: [infra-api]
+    command: ["forward", "0.0.0.0:8090", "127.0.0.1:8080"]
+    init: true

@@ -1,8 +1,8 @@
 # Heimdall Engineering Handbook
 
-Canonical tutorials for every implemented Heimdall module (T001–T014) live in this file. T013 is accepted. T014 is implemented on `feat/t014-apm` and stays pending acceptance. Planned T015–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
+Canonical tutorials for every implemented Heimdall module (T001–T015) live in this file. T013 and T014 are accepted. T015 is implemented on `feat/t015-infra`, awaits review and is not accepted. Planned T016–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
 
-## Index (T001–T014)
+## Index (T001–T015)
 
 | Task | Theme | Primary material |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ Canonical tutorials for every implemented Heimdall module (T001–T014) live in 
 | T012 | Advanced synthetics | This handbook, T012 modules; ADR-0012 |
 | T013 | OpenTelemetry ingestion | This handbook, T013 modules; ADR-0013; ADR-0014 |
 | T014 | Application performance monitoring | This handbook, T014 modules; ADR-0015 |
+| T015 | Infrastructure monitoring | This handbook, T015 modules; ADR-0016 |
 
 ## T001 — Hexagonal Go foundation
 
@@ -630,7 +631,7 @@ HEIMDALL_RUN_TELEMETRY_COMPARE=1 go test ./internal/telemetrycompare -count=1 -v
 
 ## T014 — Application Performance Monitoring
 
-T014 is implemented on `feat/t014-apm` and is pending acceptance. Decisions are in [ADR-0015](../adr/0015-apm-read-model.md), evidence in [t014-ac-evidence.md](../operations/t014-ac-evidence.md).
+T014 was accepted and merged via [PR #41](https://github.com/joseernestoRH/heimdall/pull/41) on 2026-12-29. Decisions are in [ADR-0015](../adr/0015-apm-read-model.md), evidence in [t014-ac-evidence.md](../operations/t014-ac-evidence.md).
 
 ### Module 1 — RED from histograms
 
@@ -654,11 +655,36 @@ T014 is implemented on `feat/t014-apm` and is pending acceptance. Decisions are 
 
 **Interview.** EN: Why is a sanitizer an allowlist for stacks? Unknown lines can hold anything, so only recognized frames are kept. ES: ¿Por qué el saneado de pilas es una lista permitida? Una línea desconocida puede contener cualquier dato, así que solo se conservan los frames reconocidos.
 
-## Planned topics (T015–T021) — not implemented
+## T015 — Infrastructure and Kubernetes Monitoring
+
+T015 is implemented on `feat/t015-infra`, awaits review and is not accepted. Decisions are in [ADR-0016](../adr/0016-infrastructure-monitoring.md), evidence in [t015-ac-evidence.md](../operations/t015-ac-evidence.md).
+
+### Module 1 — Identity and rates
+
+**Problem.** Pods are replaced and containers restart. A counter that starts again from zero looks like a huge negative rate, and an identity tied to one incarnation loses the history.
+
+**Decision.** A pod is identified by cluster, namespace and name; its uid marks an instance. CPU usage is the rate of a counter. A new start time is a restart, and a drop without one is an unknown interval. Each increase is shared among chart steps in proportion to overlap. A value older than 5 minutes is stale, and a missing limit is unknown.
+
+**Java/Spring equivalent.** `rate(container_cpu_usage_seconds_total[5m])` in Prometheus, with `kube_pod_owner` joining pods to workloads.
+
+**Interview.** EN: Why is a group limit unknown when one container has none? Summing the others would understate the limit and overstate utilization. ES: ¿Por qué el límite de un grupo es desconocido si un contenedor no tiene? Sumar los demás subestimaría el límite y exageraría la utilización.
+
+### Module 2 — Collection and the console
+
+**Problem.** Cluster metrics are usually gathered with broad permissions, and a dashboard that draws missing data as 0 hides outages.
+
+**Decision.** External OpenTelemetry collectors do the collection and normalize kube-state-metrics into one catalog. The default manifest reads the workloads of one namespace; per-node usage is optional. The console validates every response, names unknown and stale values with their reason and age, breaks chart lines at gaps and marks restarts and instance changes. Each query is cached per owner, filter and window.
+
+**Alternatives.** A Kubernetes client inside Heimdall would make the cluster a dependency. The `docker_stats` receiver would need the Docker socket in the demo.
+
+**Solved exercise.** Run `./infrastructure/local/demo/infra-demo.sh` and open `/infrastructure`. `burner` uses about 0.5 of its 0.5 cores, `cache` shows usage with an unknown limit, `db-0` has a restart marker and `legacy` is stale with its last value and age.
+
+**Interview.** EN: Why not interpolate across a gap in a chart? The line would claim measurements that were never received. ES: ¿Por qué no interpolar un hueco en una gráfica? La línea afirmaría mediciones que nunca se recibieron.
+
+## Planned topics (T016–T021) — not implemented
 
 | Task | Planned theme (mark as planned until authorized) |
 | --- | --- |
-| T015 | Infrastructure / Kubernetes monitoring — **planned** |
 | T016 | Distributed tracing / service maps — **planned** |
 | T017 | Centralized log management — **planned** |
 | T018 | SLO / SLA / error budgets — **planned** |
@@ -666,7 +692,7 @@ T014 is implemented on `feat/t014-apm` and is pending acceptance. Decisions are 
 | T020 | (see roadmap) — **planned** |
 | T021 | (see roadmap) — **planned** |
 
-See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement later tasks in a T014 branch.
+See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement later tasks in a T015 branch.
 
 ## Code examples (T011)
 

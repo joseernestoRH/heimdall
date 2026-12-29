@@ -72,6 +72,15 @@ type recordRow struct {
 	ExceptionTypes    []string `json:"exception_types,omitempty"`
 	ExceptionMessages []string `json:"exception_messages,omitempty"`
 	ExceptionStacks   []string `json:"exception_stacks,omitempty"`
+
+	InfraKind      string            `json:"infra_kind,omitempty"`
+	InfraID        string            `json:"infra_id,omitempty"`
+	InfraPodID     string            `json:"infra_pod_id,omitempty"`
+	InfraScope     string            `json:"infra_scope,omitempty"`
+	InfraNamespace string            `json:"infra_namespace,omitempty"`
+	InfraName      string            `json:"infra_name,omitempty"`
+	InfraInstance  string            `json:"infra_instance,omitempty"`
+	InfraLabels    map[string]string `json:"infra_labels,omitempty"`
 }
 
 // apmSchema adds the APM columns. Each has a default, so a process without this
@@ -158,6 +167,9 @@ func (s *Store) EnsureSchema(ctx context.Context) error {
 	if _, err := s.query(ctx, apmSchema, nil); err != nil {
 		return err
 	}
+	if _, err := s.query(ctx, infraSchema, nil); err != nil {
+		return err
+	}
 	_, err := s.query(ctx, `ALTER TABLE heimdall.telemetry_records MODIFY TTL `+ttl, nil)
 	return err
 }
@@ -226,6 +238,11 @@ func (s *Store) WriteBatch(ctx context.Context, recs []ports.Record) error {
 				sum := m.Sum
 				row.PointSum = &sum
 			}
+		}
+		if c := rec.Infra; c != nil && c.Resource.ID != "" {
+			row.InfraKind, row.InfraID, row.InfraPodID = string(c.Resource.Kind), c.Resource.ID, c.PodID
+			row.InfraScope, row.InfraNamespace, row.InfraName = c.Resource.Scope, c.Resource.Namespace, c.Resource.Name
+			row.InfraInstance, row.InfraLabels = c.Instance, c.Labels
 		}
 		if span := rec.Span; span != nil {
 			row.SpanKind, row.StatusCode, row.ParentSpanID = span.Kind, span.Status, span.ParentID

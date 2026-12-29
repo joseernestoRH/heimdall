@@ -79,3 +79,7 @@ The gRPC status is read from `rpc.status_code`, then `rpc.response.status_code`,
 ## Rollback
 
 Run the previous binary. It ignores the added columns and indexes. Sanitized data stays sanitized.
+
+## Change in T015
+
+Classified infrastructure records are excluded from the service list, `unidentifiedRecords` and the service lookup. See [ADR-0016](0016-infrastructure-monitoring.md).

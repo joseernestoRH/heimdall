@@ -1,0 +1,63 @@
+# Heimdall node profile for otelcol-contrib 0.167.0. See README.md.
+receivers:
+  kubelet_stats:
+    collection_interval: 30s
+    auth_type: serviceAccount
+    endpoint: https://${env:K8S_NODE_IP}:10250
+    insecure_skip_verify: false
+    metric_groups: [node, pod, container]
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+    spike_limit_mib: 40
+  # Narrows what is exported. It does not narrow the nodes/stats permission.
+  filter/namespace:
+    error_mode: propagate
+    metrics:
+      datapoint:
+        - 'resource.attributes["k8s.namespace.name"] != nil and not IsMatch(resource.attributes["k8s.namespace.name"], "^(${env:HEIMDALL_NAMESPACES})$$")'
+  resource:
+    attributes:
+      - {key: k8s.cluster.name, value: "${env:HEIMDALL_CLUSTER_NAME}", action: upsert}
+  filter/allow:
+    error_mode: propagate
+    metrics:
+      metric:
+        - 'not IsMatch(metric.name, "^(container\\.cpu\\.time|container\\.memory\\.working_set|container\\.filesystem\\.usage|container\\.filesystem\\.capacity|k8s\\.pod\\.cpu\\.time|k8s\\.pod\\.memory\\.working_set|k8s\\.pod\\.filesystem\\.usage|k8s\\.pod\\.filesystem\\.capacity|k8s\\.pod\\.network\\.io|k8s\\.pod\\.network\\.errors|k8s\\.node\\.cpu\\.time|k8s\\.node\\.memory\\.working_set|k8s\\.node\\.filesystem\\.usage|k8s\\.node\\.filesystem\\.capacity|k8s\\.node\\.network\\.io|k8s\\.node\\.network\\.errors)$$")'
+  transform/clean:
+    error_mode: propagate
+    metric_statements:
+      - 'keep_keys(resource.attributes, ["k8s.cluster.name", "k8s.namespace.name", "k8s.pod.name", "k8s.pod.uid", "k8s.container.name", "k8s.node.name"])'
+      - 'keep_keys(datapoint.attributes, ["interface", "direction"])'
+  batch:
+    timeout: 5s
+    send_batch_size: 1000
+    send_batch_max_size: 2000
+exporters:
+  otlp_http:
+    # HEIMDALL_OTLP_HOST is host[:port]; the scheme is fixed to https.
+    endpoint: https://${env:HEIMDALL_OTLP_HOST}
+    tls:
+      insecure: false
+      insecure_skip_verify: false
+    headers:
+      Authorization: "Bearer ${env:HEIMDALL_INGEST_TOKEN}"
+    timeout: 10s
+    sending_queue:
+      enabled: true
+      queue_size: 100
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 20s
+      max_elapsed_time: 60s
+service:
+  telemetry:
+    logs: {level: warn}
+    metrics: {level: none}
+  pipelines:
+    metrics:
+      receivers: [kubelet_stats]
+      processors: [memory_limiter, filter/namespace, resource, filter/allow, transform/clean, batch]
+      exporters: [otlp_http]

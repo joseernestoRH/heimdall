@@ -544,6 +544,114 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /infra/resources:
+    get:
+      summary: List infrastructure resources with a usage summary
+      operationId: listInfraResources
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: kind, in: query, schema: {type: string, enum: [host, node, workload, pod, container]}}
+        - {name: scope, in: query, schema: {type: string, maxLength: 253}}
+        - {name: namespace, in: query, schema: {type: string, maxLength: 253}}
+        - {name: cursor, in: query, schema: {type: string, maxLength: 8192}}
+      responses:
+        '200':
+          description: Measurements with an explicit ok, partial, stale or unknown status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfraResources'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing owner identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Lacking read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Selection exceeds the scan limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests or queries in flight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Store failure or 5 s deadline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /infra/resources/{id}:
+    get:
+      summary: Read one infrastructure resource
+      operationId: getInfraResource
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: id, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
+        - {name: step, in: query, schema: {type: integer, minimum: 15, description: Seconds; at most 120 points}}
+      responses:
+        '200':
+          description: Measurements with an explicit ok, partial, stale or unknown status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InfraDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing owner identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Lacking read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Selection exceeds the scan limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests or queries in flight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Store failure or 5 s deadline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /apm/services:
     get:
       summary: List services with RED values
@@ -1239,6 +1347,107 @@ components:
       name: X-Heimdall-Owner-Id
       description: Local/dev owner stub only. Never use as production auth.
   schemas:
+    InfraMeasurement:
+      type: object
+      required: [status, value, unit, reason, observedAt, lastValue]
+      properties:
+        status: {type: string, enum: [ok, partial, stale, unknown]}
+        value: {type: number, nullable: true, minimum: 0}
+        unit: {type: string, enum: [cores, bytes, bytes_per_second, per_second, ratio, count, threads, state]}
+        reason: {type: string}
+        label: {type: string}
+        observedAt: {type: string, format: date-time, nullable: true}
+        lastValue: {type: number, nullable: true, minimum: 0}
+    InfraResource:
+      type: object
+      required: [id, kind, workloadKind, scope, namespace, name]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [host, node, workload, pod, container]}
+        workloadKind: {type: string, enum: ['', deployment, statefulset, daemonset, replicaset]}
+        scope: {type: string}
+        namespace: {type: string}
+        name: {type: string}
+    InfraParent:
+      type: object
+      nullable: true
+      required: [id, kind, workloadKind, scope, namespace, name]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [host, node, workload, pod, container]}
+        workloadKind: {type: string, enum: ['', deployment, statefulset, daemonset, replicaset]}
+        scope: {type: string}
+        namespace: {type: string}
+        name: {type: string}
+    InfraItem:
+      type: object
+      required: [id, kind, workloadKind, scope, namespace, name, lastSampleAt, freshness, summary]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [host, node, workload, pod, container]}
+        workloadKind: {type: string, enum: ['', deployment, statefulset, daemonset, replicaset]}
+        scope: {type: string}
+        namespace: {type: string}
+        name: {type: string}
+        lastSampleAt: {type: string, format: date-time}
+        freshness: {type: string, enum: [fresh, stale]}
+        summary: {type: object, additionalProperties: {$ref: '#/components/schemas/InfraMeasurement'}}
+    InfraResources:
+      type: object
+      required: [from, to, items]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        items: {type: array, items: {$ref: '#/components/schemas/InfraItem'}}
+        nextCursor: {type: string}
+    InfraBreakdown:
+      type: object
+      required: [dimension, name, current]
+      properties:
+        dimension: {type: string, enum: [mountpoint, disk, interface]}
+        name: {type: string}
+        current: {type: object, additionalProperties: {$ref: '#/components/schemas/InfraMeasurement'}}
+    InfraPoint:
+      type: object
+      required: [at, status, value, reason]
+      properties:
+        at: {type: string, format: date-time}
+        status: {type: string, enum: [ok, partial, stale, unknown]}
+        value: {type: number, nullable: true, minimum: 0}
+        reason: {type: string}
+    InfraSeries:
+      type: object
+      required: [metric, unit, points]
+      properties:
+        metric: {type: string}
+        unit: {type: string, enum: [cores, bytes, bytes_per_second, per_second, ratio, count, threads, state]}
+        points: {type: array, items: {$ref: '#/components/schemas/InfraPoint'}}
+    InfraEvent:
+      type: object
+      required: [at, type, resourceId, instance]
+      properties:
+        at: {type: string, format: date-time}
+        type: {type: string, enum: [restart, instance_changed]}
+        resourceId: {type: string}
+        instance: {type: string}
+    InfraDetail:
+      type: object
+      required: [from, to, step, lastSampleAt, freshness, resource, parent, current, breakdowns, series, children, childrenTruncated, events, eventsTruncated]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        step: {type: integer, minimum: 15}
+        lastSampleAt: {type: string, format: date-time}
+        freshness: {type: string, enum: [fresh, stale]}
+        resource: {$ref: '#/components/schemas/InfraResource'}
+        parent: {$ref: '#/components/schemas/InfraParent'}
+        current: {type: object, additionalProperties: {$ref: '#/components/schemas/InfraMeasurement'}}
+        breakdowns: {type: array, items: {$ref: '#/components/schemas/InfraBreakdown'}}
+        series: {type: array, items: {$ref: '#/components/schemas/InfraSeries'}}
+        children: {type: array, items: {$ref: '#/components/schemas/InfraItem'}}
+        childrenTruncated: {type: boolean}
+        events: {type: array, items: {$ref: '#/components/schemas/InfraEvent'}}
+        eventsTruncated: {type: boolean}
     ApmSample:
       type: object
       required: [traceId, spanId, name, status, startedAt, duration]

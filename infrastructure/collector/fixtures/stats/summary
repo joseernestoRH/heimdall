@@ -1,0 +1,194 @@
+{
+ "node": {
+  "nodeName": "node-a",
+  "startTime": "2026-12-29T08:00:00Z",
+  "cpu": {
+   "time": "2026-12-29T12:00:00Z",
+   "usageNanoCores": 1,
+   "usageCoreNanoSeconds": 7200000000000
+  },
+  "memory": {
+   "time": "2026-12-29T12:00:00Z",
+   "workingSetBytes": 2147483648,
+   "usageBytes": 2147483649
+  },
+  "network": {
+   "time": "2026-12-29T12:00:00Z",
+   "name": "eth0",
+   "rxBytes": 1000000,
+   "rxErrors": 2,
+   "txBytes": 500000,
+   "txErrors": 0
+  },
+  "fs": {
+   "time": "2026-12-29T12:00:00Z",
+   "availableBytes": 32212254720,
+   "capacityBytes": 42949672960,
+   "usedBytes": 10737418240
+  }
+ },
+ "pods": [
+  {
+   "podRef": {
+    "name": "web-7d9f8c6b5-x2k4p",
+    "namespace": "shop",
+    "uid": "uid-web-1"
+   },
+   "startTime": "2026-12-29T10:00:00Z",
+   "containers": [
+    {
+     "name": "app",
+     "startTime": "2026-12-29T11:00:00Z",
+     "cpu": {
+      "time": "2026-12-29T12:00:00Z",
+      "usageNanoCores": 1,
+      "usageCoreNanoSeconds": 900000000000
+     },
+     "memory": {
+      "time": "2026-12-29T12:00:00Z",
+      "workingSetBytes": 268435456,
+      "usageBytes": 268435457
+     },
+     "rootfs": {
+      "time": "2026-12-29T12:00:00Z",
+      "availableBytes": 1072693248,
+      "capacityBytes": 1073741824,
+      "usedBytes": 1048576
+     }
+    }
+   ],
+   "cpu": {
+    "time": "2026-12-29T12:00:00Z",
+    "usageNanoCores": 1,
+    "usageCoreNanoSeconds": 900000000000
+   },
+   "memory": {
+    "time": "2026-12-29T12:00:00Z",
+    "workingSetBytes": 269484032,
+    "usageBytes": 269484033
+   },
+   "network": {
+    "time": "2026-12-29T12:00:00Z",
+    "name": "eth0",
+    "rxBytes": 4096,
+    "rxErrors": 1,
+    "txBytes": 2048,
+    "txErrors": 0
+   },
+   "ephemeral-storage": {
+    "time": "2026-12-29T12:00:00Z",
+    "availableBytes": 1071644672,
+    "capacityBytes": 1073741824,
+    "usedBytes": 2097152
+   }
+  },
+  {
+   "podRef": {
+    "name": "db-0",
+    "namespace": "shop",
+    "uid": "uid-db-0"
+   },
+   "startTime": "2026-12-29T10:00:00Z",
+   "containers": [
+    {
+     "name": "app",
+     "startTime": "2026-12-29T11:00:00Z",
+     "cpu": {
+      "time": "2026-12-29T12:00:00Z",
+      "usageNanoCores": 1,
+      "usageCoreNanoSeconds": 1800000000000
+     },
+     "memory": {
+      "time": "2026-12-29T12:00:00Z",
+      "workingSetBytes": 536870912,
+      "usageBytes": 536870913
+     },
+     "rootfs": {
+      "time": "2026-12-29T12:00:00Z",
+      "availableBytes": 1072693248,
+      "capacityBytes": 1073741824,
+      "usedBytes": 1048576
+     }
+    }
+   ],
+   "cpu": {
+    "time": "2026-12-29T12:00:00Z",
+    "usageNanoCores": 1,
+    "usageCoreNanoSeconds": 1800000000000
+   },
+   "memory": {
+    "time": "2026-12-29T12:00:00Z",
+    "workingSetBytes": 537919488,
+    "usageBytes": 537919489
+   },
+   "network": {
+    "time": "2026-12-29T12:00:00Z",
+    "name": "eth0",
+    "rxBytes": 4096,
+    "rxErrors": 1,
+    "txBytes": 2048,
+    "txErrors": 0
+   },
+   "ephemeral-storage": {
+    "time": "2026-12-29T12:00:00Z",
+    "availableBytes": 1071644672,
+    "capacityBytes": 1073741824,
+    "usedBytes": 2097152
+   }
+  },
+  {
+   "podRef": {
+    "name": "hidden",
+    "namespace": "other",
+    "uid": "uid-hidden"
+   },
+   "startTime": "2026-12-29T10:00:00Z",
+   "containers": [
+    {
+     "name": "app",
+     "startTime": "2026-12-29T11:00:00Z",
+     "cpu": {
+      "time": "2026-12-29T12:00:00Z",
+      "usageNanoCores": 1,
+      "usageCoreNanoSeconds": 10000000000
+     },
+     "memory": {
+      "time": "2026-12-29T12:00:00Z",
+      "workingSetBytes": 1024,
+      "usageBytes": 1025
+     },
+     "rootfs": {
+      "time": "2026-12-29T12:00:00Z",
+      "availableBytes": 1072693248,
+      "capacityBytes": 1073741824,
+      "usedBytes": 1048576
+     }
+    }
+   ],
+   "cpu": {
+    "time": "2026-12-29T12:00:00Z",
+    "usageNanoCores": 1,
+    "usageCoreNanoSeconds": 10000000000
+   },
+   "memory": {
+    "time": "2026-12-29T12:00:00Z",
+    "workingSetBytes": 1049600,
+    "usageBytes": 1049601
+   },
+   "network": {
+    "time": "2026-12-29T12:00:00Z",
+    "name": "eth0",
+    "rxBytes": 4096,
+    "rxErrors": 1,
+    "txBytes": 2048,
+    "txErrors": 0
+   },
+   "ephemeral-storage": {
+    "time": "2026-12-29T12:00:00Z",
+    "availableBytes": 1071644672,
+    "capacityBytes": 1073741824,
+    "usedBytes": 2097152
+   }
+  }
+ ]
+}

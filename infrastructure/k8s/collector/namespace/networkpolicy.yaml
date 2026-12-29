@@ -1,0 +1,26 @@
+# Packaging only. Not applied or verified on a cluster. See ../README.md.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: heimdall-collector
+  namespace: placeholder-namespace
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: heimdall-collector
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+      - {protocol: UDP, port: 53}
+      - {protocol: TCP, port: 53}
+    # Kubernetes API server. Replace with its address and port.
+    - to: [{ipBlock: {cidr: 198.51.100.1/32}}]
+      ports: [{protocol: TCP, port: 443}]
+    # OTLP endpoint. Replace with its address.
+    - to: [{ipBlock: {cidr: 203.0.113.10/32}}]
+      ports: [{protocol: TCP, port: 4318}]

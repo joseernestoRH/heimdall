@@ -1,0 +1,7 @@
+# Packaging only. Not applied or verified on a cluster. See ../README.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: heimdall-node-collector
+  labels:
+    pod-security.kubernetes.io/enforce: restricted

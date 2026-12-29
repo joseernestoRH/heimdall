@@ -1,0 +1,81 @@
+# TYPE kube_pod_info gauge
+kube_pod_info{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",node="node-a",created_by_kind="ReplicaSet",created_by_name="web-7d9f8c6b5",host_ip="192.0.2.10",pod_ip="192.0.2.20"} 1
+kube_pod_info{namespace="shop",pod="db-0",uid="uid-db-0",node="node-a",created_by_kind="StatefulSet",created_by_name="db",host_ip="192.0.2.10",pod_ip="192.0.2.20"} 1
+kube_pod_info{namespace="shop",pod="agent-abcde",uid="uid-agent",node="node-a",created_by_kind="DaemonSet",created_by_name="agent",host_ip="192.0.2.10",pod_ip="192.0.2.20"} 1
+kube_pod_info{namespace="shop",pod="solo-7d9f8c6b5-qwert",uid="uid-solo",node="node-a",created_by_kind="ReplicaSet",created_by_name="standalone",host_ip="192.0.2.10",pod_ip="192.0.2.20"} 1
+kube_pod_info{namespace="shop",pod="job-1",uid="uid-job",node="node-a",created_by_kind="Job",created_by_name="batch",host_ip="192.0.2.10",pod_ip="192.0.2.20"} 1
+# TYPE kube_pod_status_phase gauge
+kube_pod_status_phase{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",phase="Pending"} 0
+kube_pod_status_phase{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",phase="Running"} 1
+kube_pod_status_phase{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",phase="Succeeded"} 0
+kube_pod_status_phase{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",phase="Failed"} 0
+kube_pod_status_phase{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",phase="Unknown"} 0
+kube_pod_status_phase{namespace="shop",pod="db-0",uid="uid-db-0",phase="Pending"} 0
+kube_pod_status_phase{namespace="shop",pod="db-0",uid="uid-db-0",phase="Running"} 1
+kube_pod_status_phase{namespace="shop",pod="db-0",uid="uid-db-0",phase="Succeeded"} 0
+kube_pod_status_phase{namespace="shop",pod="db-0",uid="uid-db-0",phase="Failed"} 0
+kube_pod_status_phase{namespace="shop",pod="db-0",uid="uid-db-0",phase="Unknown"} 0
+kube_pod_status_phase{namespace="shop",pod="agent-abcde",uid="uid-agent",phase="Pending"} 1
+kube_pod_status_phase{namespace="shop",pod="agent-abcde",uid="uid-agent",phase="Running"} 0
+kube_pod_status_phase{namespace="shop",pod="agent-abcde",uid="uid-agent",phase="Succeeded"} 0
+kube_pod_status_phase{namespace="shop",pod="agent-abcde",uid="uid-agent",phase="Failed"} 0
+kube_pod_status_phase{namespace="shop",pod="agent-abcde",uid="uid-agent",phase="Unknown"} 0
+kube_pod_status_phase{namespace="shop",pod="solo-7d9f8c6b5-qwert",uid="uid-solo",phase="Pending"} 0
+kube_pod_status_phase{namespace="shop",pod="solo-7d9f8c6b5-qwert",uid="uid-solo",phase="Running"} 0
+kube_pod_status_phase{namespace="shop",pod="solo-7d9f8c6b5-qwert",uid="uid-solo",phase="Succeeded"} 0
+kube_pod_status_phase{namespace="shop",pod="solo-7d9f8c6b5-qwert",uid="uid-solo",phase="Failed"} 1
+kube_pod_status_phase{namespace="shop",pod="solo-7d9f8c6b5-qwert",uid="uid-solo",phase="Unknown"} 0
+kube_pod_status_phase{namespace="shop",pod="job-1",uid="uid-job",phase="Pending"} 0
+kube_pod_status_phase{namespace="shop",pod="job-1",uid="uid-job",phase="Running"} 0
+kube_pod_status_phase{namespace="shop",pod="job-1",uid="uid-job",phase="Succeeded"} 1
+kube_pod_status_phase{namespace="shop",pod="job-1",uid="uid-job",phase="Failed"} 0
+kube_pod_status_phase{namespace="shop",pod="job-1",uid="uid-job",phase="Unknown"} 0
+# TYPE kube_pod_container_resource_requests gauge
+kube_pod_container_resource_requests{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",container="app",node="node-a",resource="cpu",unit="core"} 0.25
+kube_pod_container_resource_requests{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",container="app",node="node-a",resource="memory",unit="byte"} 134217728
+kube_pod_container_resource_requests{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",container="app",node="node-a",resource="ephemeral_storage",unit="byte"} 1024
+# TYPE kube_pod_container_resource_limits gauge
+kube_pod_container_resource_limits{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",container="app",node="node-a",resource="cpu",unit="core"} 0.5
+kube_pod_container_resource_limits{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",container="app",node="node-a",resource="memory",unit="byte"} 536870912
+kube_pod_container_resource_limits{namespace="shop",pod="db-0",uid="uid-db-0",container="app",node="node-a",resource="cpu",unit="core"} 1
+# TYPE kube_pod_container_status_restarts_total counter
+kube_pod_container_status_restarts_total{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",container="app"} 3
+kube_pod_container_status_restarts_total{namespace="shop",pod="db-0",uid="uid-db-0",container="app"} 0
+# TYPE kube_pod_container_status_ready gauge
+kube_pod_container_status_ready{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1",container="app"} 1
+kube_pod_container_status_ready{namespace="shop",pod="db-0",uid="uid-db-0",container="app"} 0
+# TYPE kube_deployment_spec_replicas gauge
+kube_deployment_spec_replicas{namespace="shop",deployment="web"} 3
+# TYPE kube_deployment_status_replicas_available gauge
+kube_deployment_status_replicas_available{namespace="shop",deployment="web"} 2
+# TYPE kube_replicaset_spec_replicas gauge
+kube_replicaset_spec_replicas{namespace="shop",replicaset="standalone"} 3
+# TYPE kube_replicaset_status_ready_replicas gauge
+kube_replicaset_status_ready_replicas{namespace="shop",replicaset="standalone"} 2
+# TYPE kube_statefulset_replicas gauge
+kube_statefulset_replicas{namespace="shop",statefulset="db"} 3
+# TYPE kube_statefulset_status_replicas_ready gauge
+kube_statefulset_status_replicas_ready{namespace="shop",statefulset="db"} 2
+# TYPE kube_daemonset_status_desired_number_scheduled gauge
+kube_daemonset_status_desired_number_scheduled{namespace="shop",daemonset="agent"} 3
+# TYPE kube_daemonset_status_number_ready gauge
+kube_daemonset_status_number_ready{namespace="shop",daemonset="agent"} 2
+# TYPE kube_node_status_allocatable gauge
+kube_node_status_allocatable{node="node-a",resource="cpu",unit="core"} 4
+kube_node_status_allocatable{node="node-a",resource="memory",unit="byte"} 8589934592
+kube_node_status_allocatable{node="node-a",resource="pods",unit="integer"} 110
+# TYPE kube_node_status_condition gauge
+kube_node_status_condition{node="node-a",condition="Ready",status="true"} 1
+kube_node_status_condition{node="node-a",condition="Ready",status="false"} 0
+kube_node_status_condition{node="node-a",condition="Ready",status="unknown"} 0
+kube_node_status_condition{node="node-a",condition="MemoryPressure",status="true"} 0
+kube_node_status_condition{node="node-a",condition="MemoryPressure",status="false"} 1
+kube_node_status_condition{node="node-a",condition="MemoryPressure",status="unknown"} 0
+kube_node_status_condition{node="node-b",condition="Ready",status="true"} 0
+kube_node_status_condition{node="node-b",condition="Ready",status="false"} 1
+kube_node_status_condition{node="node-b",condition="Ready",status="unknown"} 0
+kube_node_status_condition{node="node-c",condition="Ready",status="true"} 0
+kube_node_status_condition{node="node-c",condition="Ready",status="false"} 0
+kube_node_status_condition{node="node-c",condition="Ready",status="unknown"} 1
+# TYPE kube_pod_created gauge
+kube_pod_created{namespace="shop",pod="web-7d9f8c6b5-x2k4p",uid="uid-web-1"} 1798400000

@@ -1,0 +1,81 @@
+{
+  "changed": [
+    "docs/governance/ordered-backlog.md",
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+    "docs/roadmap.md",
+    ".sindri/workflows/WF-004/change.json",
+    "specs/015-t015-infrastructure-monitoring/checklist.md",
+    "specs/015-t015-infrastructure-monitoring/contracts/collection.md",
+    "specs/015-t015-infrastructure-monitoring/contracts/infra-api.md",
+    "specs/015-t015-infrastructure-monitoring/contracts/metrics.md",
+    "specs/015-t015-infrastructure-monitoring/data-model.md",
+    "specs/015-t015-infrastructure-monitoring/plan.md",
+    "specs/015-t015-infrastructure-monitoring/research.md",
+    "specs/015-t015-infrastructure-monitoring/scenarios.json",
+    "specs/015-t015-infrastructure-monitoring/spec.md",
+    "specs/015-t015-infrastructure-monitoring/tasks.md",
+    "specs/015-t015-infrastructure-monitoring/work-units.json"
+  ],
+  "state": {
+    "docs/governance/ordered-backlog.md": {
+      "kind": "file",
+      "digest": "38aa088123c08ffdf93562ac84323c053ea11236a39e70c99c70a4aca9bb43a9"
+    },
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md": {
+      "kind": "file",
+      "digest": "d5c4d1a0da8cb3cbfd3b645d50f1105bbe68ff2eef0663971ddc9a2ebbf28bd0"
+    },
+    "docs/roadmap.md": {
+      "kind": "file",
+      "digest": "c2a4d4d322e00058e36ee47aa201ba34ca5e5f92f881e28b47637bdb29d121b4"
+    },
+    ".sindri/workflows/WF-004/change.json": {
+      "kind": "file",
+      "digest": "6403e3b15c409e39eb8615cd5bc014360d446fce4241d14a103b54f731dfac72"
+    },
+    "specs/015-t015-infrastructure-monitoring/checklist.md": {
+      "kind": "file",
+      "digest": "1edd035f55fb84b8e09e4d057e8f1b5ca9400f14f5fc3687d363ad1b31c03016"
+    },
+    "specs/015-t015-infrastructure-monitoring/contracts/collection.md": {
+      "kind": "file",
+      "digest": "2ea26754768bcf837c0a6817d2ad90f8fa3859b6e7ba4e49c406eebb64b8782a"
+    },
+    "specs/015-t015-infrastructure-monitoring/contracts/infra-api.md": {
+      "kind": "file",
+      "digest": "e12085fd8f29996c23a9eef592fc7288d1c74ce1be153f8b709bb32533e1de1d"
+    },
+    "specs/015-t015-infrastructure-monitoring/contracts/metrics.md": {
+      "kind": "file",
+      "digest": "237e5d50ed6ce229da33f4fcaa2f6bf48859121ee09e9f1261424defc046beb4"
+    },
+    "specs/015-t015-infrastructure-monitoring/data-model.md": {
+      "kind": "file",
+      "digest": "e2a1a9f5b53d6c03d30e15422ddc1f9c930526a197c862155accabc116a37b87"
+    },
+    "specs/015-t015-infrastructure-monitoring/plan.md": {
+      "kind": "file",
+      "digest": "12dbc10555cabf75019fc4f7d054ac65643a723564dabaf77bf8fd1088e0d301"
+    },
+    "specs/015-t015-infrastructure-monitoring/research.md": {
+      "kind": "file",
+      "digest": "2211187b212a390a3c765023a8240482a3bb7d0ac77db37a531cf58dfa477925"
+    },
+    "specs/015-t015-infrastructure-monitoring/scenarios.json": {
+      "kind": "file",
+      "digest": "ca3a303b6be6d726d440ddde66c793f4d642bbd6744d815608aa69cade473ba1"
+    },
+    "specs/015-t015-infrastructure-monitoring/spec.md": {
+      "kind": "file",
+      "digest": "328865110caeeb1ce11eff03615bc441c98da8414560cf8fb6b10404d698329d"
+    },
+    "specs/015-t015-infrastructure-monitoring/tasks.md": {
+      "kind": "file",
+      "digest": "cae05a81306087dd2081cdd59b8955aa72fe69071e1b6c994563677aa500260e"
+    },
+    "specs/015-t015-infrastructure-monitoring/work-units.json": {
+      "kind": "file",
+      "digest": "25882543c0706a24cf92a6b5cc53902f0b5d361fe48adacbdcac74320c4b6ac3"
+    }
+  }
+}

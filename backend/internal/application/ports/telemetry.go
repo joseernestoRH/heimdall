@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/infra"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/ingestcred"
 )
 
@@ -40,6 +41,8 @@ type Record struct {
 	// Span is the timing and position of a span; nil for other signals and
 	// legacy rows.
 	Span *SpanData
+	// Infra classifies an infrastructure metric; nil for other records.
+	Infra *infra.Class
 }
 
 // SpanData is the OTLP span information beyond name and attributes.
