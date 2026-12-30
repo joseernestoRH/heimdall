@@ -1,0 +1,16 @@
+{
+  "changed": [
+    "specs/017-t016-distributed-tracing-service/repairs.json",
+    "infrastructure/local/demo/__pycache__/lab.cpython-315.pyc"
+  ],
+  "state": {
+    "specs/017-t016-distributed-tracing-service/repairs.json": {
+      "kind": "file",
+      "digest": "5ac5c8d9d6c7782da8813aad01b245a96ecd58cebf8733bf0480813a9557025c"
+    },
+    "infrastructure/local/demo/__pycache__/lab.cpython-315.pyc": {
+      "kind": "file",
+      "digest": "372b7ab5b1d5af9d5ac850a8951ad1f86c96f88b927aa4745f9e08f99de46424"
+    }
+  }
+}

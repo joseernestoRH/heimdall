@@ -1,8 +1,8 @@
 {
   "id": "WU-002",
   "digest": "a27dd7940432bc0dd421c260f65787fc622c907fa190fa9815528581ada18480",
-  "fingerprint": "3f1df3f3fdd67ba656e86b101a93b4751bcc1d4ce24df7512264a59c54ebbcc7",
-  "revision": "aaf0711ffc870fa0a38cbcbeaba2d14fa329cd8c\n",
+  "fingerprint": "7732e89c12079da2268d46c13250cb2e35f3bd83de62c6651c40f0450576b932",
+  "revision": "95bb597d8143e69ac40b4be833618fa6bd213b9d\n",
   "passed": true,
   "steps": [
     {

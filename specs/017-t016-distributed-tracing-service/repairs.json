@@ -16,7 +16,7 @@
       ],
       "id": "FX-001",
       "status": "done",
-      "cycles": 1,
+      "cycles": 2,
       "history": [
         {
           "event": "recorded",
@@ -31,6 +31,20 @@
         {
           "event": "failed",
           "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 2
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved resume after fingerprint refresh pause"
         },
         {
           "event": "started"
@@ -80,6 +94,16 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
         }
       ]
     },
@@ -102,11 +126,21 @@
       ],
       "id": "FX-003",
       "status": "done",
-      "cycles": 0,
+      "cycles": 1,
       "history": [
         {
           "event": "recorded",
           "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
         },
         {
           "event": "started"
@@ -131,11 +165,21 @@
       ],
       "id": "FX-004",
       "status": "done",
-      "cycles": 0,
+      "cycles": 1,
       "history": [
         {
           "event": "recorded",
           "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
         },
         {
           "event": "started"
@@ -193,24 +237,39 @@
     },
     {
       "finding": "F-007",
-      "class": "non_blocking",
+      "class": "in_scope",
       "wu": "WU-002",
       "requirement": "FR-008",
       "acceptance": "Coverage is unknown and truncation is explicit",
-      "summary": "React Flow edge ids omit environment",
+      "summary": "Service map node and edge ids omit environment",
       "files": [
         {
           "path": "frontend/src/features/apm/ServiceMap.tsx",
           "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/ServiceMap.test.tsx",
+          "action": "modify"
         }
       ],
       "id": "FX-007",
-      "status": "deferred",
-      "cycles": 0,
+      "status": "done",
+      "cycles": 1,
       "history": [
         {
           "event": "recorded",
           "class": "non_blocking"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
         }
       ]
     },
@@ -257,6 +316,163 @@
         {
           "event": "recorded",
           "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-010",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "NFR-003",
+      "acceptance": "A known multi-service fixture reconstructs the ingested parents",
+      "summary": "Hierarchy reconstruction is quadratic and ignores the query budget after the store read",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/trace.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/trace_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-010",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-011",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "Orphans, duplicates, cycles and clock skew are labelled without negative durations",
+      "summary": "Duplicate ties follow arrival order and cycle descendants are labelled as cycle members",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/trace.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/trace_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-011",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-012",
+      "class": "in_scope",
+      "wu": "WU-002",
+      "requirement": "NFR-003",
+      "acceptance": "One observed cross-service parent-child pair yields one edge",
+      "summary": "Service map reconstruction ignores cancellation and the query budget after the store read",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/topology.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/topology_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-012",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
         }
       ]
     }

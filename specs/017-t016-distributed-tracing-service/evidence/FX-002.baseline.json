@@ -1,381 +1,166 @@
 {
   "changed": [
-    ".sindri/history/changelog.jsonl",
-    "backend/internal/adapters/inbound/http/apm.go",
-    "backend/internal/adapters/inbound/http/apm_test.go",
-    "backend/internal/adapters/inbound/http/server.go",
-    "backend/internal/adapters/inbound/otlp/http_test.go",
-    "backend/internal/adapters/outbound/memory/apm_store.go",
-    "backend/internal/adapters/outbound/repocontract/apm_store.go",
-    "backend/internal/adapters/outbound/telemetry/apm_store.go",
-    "backend/internal/application/ports/apm.go",
     "backend/internal/application/usecases/apm_query.go",
     "backend/internal/application/usecases/apm_query_test.go",
-    "backend/internal/infraprofile/unified_lab_test.go",
-    "docs/api/openapi.yaml",
-    "docs/governance/ordered-backlog.md",
-    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
-    "docs/operations/demo-lab.md",
-    "docs/operations/known-limitations.md",
-    "docs/roadmap.md",
-    "frontend/e2e/apm.spec.ts",
-    "frontend/e2e/unified-lab.spec.ts",
-    "frontend/package-lock.json",
-    "frontend/package.json",
-    "frontend/src/api/client.ts",
-    "frontend/src/api/schemas.ts",
-    "frontend/src/features/apm/ApmPage.tsx",
-    "frontend/src/features/apm/ServiceDetail.tsx",
-    "frontend/src/features/apm/TraceSamples.tsx",
-    "frontend/src/features/apm/hooks.ts",
-    "infrastructure/local/demo/lab.py",
-    "infrastructure/local/demo/lab_check.py",
-    "infrastructure/local/telemetry/apm-go/main.go",
-    "infrastructure/local/telemetry/apm-java/src/main/java/demo/apm/Application.java",
-    "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java",
-    ".sindri/workflows/WF-006/change.json",
     "backend/internal/domain/apm/topology.go",
     "backend/internal/domain/apm/topology_test.go",
     "backend/internal/domain/apm/trace.go",
     "backend/internal/domain/apm/trace_test.go",
-    "docs/adr/0017-distributed-tracing.md",
     "docs/operations/t016-ac-evidence.md",
-    "frontend/app/(console)/apm/map/page.tsx",
     "frontend/src/features/apm/ServiceMap.test.tsx",
     "frontend/src/features/apm/ServiceMap.tsx",
-    "frontend/src/features/apm/TraceSearch.test.tsx",
-    "frontend/src/features/apm/TraceSearch.tsx",
-    "frontend/src/features/apm/TraceWaterfall.test.tsx",
-    "frontend/src/features/apm/TraceWaterfall.tsx",
     "specs/017-t016-distributed-tracing-service/acceptance.json",
-    "specs/017-t016-distributed-tracing-service/contracts/service-map.md",
-    "specs/017-t016-distributed-tracing-service/contracts/trace-api.md",
-    "specs/017-t016-distributed-tracing-service/data-model.md",
-    "specs/017-t016-distributed-tracing-service/delivery.md",
     "specs/017-t016-distributed-tracing-service/evidence/FX-001.baseline.json",
     "specs/017-t016-distributed-tracing-service/evidence/FX-001.json",
-    "specs/017-t016-distributed-tracing-service/evidence/FX-002.baseline.json",
-    "specs/017-t016-distributed-tracing-service/evidence/FX-002.json",
     "specs/017-t016-distributed-tracing-service/evidence/FX-003.baseline.json",
     "specs/017-t016-distributed-tracing-service/evidence/FX-003.json",
     "specs/017-t016-distributed-tracing-service/evidence/FX-004.baseline.json",
     "specs/017-t016-distributed-tracing-service/evidence/FX-004.json",
-    "specs/017-t016-distributed-tracing-service/evidence/WU-001.baseline.json",
     "specs/017-t016-distributed-tracing-service/evidence/WU-001.json",
-    "specs/017-t016-distributed-tracing-service/evidence/WU-002.baseline.json",
     "specs/017-t016-distributed-tracing-service/evidence/WU-002.json",
-    "specs/017-t016-distributed-tracing-service/evidence/WU-003.baseline.json",
     "specs/017-t016-distributed-tracing-service/evidence/WU-003.json",
-    "specs/017-t016-distributed-tracing-service/plan.md",
     "specs/017-t016-distributed-tracing-service/repairs.json",
-    "specs/017-t016-distributed-tracing-service/research.md",
     "specs/017-t016-distributed-tracing-service/review.md",
-    "specs/017-t016-distributed-tracing-service/scenarios.json",
-    "specs/017-t016-distributed-tracing-service/spec.md",
-    "specs/017-t016-distributed-tracing-service/tasks.md",
     "specs/017-t016-distributed-tracing-service/validation.md",
-    "specs/017-t016-distributed-tracing-service/work-units.json"
+    "infrastructure/local/demo/__pycache__/lab.cpython-315.pyc",
+    "specs/017-t016-distributed-tracing-service/convergence.md",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.baseline.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-010.baseline.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-010.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-011.baseline.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-011.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-012.baseline.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-012.json"
   ],
   "state": {
-    ".sindri/history/changelog.jsonl": {
-      "kind": "file",
-      "digest": "a753ef19c5374d5cbc0caaed0618c7ee0d4210e57483fbee47c8ef756fab6a41"
-    },
-    "backend/internal/adapters/inbound/http/apm.go": {
-      "kind": "file",
-      "digest": "d6f4bc27528121aa31965f7367c764a0d67b174d4c5492cfe9b0ac571058b233"
-    },
-    "backend/internal/adapters/inbound/http/apm_test.go": {
-      "kind": "file",
-      "digest": "684b42d25134d35dbf6571475324b28a802f25374b19f8bcecbc06403e5d86dc"
-    },
-    "backend/internal/adapters/inbound/http/server.go": {
-      "kind": "file",
-      "digest": "365f1c2090352685ec85a27053b7a065553110b6604cfc19c08e8d02e659233c"
-    },
-    "backend/internal/adapters/inbound/otlp/http_test.go": {
-      "kind": "file",
-      "digest": "a8eae5e904672abafdb6f4ec1c6d11347fe87099b285ca2b006db5223fd9882f"
-    },
-    "backend/internal/adapters/outbound/memory/apm_store.go": {
-      "kind": "file",
-      "digest": "fa86bd9cfffbd93e9eb20590064a59ad4db79f97f09d65c552eac9846abe8e33"
-    },
-    "backend/internal/adapters/outbound/repocontract/apm_store.go": {
-      "kind": "file",
-      "digest": "d8c6fc2a39ddfda4b46deb57f1ae39a86462411e0d97b3fac7f4eafd54d637d1"
-    },
-    "backend/internal/adapters/outbound/telemetry/apm_store.go": {
-      "kind": "file",
-      "digest": "b46deddfb0c8201f0db5d64e85082b7ad8fc73b6efdf45fa17dae342e7ed91a9"
-    },
-    "backend/internal/application/ports/apm.go": {
-      "kind": "file",
-      "digest": "d3d3afe1b7e9dbc456b13ab8c98448b45ca792b0e1208d7b1818c1c2297c1712"
-    },
     "backend/internal/application/usecases/apm_query.go": {
       "kind": "file",
-      "digest": "2b64691b144718e0845cd81e3e8fa703cc0cea5becb10a45bb818f4651f3f7d4"
+      "digest": "435dceb2eba04ee00be6d50cb21ccbe9eac89c5081e4d24a83a4470ddf21751d"
     },
     "backend/internal/application/usecases/apm_query_test.go": {
       "kind": "file",
-      "digest": "5ad4da29f8707b30c35c0270508985a140e99819770e02b2a30272a90d013e17"
-    },
-    "backend/internal/infraprofile/unified_lab_test.go": {
-      "kind": "file",
-      "digest": "18d5f145737371b725195d9d7a92e3841bcdb21f273efd011536e6e35651a13e"
-    },
-    "docs/api/openapi.yaml": {
-      "kind": "file",
-      "digest": "1a78bc00053019cf21e08eee85eb78cbe49ab711f13234aaa0ea83fe76e5c89e"
-    },
-    "docs/governance/ordered-backlog.md": {
-      "kind": "file",
-      "digest": "013e5229c9f82ae05274244ce47be44a18914173d1d8b8fb69157674fb5d10d2"
-    },
-    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md": {
-      "kind": "file",
-      "digest": "60ef84b85f85079ea16c92c6bedf86cdfacaa7775de1aac2fdb74b38035bb474"
-    },
-    "docs/operations/demo-lab.md": {
-      "kind": "file",
-      "digest": "f31cc54093c6e19388a121334dc562b8a417469123e0441c7dc9c59d33076563"
-    },
-    "docs/operations/known-limitations.md": {
-      "kind": "file",
-      "digest": "3a444723ff844ff1cea220624dd4eea775f691a2225616cf3bbd89213deec445"
-    },
-    "docs/roadmap.md": {
-      "kind": "file",
-      "digest": "651bba5a4bd4059f8ad9a2f5869bb9d95c28bd0c8f3ebd7c6ea7389d88dccd65"
-    },
-    "frontend/e2e/apm.spec.ts": {
-      "kind": "file",
-      "digest": "d684b8180d7a070d909612335a65ba1164d16ca05a16e65ba649399f67ebe0e1"
-    },
-    "frontend/e2e/unified-lab.spec.ts": {
-      "kind": "file",
-      "digest": "3b4f8472e59d3dadd6b49e4e2fd0d617a02391c861501bf35bd2a59d70d7c8b0"
-    },
-    "frontend/package-lock.json": {
-      "kind": "file",
-      "digest": "16c05e7ffff79f116090e234ffd2d33668f3e281780d0acac9ef63ba48d54543"
-    },
-    "frontend/package.json": {
-      "kind": "file",
-      "digest": "9f07a0a69b7689e53c84e017d4724ff03f73abebbbd87d90909a85a8d2050c33"
-    },
-    "frontend/src/api/client.ts": {
-      "kind": "file",
-      "digest": "fb9f3afcd089feb5e3c66dd184b253bfbae2b9a88728ba373b66fad1810d7122"
-    },
-    "frontend/src/api/schemas.ts": {
-      "kind": "file",
-      "digest": "61ae344755879329bb14d4309992789d04c091fead644fd3db9a56e2c3e904d6"
-    },
-    "frontend/src/features/apm/ApmPage.tsx": {
-      "kind": "file",
-      "digest": "9816caa80102f1014e135ae3e1ca94dc272a7f8ad948d58dbcd21192d31132f6"
-    },
-    "frontend/src/features/apm/ServiceDetail.tsx": {
-      "kind": "file",
-      "digest": "b76373aaedae85edf32b92e69b54a2615c2b81c48d20bc7bd1b5190d8f771203"
-    },
-    "frontend/src/features/apm/TraceSamples.tsx": {
-      "kind": "file",
-      "digest": "75908435eaf7ee61026f72eefefe87bc98910e99c9077a92fa1a61999a950107"
-    },
-    "frontend/src/features/apm/hooks.ts": {
-      "kind": "file",
-      "digest": "60697e57b343af096eb8461ba91a1cfa195c672c8e7ebed58f832505ff5465a2"
-    },
-    "infrastructure/local/demo/lab.py": {
-      "kind": "file",
-      "digest": "36b7a5a8435c3f93b60e1b3ceee47c9529c99ae518cbe7717decb070afe27f05"
-    },
-    "infrastructure/local/demo/lab_check.py": {
-      "kind": "file",
-      "digest": "570f12a5c02f2fc547836e97d825697953b13da006904bfe3505f07200a8c83d"
-    },
-    "infrastructure/local/telemetry/apm-go/main.go": {
-      "kind": "file",
-      "digest": "6900c343811764fd8e2820fcbbba90369050639037f89d25777f04056857ca05"
-    },
-    "infrastructure/local/telemetry/apm-java/src/main/java/demo/apm/Application.java": {
-      "kind": "file",
-      "digest": "111a0015179e37591051eea25262060e5a742184c6424c62177e15f017e240cb"
-    },
-    "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java": {
-      "kind": "file",
-      "digest": "4d7125f263b362a9773a51b3a103ac9bfed3ab74a678203e47a07e33314965cf"
-    },
-    ".sindri/workflows/WF-006/change.json": {
-      "kind": "file",
-      "digest": "d757b1810c67bc323cf46ddbf837bed3ae266579633e95d5f88bd5775bd0b28b"
+      "digest": "1f3ee717193e8a38b6fcf5d69b2bc5447fd7f17b6a4751b9a4fadd95e5f790ee"
     },
     "backend/internal/domain/apm/topology.go": {
       "kind": "file",
-      "digest": "4ea941a9d7fdc873911b3d70a388944ed0160a3e23276a0de39427a59132dcb3"
+      "digest": "736a18baf85cefdd3cbb48517a900ca5f681c3ab1a345db295db60f322bf739c"
     },
     "backend/internal/domain/apm/topology_test.go": {
       "kind": "file",
-      "digest": "078feb912216c64669af2d1828b8ba972ede538145f5c59424ba35b30a158182"
+      "digest": "0c59c70912c6b6508cbbc09617929609a50b4197c2e24e853a6d8490c51565f9"
     },
     "backend/internal/domain/apm/trace.go": {
       "kind": "file",
-      "digest": "85f7bed53f248dd8828915a037dcee3bc921334487d11a0aa326f07eb7f9b4bb"
+      "digest": "1b57740ad78696a43ee783e00bb75514ebdd0be53f03c5e22c4d99760a65c2fa"
     },
     "backend/internal/domain/apm/trace_test.go": {
       "kind": "file",
-      "digest": "88ca44e9925af7da3a59d83e76287110be780c4e4ef77500fd49d1d0c18439cd"
-    },
-    "docs/adr/0017-distributed-tracing.md": {
-      "kind": "file",
-      "digest": "60b9fef91f9e4175f808617c05afba68bd99196ad85dbe9f1b3d3fda706e3068"
+      "digest": "bd3cbe983292c4c240ca9fb19b099af1b3f7217e686d60f4cb57324c44838376"
     },
     "docs/operations/t016-ac-evidence.md": {
       "kind": "file",
-      "digest": "32095da5f5e5659e2089c744468f09fe58f4c10a5997c40325d50e92c843aab0"
-    },
-    "frontend/app/(console)/apm/map/page.tsx": {
-      "kind": "file",
-      "digest": "6e428619a398f66e71166d7ec2c58c46f637e34937b931b56e55f5c7bfc8bde1"
+      "digest": "31a53c5172dde76947813a1f70e1702d87f06c2bd2d6fc9ef880403f7e7829cc"
     },
     "frontend/src/features/apm/ServiceMap.test.tsx": {
       "kind": "file",
-      "digest": "bcc9b9d63cd7e1e8997d7f5078c16a997e87fef503c08c91425e082452ec2329"
+      "digest": "8ae62a3bec5f869dd18b122354a4e1366a8ab8cd2d4045e1cdebc6e670836733"
     },
     "frontend/src/features/apm/ServiceMap.tsx": {
       "kind": "file",
-      "digest": "769d751f659cb91b4500848e2dc9a673841ea6d8da5f886e1d4f12eca4ff1120"
-    },
-    "frontend/src/features/apm/TraceSearch.test.tsx": {
-      "kind": "file",
-      "digest": "ab4b9b960105ef187d553680b0d4687264edd49e2f21f5f822e678ee03dc6227"
-    },
-    "frontend/src/features/apm/TraceSearch.tsx": {
-      "kind": "file",
-      "digest": "e0dc5122e8078b9f69e31eb5aad11315a37db1b9a74a8c518c9bf6bc88a81f0b"
-    },
-    "frontend/src/features/apm/TraceWaterfall.test.tsx": {
-      "kind": "file",
-      "digest": "a27e6df397726143c358960cca592997cda05993c2ca179427f6705cfb21d4a9"
-    },
-    "frontend/src/features/apm/TraceWaterfall.tsx": {
-      "kind": "file",
-      "digest": "5b3560b4e9db2c6af8b513d8d10d02e452b38b5042194de0d707e14815b30988"
+      "digest": "541af2f6dccf942c8f1d256dd57cfc983843cc14a2aa54dd4c0fb9a852af57de"
     },
     "specs/017-t016-distributed-tracing-service/acceptance.json": {
       "kind": "file",
-      "digest": "fc654b7f7d2a6854e95391283bc3dd3c41f9cb1802fbd31a859f4ee2ccc0762c"
-    },
-    "specs/017-t016-distributed-tracing-service/contracts/service-map.md": {
-      "kind": "file",
-      "digest": "b9f7a7aa6caf6939187ba072d3faf1d76a283776271821f35d2d8cfcc613e3ad"
-    },
-    "specs/017-t016-distributed-tracing-service/contracts/trace-api.md": {
-      "kind": "file",
-      "digest": "68df3ee740357b5df944693011eb09a47cf0f495fa17eb6c08ab7f8ae21eb06a"
-    },
-    "specs/017-t016-distributed-tracing-service/data-model.md": {
-      "kind": "file",
-      "digest": "82d6fb72dc04e1d7b247f01caec2ed4546a578f817e0d0d5826c17253fa0761b"
-    },
-    "specs/017-t016-distributed-tracing-service/delivery.md": {
-      "kind": "file",
-      "digest": "66297056ac1cfdaddc27eb0d70d73ea2c6ff9ef96b53aab28d8c202e66d8bcc3"
+      "digest": "5cc3ac8a78b5d9193b349f9f507186a3bec4f454b38088c93c90ba1eef2f9617"
     },
     "specs/017-t016-distributed-tracing-service/evidence/FX-001.baseline.json": {
       "kind": "file",
-      "digest": "b8187f41c1ce87fb9e02a01856cd1937b38b9a487c1da26dc71ef164a87cf2b4"
+      "digest": "5fb09df4bff42750b02f461d7c907de3c4c152ce8265551b128337fa43e2fb61"
     },
     "specs/017-t016-distributed-tracing-service/evidence/FX-001.json": {
       "kind": "file",
-      "digest": "84de6cba1c37eb6961eded10a71b1627293b467c6fa5f71c80cf353779b73a49"
-    },
-    "specs/017-t016-distributed-tracing-service/evidence/FX-002.baseline.json": {
-      "kind": "file",
-      "digest": "7c790c67ab9c6088e0238ce500d0852da77f3b7f2d9b4fd7d8dfb3e95f7b7b31"
-    },
-    "specs/017-t016-distributed-tracing-service/evidence/FX-002.json": {
-      "kind": "file",
-      "digest": "f8e12f7f80803bf1f3999c4d386065431fe92a0e6de64ca6b74ec52b7426e44e"
+      "digest": "7f68b06b482ccaf6dc8d34e6a70b24ba5f52d8e7894293e96313d6d78a82e99e"
     },
     "specs/017-t016-distributed-tracing-service/evidence/FX-003.baseline.json": {
       "kind": "file",
-      "digest": "4e848ddeaf4a387b6f3b2cf3e582479ce0341b26a5a389e8d46115de036dee4f"
+      "digest": "5dd054b830b08eef2d3e7b96dc97f9017f354815c51b3371fcceecd5e11aa1df"
     },
     "specs/017-t016-distributed-tracing-service/evidence/FX-003.json": {
       "kind": "file",
-      "digest": "b1139fa08136a2c8ac35f3c5fde39eb7dadd7cf2cefe692074673ca550748213"
+      "digest": "ad3e3cf5459fca04b9902787e1cca4ed621343d1ef51bab8fccb20838bbed091"
     },
     "specs/017-t016-distributed-tracing-service/evidence/FX-004.baseline.json": {
       "kind": "file",
-      "digest": "34ef97bcf5a34ffa6cb85111efc5541b3eb4642da88c65c6fb604383c8ea78d8"
+      "digest": "d430bb94fdbff30de3adf645c985f27c9f464a22eef0b949780f15c80e84ea13"
     },
     "specs/017-t016-distributed-tracing-service/evidence/FX-004.json": {
       "kind": "file",
-      "digest": "f76ae79b41b75e9c5116be5380b181ce842ebb2608bdad4f412e0d8f8646c54a"
-    },
-    "specs/017-t016-distributed-tracing-service/evidence/WU-001.baseline.json": {
-      "kind": "file",
-      "digest": "b622216c7e0c636c243a3b5d26ec764151e2894667b6ee62f0d6538af93fe48d"
+      "digest": "7e6ef221d5ca5535d49b0d258a23dccdd704bae25cf7721325c484c371ac64d9"
     },
     "specs/017-t016-distributed-tracing-service/evidence/WU-001.json": {
       "kind": "file",
-      "digest": "d0653c3eb4682c00b7a9373bcb908f9ed184441d775bbfc727ee34dd714a26b0"
-    },
-    "specs/017-t016-distributed-tracing-service/evidence/WU-002.baseline.json": {
-      "kind": "file",
-      "digest": "3c2deed1b0d99a03dc0dda71dc4894d15d7c4d7815098cc1a7bea7bd077fa7b4"
+      "digest": "4f5abb072d1c5ac93dd716974fcad3c957daccce50700e5e86b68b823a3df39f"
     },
     "specs/017-t016-distributed-tracing-service/evidence/WU-002.json": {
       "kind": "file",
-      "digest": "5cc4305669c2fb8de64ff70bf3b9b50edbefa47d6453811dc447c9468313e399"
-    },
-    "specs/017-t016-distributed-tracing-service/evidence/WU-003.baseline.json": {
-      "kind": "file",
-      "digest": "afdcd60f0e0fce57aff0394749f327166c0a0f3e33b428e4196685975aac0a22"
+      "digest": "61bb5f225577d2bc09e5fe29d3da08bcf803e23f26ce058aa60097908e8059f4"
     },
     "specs/017-t016-distributed-tracing-service/evidence/WU-003.json": {
       "kind": "file",
-      "digest": "742c11cdb428648f32c0a4beb8591da547e730dc13cf80ad73f7307d99331a9a"
-    },
-    "specs/017-t016-distributed-tracing-service/plan.md": {
-      "kind": "file",
-      "digest": "d5bb9c03eaeb2b53ee12119c474857fa0a258abd07e89abde2056e259b0f4377"
+      "digest": "04095d4e604594b40792e9e175bac67a88601f44f0a22a16af4acbddbbd47764"
     },
     "specs/017-t016-distributed-tracing-service/repairs.json": {
       "kind": "file",
-      "digest": "bd4b16f382e01ae0e49bb80384a1ef70c03175f2202c22d691c7f8f5d168a2b9"
-    },
-    "specs/017-t016-distributed-tracing-service/research.md": {
-      "kind": "file",
-      "digest": "c55f9f29d1966334bc37bdb8f52cbd0623329c7afc7c3d9f8ebafb7aee03785b"
+      "digest": "f8faa9f3123502b1640fa3c437c765ce93d1d5bc069373ca2e1a00d3ed845c36"
     },
     "specs/017-t016-distributed-tracing-service/review.md": {
       "kind": "file",
-      "digest": "3dbaa717deab2443cbe2cb21a0c5f75015cdded4f23aeb618c9fbea7f1f3b3bf"
-    },
-    "specs/017-t016-distributed-tracing-service/scenarios.json": {
-      "kind": "file",
-      "digest": "1dadfe678bc0308b6fb7357847130f51beca8f158780eff41475099dc437bf2f"
-    },
-    "specs/017-t016-distributed-tracing-service/spec.md": {
-      "kind": "file",
-      "digest": "1d6d1537da9110c9523debb01a28699f99be04e0f1dd73f6c2d8660887d4da83"
-    },
-    "specs/017-t016-distributed-tracing-service/tasks.md": {
-      "kind": "file",
-      "digest": "560078b96bd36174bc53bb9ec8134ed9705dcc5dae2d2a91e85434a88c87b0fe"
+      "digest": "f240ab763843e0b35c2e43fc8c326f25455325bea889e57460020d702c0783ab"
     },
     "specs/017-t016-distributed-tracing-service/validation.md": {
       "kind": "file",
-      "digest": "ccffc282d16ea2e3b850a74f245c9687600e68ca06cead4d67612bb44821b476"
+      "digest": "c8e2815ff55be67806d984b2c1e529c6f8aa2ea42fe145d3249dc3105cc6e405"
     },
-    "specs/017-t016-distributed-tracing-service/work-units.json": {
+    "infrastructure/local/demo/__pycache__/lab.cpython-315.pyc": {
       "kind": "file",
-      "digest": "9c9748707068b7998314565fde4618cb537ecced31b3cd77a0063ce8f00a5dfc"
+      "digest": "372b7ab5b1d5af9d5ac850a8951ad1f86c96f88b927aa4745f9e08f99de46424"
+    },
+    "specs/017-t016-distributed-tracing-service/convergence.md": {
+      "kind": "file",
+      "digest": "490be0269c0cff6c8ad826f6bbc9d2c8c4829c506035a209a9289b314e8e9ecd"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.baseline.json": {
+      "kind": "file",
+      "digest": "a6d45c187188b459aef1701732f55762dfd2c834b955e8a4a79d8ed18438955e"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.json": {
+      "kind": "file",
+      "digest": "d7fd63206b649c72356cf02978422eedf1cc16fd2389594fc3f945243e90ad85"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-010.baseline.json": {
+      "kind": "file",
+      "digest": "7c05d61dfee6b7f6389944085d9ed4ea5c9b966ef43b46abcfa597b8a33e6bd1"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-010.json": {
+      "kind": "file",
+      "digest": "44619c7400524717b5da776092ce2686f7f8d056956cce7aa5f3f18ba776c3fb"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-011.baseline.json": {
+      "kind": "file",
+      "digest": "00afa3e1d1c20f32c7ec6d914eefffe195098a1405a73d24c0e54a728dd03eb4"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-011.json": {
+      "kind": "file",
+      "digest": "8f755b052c1eacb4317891a79a2da79c448d2c2e7452da3f635aa1b569ce034a"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-012.baseline.json": {
+      "kind": "file",
+      "digest": "8d5b67cf0b42c235bd28aca97cd2536340e59b0ec01ed308dcff9cac8172ce74"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-012.json": {
+      "kind": "file",
+      "digest": "c3f6787fe1c2d765c6619529cd392421ca4a9f17df3f1e1afa609e0db603164b"
     }
   }
 }

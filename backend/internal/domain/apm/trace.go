@@ -2,6 +2,7 @@ package apm
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -60,23 +61,45 @@ func EnrichmentKeys() []string {
 
 // BuildTrace deduplicates spans and labels parents, cycles, roots and clock skew.
 func BuildTrace(spans []Span) TraceView {
-	kept, conflict := dedupSpans(spans)
+	view, _ := BuildTraceContext(context.Background(), spans)
+	return view
+}
+
+// BuildTraceContext is BuildTrace and stops when ctx is cancelled.
+func BuildTraceContext(ctx context.Context, spans []Span) (TraceView, error) {
+	if err := ctx.Err(); err != nil {
+		return TraceView{}, err
+	}
+	kept, conflict, err := dedupSpans(ctx, spans)
+	if err != nil {
+		return TraceView{}, err
+	}
 	byID := make(map[string]Span, len(kept))
 	for _, item := range kept {
 		byID[item.SpanID] = item
 	}
+	cycle, err := cycleMembers(ctx, byID)
+	if err != nil {
+		return TraceView{}, err
+	}
+	depths := map[string]int{}
 	view := TraceView{Spans: make([]LinkedSpan, 0, len(kept))}
 	reasons := map[string]bool{}
 	if conflict {
 		reasons[ReasonDuplicateSpan] = true
 	}
-	for _, item := range kept {
+	for i, item := range kept {
+		if i%64 == 0 {
+			if err := ctx.Err(); err != nil {
+				return TraceView{}, err
+			}
+		}
 		linked := LinkedSpan{Span: item, ParentStatus: ParentRoot}
 		switch {
 		case item.ParentID == "":
 			linked.ParentStatus = ParentRoot
 			view.Roots = append(view.Roots, item.SpanID)
-		case item.ParentID == item.SpanID || reaches(item.SpanID, item.ParentID, byID):
+		case cycle[item.SpanID]:
 			linked.ParentStatus = ParentCycle
 			reasons[ReasonCycle] = true
 		case byID[item.ParentID].SpanID == "":
@@ -86,7 +109,7 @@ func BuildTrace(spans []Span) TraceView {
 		default:
 			linked.ParentStatus = ParentResolved
 			parent := byID[item.ParentID]
-			linked.Depth = depthOf(item, byID)
+			linked.Depth = depthOf(item.SpanID, byID, cycle, depths)
 			if item.Start.Before(parent.Start) {
 				linked.ClockSkew = true
 				reasons[ReasonClockSkew] = true
@@ -103,12 +126,21 @@ func BuildTrace(spans []Span) TraceView {
 	slices.Sort(view.Roots)
 	view.Reasons = sortedReasons(reasons)
 	view.Incomplete = len(view.Reasons) > 0
-	return view
+	return view, nil
 }
 
 // SummarizeTrace describes one trace for search.
 func SummarizeTrace(spans []Span) TraceSummary {
-	view := BuildTrace(spans)
+	summary, _ := SummarizeTraceContext(context.Background(), spans)
+	return summary
+}
+
+// SummarizeTraceContext is SummarizeTrace and stops when ctx is cancelled.
+func SummarizeTraceContext(ctx context.Context, spans []Span) (TraceSummary, error) {
+	view, err := BuildTraceContext(ctx, spans)
+	if err != nil {
+		return TraceSummary{}, err
+	}
 	out := TraceSummary{Incomplete: view.Incomplete, SpanCount: len(view.Spans), Status: SpanUnset, Duration: unknown(ReasonNoData)}
 	services := map[Service]bool{}
 	var start, end time.Time
@@ -136,13 +168,18 @@ func SummarizeTrace(spans []Span) TraceSummary {
 	} else if !end.IsZero() && end.Before(start) {
 		out.Duration = unknown(ReasonInvalidPoints)
 	}
-	return out
+	return out, nil
 }
 
-func dedupSpans(spans []Span) ([]Span, bool) {
+func dedupSpans(ctx context.Context, spans []Span) ([]Span, bool, error) {
 	grouped := map[string][]Span{}
 	order := []string{}
-	for _, item := range spans {
+	for i, item := range spans {
+		if i%64 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, false, err
+			}
+		}
 		if item.SpanID == "" {
 			continue
 		}
@@ -155,9 +192,7 @@ func dedupSpans(spans []Span) ([]Span, bool) {
 	conflict := false
 	for _, id := range order {
 		copies := grouped[id]
-		slices.SortStableFunc(copies, func(a, b Span) int {
-			return cmp.Or(a.Start.Compare(b.Start), b.End.Compare(a.End), strings.Compare(a.Name, b.Name))
-		})
+		slices.SortFunc(copies, compareKeptSpan)
 		kept := copies[0]
 		for _, other := range copies[1:] {
 			if other.ParentID != kept.ParentID || other.Kind != kept.Kind || other.Status != kept.Status || other.Service != kept.Service {
@@ -166,39 +201,145 @@ func dedupSpans(spans []Span) ([]Span, bool) {
 		}
 		out = append(out, kept)
 	}
-	return out, conflict
+	return out, conflict, nil
 }
 
-func reaches(start, parent string, byID map[string]Span) bool {
-	seen := map[string]bool{start: true}
-	for parent != "" {
-		if seen[parent] {
-			return true
-		}
-		seen[parent] = true
-		next, ok := byID[parent]
-		if !ok {
-			return false
-		}
-		parent = next.ParentID
+func compareKeptSpan(a, b Span) int {
+	return cmp.Or(
+		a.Start.Compare(b.Start),
+		b.End.Compare(a.End),
+		strings.Compare(a.Name, b.Name),
+		strings.Compare(a.ParentID, b.ParentID),
+		strings.Compare(a.Kind, b.Kind),
+		strings.Compare(a.Status, b.Status),
+		compareService(a.Service, b.Service),
+		strings.Compare(a.TraceID, b.TraceID),
+		cmp.Compare(boolRank(a.Sanitized), boolRank(b.Sanitized)),
+		compareAttributes(a.Attributes, b.Attributes),
+		compareExceptions(a.Exceptions, b.Exceptions),
+	)
+}
+
+func boolRank(v bool) int {
+	if v {
+		return 1
 	}
-	return false
+	return 0
 }
 
-func depthOf(item Span, byID map[string]Span) int {
-	depth := 0
-	seen := map[string]bool{item.SpanID: true}
-	parent := item.ParentID
-	for parent != "" && !seen[parent] {
-		next, ok := byID[parent]
-		if !ok {
+func compareAttributes(a, b map[string]string) int {
+	keys := make([]string, 0, len(a)+len(b))
+	seen := map[string]bool{}
+	for key := range a {
+		seen[key] = true
+		keys = append(keys, key)
+	}
+	for key := range b {
+		if !seen[key] {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		if c := strings.Compare(a[key], b[key]); c != 0 {
+			return c
+		}
+	}
+	return cmp.Compare(len(a), len(b))
+}
+
+func compareExceptions(a, b []Exception) int {
+	if c := cmp.Compare(len(a), len(b)); c != 0 {
+		return c
+	}
+	for i := range a {
+		if c := cmp.Or(strings.Compare(a[i].Type, b[i].Type), strings.Compare(a[i].Message, b[i].Message), strings.Compare(a[i].Stack, b[i].Stack)); c != 0 {
+			return c
+		}
+	}
+	return 0
+}
+
+func cycleMembers(ctx context.Context, byID map[string]Span) (map[string]bool, error) {
+	const (
+		visiting = 1
+		done     = 2
+	)
+	state := map[string]int{}
+	cycle := map[string]bool{}
+	for id := range byID {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if state[id] == done {
+			continue
+		}
+		path := make([]string, 0, 8)
+		index := map[string]int{}
+		cur := id
+		for cur != "" {
+			if state[cur] == done {
+				break
+			}
+			if state[cur] == visiting {
+				for _, member := range path[index[cur]:] {
+					cycle[member] = true
+				}
+				break
+			}
+			next, ok := byID[cur]
+			if !ok {
+				break
+			}
+			state[cur] = visiting
+			index[cur] = len(path)
+			path = append(path, cur)
+			cur = next.ParentID
+		}
+		for _, member := range path {
+			state[member] = done
+		}
+	}
+	return cycle, nil
+}
+
+func depthOf(id string, byID map[string]Span, cycle map[string]bool, memo map[string]int) int {
+	if depth, ok := memo[id]; ok {
+		return depth
+	}
+	path := make([]string, 0, 8)
+	cur := id
+	base := 0
+	for {
+		if depth, ok := memo[cur]; ok {
+			base = depth
 			break
 		}
-		seen[parent] = true
-		depth++
-		parent = next.ParentID
+		item, ok := byID[cur]
+		if !ok || item.ParentID == "" || cycle[cur] {
+			memo[cur] = 0
+			base = 0
+			break
+		}
+		parent, exists := byID[item.ParentID]
+		if !exists {
+			memo[cur] = 0
+			base = 0
+			break
+		}
+		if cycle[parent.SpanID] {
+			memo[cur] = 1
+			base = 1
+			break
+		}
+		path = append(path, cur)
+		cur = parent.SpanID
 	}
-	return depth
+	for i := len(path) - 1; i >= 0; i-- {
+		base++
+		memo[path[i]] = base
+	}
+	return memo[id]
 }
 
 func sortedReasons(reasons map[string]bool) []string {

@@ -2,8 +2,8 @@
   "id": "FX-002",
   "finding": "F-002",
   "wu": "WU-001",
-  "fingerprint": "7cc6cc5cc9bee098b9a9666208bf73f16183f7e132ffbc8063f001e2429d4aaf",
-  "revision": "aaf0711ffc870fa0a38cbcbeaba2d14fa329cd8c\n",
+  "fingerprint": "86dfab5dc4ece1c8586b369153d6ab4e1160809ae15bbb6637d94b172fc285d9",
+  "revision": "95bb597d8143e69ac40b4be833618fa6bd213b9d\n",
   "passed": true,
   "steps": [
     {

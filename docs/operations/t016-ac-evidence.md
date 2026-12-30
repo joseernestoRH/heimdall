@@ -124,3 +124,14 @@ That command started the focused local stack and reported `3 passed (13.4s)`, in
 
 `TestAPMQuerySearchFiltersAndPages` now asserts the service, namespace, environment, minimum duration and trace id filters. `TestAPMQuerySearchScanLimit` asserts that search refuses a scan over the point limit. `TestAPMOIDCViewerCanSearchAndOpenTrace` asserts that an OIDC viewer can search and open a trace, and that an ingest credential is refused on search, detail and map.
 
+## Repair evidence after the PR #45 review
+
+Run on 2026-12-30 on the uncommitted working tree, after findings F-007, F-010, F-011 and F-012.
+
+```text
+cd backend && go test ./internal/domain/apm ./internal/application/usecases ./internal/adapters/inbound/http -count=1
+cd frontend && npm test -- src/features/apm/ServiceMap.test.tsx
+```
+
+Those packages passed. `TestBuildTraceDeepChainStaysLinear` reconstructs an 8,000-span chain in under 1 s. `TestBuildTraceHonorsCancellation`, `TestAPMQueryTraceHonorsCancellationAfterRead`, `TestAPMQuerySearchHonorsCancellationAfterRead` and `TestAPMQueryMapHonorsCancellationAfterRead` return no partial result when the query context is already cancelled and the store ignores that cancellation. `TestAPMQueryTraceBoundsRoots` keeps the roots list inside the span page limit. `TestBuildTraceDedupIgnoresArrivalOrderOnCompleteTies` keeps the same duplicate when timestamps and name tie. `TestBuildTraceSeparatesCycleMembersFromDescendants` labels only the cycle members as `cycle`. `TestBuildServiceMapKeepsEnvironmentsDistinct` and `ServiceMap.test.tsx` keep `dev` and `prod` nodes and edges distinct, including the drawn environment labels.
+

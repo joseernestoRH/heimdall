@@ -2,6 +2,7 @@ package apm
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 )
@@ -31,8 +32,22 @@ type ServiceMap struct {
 // parent-child spans of different services. Peer attributes never create a node
 // or an edge. Each deduplicated parent-child pair counts once.
 func BuildServiceMap(spans []Span, nodeLimit, edgeLimit int) ServiceMap {
+	out, _ := BuildServiceMapContext(context.Background(), spans, nodeLimit, edgeLimit)
+	return out
+}
+
+// BuildServiceMapContext is BuildServiceMap and stops when ctx is cancelled.
+func BuildServiceMapContext(ctx context.Context, spans []Span, nodeLimit, edgeLimit int) (ServiceMap, error) {
+	if err := ctx.Err(); err != nil {
+		return ServiceMap{}, err
+	}
 	grouped := map[string][]Span{}
-	for _, item := range spans {
+	for i, item := range spans {
+		if i%64 == 0 {
+			if err := ctx.Err(); err != nil {
+				return ServiceMap{}, err
+			}
+		}
 		if item.TraceID == "" || item.SpanID == "" {
 			continue
 		}
@@ -42,7 +57,13 @@ func BuildServiceMap(spans []Span, nodeLimit, edgeLimit int) ServiceMap {
 	edges := map[string]MapEdge{}
 	incomplete := false
 	for _, group := range grouped {
-		view := BuildTrace(group)
+		if err := ctx.Err(); err != nil {
+			return ServiceMap{}, err
+		}
+		view, err := BuildTraceContext(ctx, group)
+		if err != nil {
+			return ServiceMap{}, err
+		}
 		if view.Incomplete {
 			incomplete = true
 		}
@@ -99,7 +120,7 @@ func BuildServiceMap(spans []Span, nodeLimit, edgeLimit int) ServiceMap {
 	if out.Truncated {
 		out.Incomplete = true
 	}
-	return out
+	return out, nil
 }
 
 func serviceKey(s Service) string {

@@ -1,6 +1,8 @@
 package apm
 
 import (
+	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -132,6 +134,69 @@ func TestSummarizeTrace(t *testing.T) {
 	}
 	if summary.Duration.Value == nil || *summary.Duration.Value != 0.03 {
 		t.Fatalf("duration=%+v", summary.Duration)
+	}
+}
+
+func TestBuildTraceDeepChainStaysLinear(t *testing.T) {
+	const n = 8000
+	spans := make([]Span, n)
+	spans[0] = span("s0", "", "java", 0, time.Millisecond)
+	for i := 1; i < n; i++ {
+		spans[i] = span(fmt.Sprintf("s%d", i), fmt.Sprintf("s%d", i-1), "java", time.Duration(i)*time.Millisecond, time.Millisecond)
+	}
+	start := time.Now()
+	view := BuildTrace(spans)
+	elapsed := time.Since(start)
+	if len(view.Spans) != n || view.Spans[n-1].Depth != n-1 || view.Incomplete {
+		t.Fatalf("deep view spans=%d depth=%d incomplete=%t", len(view.Spans), view.Spans[n-1].Depth, view.Incomplete)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("deep reconstruction took %s", elapsed)
+	}
+}
+
+func TestBuildTraceHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	view, err := BuildTraceContext(ctx, []Span{span("root", "", "java", 0, time.Millisecond)})
+	if err == nil || len(view.Spans) != 0 {
+		t.Fatalf("cancelled view=%+v err=%v", view, err)
+	}
+}
+
+func TestBuildTraceDedupIgnoresArrivalOrderOnCompleteTies(t *testing.T) {
+	first := span("same", "p1", "java", 0, time.Millisecond)
+	first.Name = "same"
+	second := first
+	second.ParentID = "p2"
+	left := BuildTrace([]Span{first, second})
+	right := BuildTrace([]Span{second, first})
+	if len(left.Spans) != 1 || len(right.Spans) != 1 || left.Spans[0].ParentID != right.Spans[0].ParentID {
+		t.Fatalf("left=%+v right=%+v", left.Spans, right.Spans)
+	}
+	if !left.Incomplete || !containsReason(left.Reasons, ReasonDuplicateSpan) {
+		t.Fatalf("conflict=%+v", left)
+	}
+}
+
+func TestBuildTraceSeparatesCycleMembersFromDescendants(t *testing.T) {
+	view := BuildTrace([]Span{
+		span("a", "b", "java", 0, time.Millisecond),
+		span("b", "a", "go", time.Millisecond, time.Millisecond),
+		span("c", "b", "go", 2*time.Millisecond, time.Millisecond),
+	})
+	byID := map[string]LinkedSpan{}
+	for _, item := range view.Spans {
+		byID[item.SpanID] = item
+	}
+	if byID["a"].ParentStatus != ParentCycle || byID["b"].ParentStatus != ParentCycle {
+		t.Fatalf("members=%+v", view.Spans)
+	}
+	if byID["c"].ParentStatus != ParentResolved || byID["c"].Depth != 1 {
+		t.Fatalf("descendant=%+v", byID["c"])
+	}
+	if !view.Incomplete || !containsReason(view.Reasons, ReasonCycle) {
+		t.Fatalf("view=%+v", view)
 	}
 }
 

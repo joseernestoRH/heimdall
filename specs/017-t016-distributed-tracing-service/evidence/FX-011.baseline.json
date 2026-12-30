@@ -1,0 +1,126 @@
+{
+  "changed": [
+    "backend/internal/application/usecases/apm_query.go",
+    "backend/internal/application/usecases/apm_query_test.go",
+    "backend/internal/domain/apm/topology.go",
+    "backend/internal/domain/apm/topology_test.go",
+    "backend/internal/domain/apm/trace.go",
+    "backend/internal/domain/apm/trace_test.go",
+    "docs/operations/t016-ac-evidence.md",
+    "frontend/src/features/apm/ServiceMap.test.tsx",
+    "frontend/src/features/apm/ServiceMap.tsx",
+    "specs/017-t016-distributed-tracing-service/acceptance.json",
+    "specs/017-t016-distributed-tracing-service/evidence/WU-001.json",
+    "specs/017-t016-distributed-tracing-service/evidence/WU-002.json",
+    "specs/017-t016-distributed-tracing-service/repairs.json",
+    "specs/017-t016-distributed-tracing-service/review.md",
+    "specs/017-t016-distributed-tracing-service/validation.md",
+    "infrastructure/local/demo/__pycache__/lab.cpython-315.pyc",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.baseline.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-010.baseline.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-010.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-011.baseline.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-011.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-012.baseline.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-012.json"
+  ],
+  "state": {
+    "backend/internal/application/usecases/apm_query.go": {
+      "kind": "file",
+      "digest": "435dceb2eba04ee00be6d50cb21ccbe9eac89c5081e4d24a83a4470ddf21751d"
+    },
+    "backend/internal/application/usecases/apm_query_test.go": {
+      "kind": "file",
+      "digest": "1f3ee717193e8a38b6fcf5d69b2bc5447fd7f17b6a4751b9a4fadd95e5f790ee"
+    },
+    "backend/internal/domain/apm/topology.go": {
+      "kind": "file",
+      "digest": "736a18baf85cefdd3cbb48517a900ca5f681c3ab1a345db295db60f322bf739c"
+    },
+    "backend/internal/domain/apm/topology_test.go": {
+      "kind": "file",
+      "digest": "0c59c70912c6b6508cbbc09617929609a50b4197c2e24e853a6d8490c51565f9"
+    },
+    "backend/internal/domain/apm/trace.go": {
+      "kind": "file",
+      "digest": "1b57740ad78696a43ee783e00bb75514ebdd0be53f03c5e22c4d99760a65c2fa"
+    },
+    "backend/internal/domain/apm/trace_test.go": {
+      "kind": "file",
+      "digest": "bd3cbe983292c4c240ca9fb19b099af1b3f7217e686d60f4cb57324c44838376"
+    },
+    "docs/operations/t016-ac-evidence.md": {
+      "kind": "file",
+      "digest": "31a53c5172dde76947813a1f70e1702d87f06c2bd2d6fc9ef880403f7e7829cc"
+    },
+    "frontend/src/features/apm/ServiceMap.test.tsx": {
+      "kind": "file",
+      "digest": "8ae62a3bec5f869dd18b122354a4e1366a8ab8cd2d4045e1cdebc6e670836733"
+    },
+    "frontend/src/features/apm/ServiceMap.tsx": {
+      "kind": "file",
+      "digest": "541af2f6dccf942c8f1d256dd57cfc983843cc14a2aa54dd4c0fb9a852af57de"
+    },
+    "specs/017-t016-distributed-tracing-service/acceptance.json": {
+      "kind": "file",
+      "digest": "293bceb952f3cf94536f598ca1a8bd5aff6106518e66add0853e2a4a2319fe9e"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/WU-001.json": {
+      "kind": "file",
+      "digest": "4f5abb072d1c5ac93dd716974fcad3c957daccce50700e5e86b68b823a3df39f"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/WU-002.json": {
+      "kind": "file",
+      "digest": "cc2da7035961a664138458931a6bdcd451c2093198b2d1ef948190131132199d"
+    },
+    "specs/017-t016-distributed-tracing-service/repairs.json": {
+      "kind": "file",
+      "digest": "a6a4309d5c5a9894381b1a0b29ae4f3ac5a02e79864e89ae1416216f661249e3"
+    },
+    "specs/017-t016-distributed-tracing-service/review.md": {
+      "kind": "file",
+      "digest": "f240ab763843e0b35c2e43fc8c326f25455325bea889e57460020d702c0783ab"
+    },
+    "specs/017-t016-distributed-tracing-service/validation.md": {
+      "kind": "file",
+      "digest": "ccffc282d16ea2e3b850a74f245c9687600e68ca06cead4d67612bb44821b476"
+    },
+    "infrastructure/local/demo/__pycache__/lab.cpython-315.pyc": {
+      "kind": "file",
+      "digest": "372b7ab5b1d5af9d5ac850a8951ad1f86c96f88b927aa4745f9e08f99de46424"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.baseline.json": {
+      "kind": "file",
+      "digest": "a6d45c187188b459aef1701732f55762dfd2c834b955e8a4a79d8ed18438955e"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.json": {
+      "kind": "file",
+      "digest": "d7fd63206b649c72356cf02978422eedf1cc16fd2389594fc3f945243e90ad85"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-010.baseline.json": {
+      "kind": "file",
+      "digest": "7c05d61dfee6b7f6389944085d9ed4ea5c9b966ef43b46abcfa597b8a33e6bd1"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-010.json": {
+      "kind": "file",
+      "digest": "44619c7400524717b5da776092ce2686f7f8d056956cce7aa5f3f18ba776c3fb"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-011.baseline.json": {
+      "kind": "file",
+      "digest": "9fca0c9b872342881d362a1a6af0cf4b8efe8f0c551b57b48975ebe48160f363"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-011.json": {
+      "kind": "file",
+      "digest": "208bcf285aba4892df0c43c67bb512c318cb62beda80ed3c2d83fcc95ab6603f"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-012.baseline.json": {
+      "kind": "file",
+      "digest": "b77ab35d944e2d74b12d7c087f9e233d5f0052bbdfc050c29f229a46b1f23882"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-012.json": {
+      "kind": "file",
+      "digest": "f4ab028a618ea4d1f37f09f23d31a9d4ed31ac647729192bc71449032835df59"
+    }
+  }
+}

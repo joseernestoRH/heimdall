@@ -390,6 +390,53 @@ func TestAPMQuerySamplesAreFailedThenSlowestOnePerTrace(t *testing.T) {
 	}
 }
 
+type ignoreCancelAPMStore struct {
+	ports.APMStore
+}
+
+func (s ignoreCancelAPMStore) TraceRows(ctx context.Context, ownerID, traceID string, limit int) ([]apm.Span, error) {
+	return s.APMStore.TraceRows(context.Background(), ownerID, traceID, limit)
+}
+
+func (s ignoreCancelAPMStore) ScanTraceSpans(ctx context.Context, ownerID string, filter ports.TraceScanFilter, visit func(apm.Span) error) error {
+	return s.APMStore.ScanTraceSpans(context.Background(), ownerID, filter, visit)
+}
+
+func TestAPMQueryTraceHonorsCancellationAfterRead(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	seedSpan(t, store, "owner-a", "t1", "1", "/a", apm.SpanOK, time.Second)
+	uc := NewAPMQuery(ignoreCancelAPMStore{store})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	page, err := uc.Trace(ctx, "owner-a", "t1", "")
+	if err == nil || len(page.Spans) != 0 || len(page.Roots) != 0 {
+		t.Fatalf("cancelled page=%+v err=%v", page, err)
+	}
+}
+
+func TestAPMQuerySearchHonorsCancellationAfterRead(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	seedSpan(t, store, "owner-a", "t1", "1", "/a", apm.SpanOK, time.Second)
+	uc := NewAPMQuery(ignoreCancelAPMStore{store})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	hits, err := uc.Search(ctx, "owner-a", APMTraceSearch{Range: apmRange()})
+	if err == nil || len(hits.Items) != 0 {
+		t.Fatalf("cancelled hits=%+v err=%v", hits, err)
+	}
+}
+
+func TestAPMQueryTraceBoundsRoots(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	for _, id := range []string{"1", "2", "3"} {
+		seedSpan(t, store, "owner-a", "t1", id, "/a", apm.SpanOK, time.Second)
+	}
+	page, err := NewAPMQuery(store).WithLimits(APMLimits{Spans: 2}).Trace(context.Background(), "owner-a", "t1", "")
+	if err != nil || !page.Truncated || len(page.Spans) != 2 || len(page.Roots) > 2 {
+		t.Fatalf("page spans=%d roots=%d truncated=%t err=%v", len(page.Spans), len(page.Roots), page.Truncated, err)
+	}
+}
+
 func TestAPMQueryTraceIsOwnerScopedAndBounded(t *testing.T) {
 	store := memory.NewTelemetryRepository()
 	for _, id := range []string{"1", "2", "2", "3"} {
@@ -406,8 +453,8 @@ func TestAPMQueryTraceIsOwnerScopedAndBounded(t *testing.T) {
 		t.Fatalf("limited=%d truncated=%t cursor=%q err=%v", len(page.Spans), page.Truncated, page.NextCursor, err)
 	}
 	next, err := NewAPMQuery(store).WithLimits(APMLimits{Spans: 2}).Trace(ctx, "owner-a", "t1", page.NextCursor)
-	if err != nil || next.Truncated || len(next.Spans) != 1 {
-		t.Fatalf("next=%d truncated=%t err=%v", len(next.Spans), next.Truncated, err)
+	if err != nil || !next.Truncated || len(next.Spans) != 1 || len(next.Roots) > 2 {
+		t.Fatalf("next=%d roots=%d truncated=%t err=%v", len(next.Spans), len(next.Roots), next.Truncated, err)
 	}
 	if _, err := uc.Trace(ctx, "owner-b", "t1", ""); !errors.Is(err, ports.ErrNotFound) {
 		t.Fatalf("foreign trace err=%v", err)
@@ -487,6 +534,25 @@ func TestAPMQuerySearchScanLimit(t *testing.T) {
 	seedSpan(t, store, "owner-a", "t2", "1", "/b", apm.SpanOK, time.Second)
 	if _, err := NewAPMQuery(store).WithLimits(APMLimits{MaxPoints: 1}).Search(context.Background(), "owner-a", APMTraceSearch{Range: apmRange()}); !errors.Is(err, ErrAPMTooBroad) {
 		t.Fatalf("scan limit err=%v", err)
+	}
+}
+
+func TestAPMQueryMapHonorsCancellationAfterRead(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	start := apmNow.Add(-30 * time.Second)
+	err := store.Write(context.Background(), ports.Record{
+		OwnerID: "owner-a", Signal: "span", ServiceName: "apm-java", TraceID: "map-1", SpanID: "1", Timestamp: start,
+		Body: "1", Sanitized: true, Span: &ports.SpanData{Kind: apm.KindServer, Status: apm.SpanOK, End: start.Add(time.Millisecond)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uc := NewAPMQuery(ignoreCancelAPMStore{store})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := uc.Map(ctx, "owner-a", APMMapRequest{Range: apmRange()})
+	if err == nil || len(got.Nodes) != 0 || len(got.Edges) != 0 {
+		t.Fatalf("cancelled map=%+v err=%v", got, err)
 	}
 }
 

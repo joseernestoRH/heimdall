@@ -14,8 +14,13 @@ import { WINDOW_LABELS, withWindow, WINDOW_MS } from "@/lib/timeWindow";
 import { UnsupportedWindow } from "./ApmValue";
 import { useApmWindow } from "./hooks";
 
+function identity(service: ApmService): string {
+  return `${service.namespace}/${service.name}/${service.environment}`;
+}
+
 function label(service: ApmService): string {
-  return service.namespace ? `${service.namespace}/${service.name}` : service.name;
+  const name = service.namespace ? `${service.namespace}/${service.name}` : service.name;
+  return service.environment ? `${name} · ${service.environment}` : name;
 }
 
 function href(service: ApmService, window: TimeWindow): string {
@@ -28,14 +33,14 @@ function href(service: ApmService, window: TimeWindow): string {
 function graph(data: ApmServiceMap): { nodes: Node[]; edges: Edge[] } {
   return {
     nodes: data.nodes.map((node, index) => ({
-      id: `${node.namespace}/${node.name}/${node.environment}`,
+      id: identity(node),
       position: { x: (index % 4) * 220, y: Math.floor(index / 4) * 120 },
       data: { label: label(node) },
     })),
     edges: data.edges.map((edge) => ({
-      id: `${edge.from.namespace}/${edge.from.name}->${edge.to.namespace}/${edge.to.name}`,
-      source: `${edge.from.namespace}/${edge.from.name}/${edge.from.environment}`,
-      target: `${edge.to.namespace}/${edge.to.name}/${edge.to.environment}`,
+      id: `${identity(edge.from)}->${identity(edge.to)}`,
+      source: identity(edge.from),
+      target: identity(edge.to),
       label: String(edge.observations),
     })),
   };
@@ -90,7 +95,7 @@ export default function ServiceMap() {
             </div>
             <ul className="divide-y border-t" aria-label="Service map nodes">
               {query.data.nodes.map((node) => (
-                <li key={`${node.namespace}/${node.name}/${node.environment}`} className="px-4 py-2 text-sm">
+                <li key={identity(node)} className="px-4 py-2 text-sm">
                   <Link href={href(node, window)}>{label(node)}</Link>
                 </li>
               ))}
@@ -102,7 +107,7 @@ export default function ServiceMap() {
             ) : (
               <ul className="divide-y" aria-label="Service map edges">
                 {query.data.edges.map((edge) => (
-                  <li key={`${label(edge.from)}-${label(edge.to)}`} className="px-4 py-2 text-sm">
+                  <li key={`${identity(edge.from)}->${identity(edge.to)}`} className="px-4 py-2 text-sm">
                     {label(edge.from)} → {label(edge.to)} · {edge.observations} observation{edge.observations === 1 ? "" : "s"}
                   </li>
                 ))}

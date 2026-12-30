@@ -514,10 +514,21 @@ func (uc *APMQuery) Search(ctx context.Context, ownerID string, req APMTraceSear
 	}
 	hits := make([]apm.TraceSummary, 0, len(grouped))
 	for _, spans := range grouped {
-		if !traceMatches(spans, req) {
+		if err := ctx.Err(); err != nil {
+			return APMTraceHits{}, err
+		}
+		matched, err := traceMatches(ctx, spans, req)
+		if err != nil {
+			return APMTraceHits{}, err
+		}
+		if !matched {
 			continue
 		}
-		hits = append(hits, apm.SummarizeTrace(spans))
+		summary, err := apm.SummarizeTraceContext(ctx, spans)
+		if err != nil {
+			return APMTraceHits{}, err
+		}
+		hits = append(hits, summary)
 	}
 	slices.SortFunc(hits, func(a, b apm.TraceSummary) int {
 		return cmp.Or(b.StartedAt.Compare(a.StartedAt), strings.Compare(a.TraceID, b.TraceID))
@@ -561,7 +572,13 @@ func (uc *APMQuery) Trace(ctx context.Context, ownerID, traceID, cursor string) 
 	if len(rows) > uc.limits.MaxPoints {
 		return APMTracePage{}, ErrAPMTooBroad
 	}
-	view := apm.BuildTrace(rows)
+	if err := ctx.Err(); err != nil {
+		return APMTracePage{}, err
+	}
+	view, err := apm.BuildTraceContext(ctx, rows)
+	if err != nil {
+		return APMTracePage{}, err
+	}
 	spans := view.Spans
 	if after.SpanID != "" {
 		spans = slices.DeleteFunc(slices.Clone(spans), func(item apm.LinkedSpan) bool {
@@ -576,6 +593,12 @@ func (uc *APMQuery) Trace(ctx context.Context, ownerID, traceID, cursor string) 
 		page.Incomplete = true
 		page.Reasons = appendReason(page.Reasons, apm.ReasonTruncated)
 		page.NextCursor = encodeSpanCursor(ownerID, traceID, last.Start, last.SpanID)
+	}
+	if len(page.Roots) > uc.limits.Spans {
+		page.Roots = page.Roots[:uc.limits.Spans]
+		page.Truncated = true
+		page.Incomplete = true
+		page.Reasons = appendReason(page.Reasons, apm.ReasonTruncated)
 	}
 	return page, nil
 }
@@ -623,10 +646,13 @@ func (uc *APMQuery) Map(ctx context.Context, ownerID string, req APMMapRequest) 
 	if err != nil {
 		return apm.ServiceMap{}, fmt.Errorf("scan service map: %w", err)
 	}
-	return apm.BuildServiceMap(spans, uc.limits.Nodes, uc.limits.Edges), nil
+	if err := ctx.Err(); err != nil {
+		return apm.ServiceMap{}, err
+	}
+	return apm.BuildServiceMapContext(ctx, spans, uc.limits.Nodes, uc.limits.Edges)
 }
 
-func traceMatches(spans []apm.Span, req APMTraceSearch) bool {
+func traceMatches(ctx context.Context, spans []apm.Span, req APMTraceSearch) (bool, error) {
 	if req.Service.Name != "" || req.Service.Namespace != "" || req.Service.Environment != "" {
 		matched := false
 		for _, span := range spans {
@@ -638,17 +664,20 @@ func traceMatches(spans []apm.Span, req APMTraceSearch) bool {
 			}
 		}
 		if !matched {
-			return false
+			return false, nil
 		}
 	}
-	summary := apm.SummarizeTrace(spans)
+	summary, err := apm.SummarizeTraceContext(ctx, spans)
+	if err != nil {
+		return false, err
+	}
 	if req.Status != "" && summary.Status != req.Status {
-		return false
+		return false, nil
 	}
 	if req.MinDuration != nil && (summary.Duration.Value == nil || *summary.Duration.Value < *req.MinDuration) {
-		return false
+		return false, nil
 	}
-	return true
+	return true, nil
 }
 
 func appendReason(reasons []string, reason string) []string {

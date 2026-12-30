@@ -1,6 +1,7 @@
 package apm
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -33,6 +34,35 @@ func TestBuildServiceMapKeepsALoneService(t *testing.T) {
 	got := BuildServiceMap([]Span{span("only", "", "checkout", 0, time.Millisecond)}, 200, 500)
 	if len(got.Nodes) != 1 || len(got.Edges) != 0 || got.Coverage != ReasonUnknownCoverage {
 		t.Fatalf("map=%+v", got)
+	}
+}
+
+func TestBuildServiceMapKeepsEnvironmentsDistinct(t *testing.T) {
+	devParent := span("dev-pay", "", "pay", 0, time.Millisecond)
+	devParent.Service.Environment = "dev"
+	devChild := span("dev-ledger", "dev-pay", "ledger", time.Millisecond, time.Millisecond)
+	devChild.Service.Environment = "dev"
+	prodParent := span("prod-pay", "", "pay", 0, time.Millisecond)
+	prodParent.TraceID = "trace-prod"
+	prodParent.Service.Environment = "prod"
+	prodChild := span("prod-ledger", "prod-pay", "ledger", time.Millisecond, time.Millisecond)
+	prodChild.TraceID = "trace-prod"
+	prodChild.Service.Environment = "prod"
+	got := BuildServiceMap([]Span{devParent, devChild, prodParent, prodChild}, 200, 500)
+	if len(got.Nodes) != 4 || len(got.Edges) != 2 {
+		t.Fatalf("map=%+v", got)
+	}
+	if got.Edges[0].From.Environment != "dev" || got.Edges[1].From.Environment != "prod" {
+		t.Fatalf("edges=%+v", got.Edges)
+	}
+}
+
+func TestBuildServiceMapHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := BuildServiceMapContext(ctx, []Span{span("only", "", "checkout", 0, time.Millisecond)}, 200, 500)
+	if err == nil || len(got.Nodes) != 0 {
+		t.Fatalf("cancelled map=%+v err=%v", got, err)
 	}
 }
 
