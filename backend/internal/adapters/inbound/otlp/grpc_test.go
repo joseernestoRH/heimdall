@@ -507,3 +507,38 @@ func TestOTLPGRPCRedactsLogSecretsAndStoresSeverity(t *testing.T) {
 		t.Fatalf("secret stored: %#v", got[0])
 	}
 }
+
+func TestOTLPGRPCRedactsStructuredLogSecretsAndCredentialHeaders(t *testing.T) {
+	lab := startGRPCIngest(t, defaultLabLimits(), 0)
+	issued, err := lab.creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "sdk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := func(v string) *commonv1.AnyValue {
+		return &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: v}}
+	}
+	client := collogs.NewLogsServiceClient(lab.conn)
+	ctx := metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+issued.Token)
+	_, err = client.Export(ctx, &collogs.ExportLogsServiceRequest{ResourceLogs: []*logsv1.ResourceLogs{{
+		Resource: &resourcev1.Resource{Attributes: []*commonv1.KeyValue{{Key: "service.name", Value: text("checkout")}}},
+		ScopeLogs: []*logsv1.ScopeLogs{{LogRecords: []*logsv1.LogRecord{{
+			TimeUnixNano: uint64(time.Now().UnixNano()), TraceId: bytes16(0xaa), SpanId: bytes8(0xbb),
+			SeverityText: "ERROR", SeverityNumber: logsv1.SeverityNumber_SEVERITY_NUMBER_ERROR,
+			Body:       text(`{"password":"hunter2"} Authorization: Basic dXNlcjpwYXNz Cookie: sid=abc; theme=dark`),
+			Attributes: []*commonv1.KeyValue{{Key: "payload", Value: text(`{"token":"abc123"}`)}},
+		}}}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := lab.store.ListSignals(context.Background(), "owner-a", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 10)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("signals=%#v err=%v", got, err)
+	}
+	blob := got[0].Body + got[0].Attributes["payload"]
+	for _, secret := range []string{"hunter2", "dXNlcjpwYXNz", "sid=abc", "theme=dark", "abc123"} {
+		if strings.Contains(blob, secret) {
+			t.Fatalf("secret %q stored: %#v", secret, got[0])
+		}
+	}
+}

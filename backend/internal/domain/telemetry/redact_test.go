@@ -46,3 +46,29 @@ func TestRedactPackageRemovesLogSecretFixtures(t *testing.T) {
 		t.Fatalf("missing redaction mark: %q", out)
 	}
 }
+
+func TestRedactLogTextRemovesStructuredSecretsAndCredentialHeaders(t *testing.T) {
+	cases := []struct {
+		in      string
+		secrets []string
+	}{
+		{`{"password":"hunter2","token":"abc123","note":"ok"}`, []string{"hunter2", "abc123"}},
+		{`Authorization: Basic dXNlcjpwYXNz`, []string{"dXNlcjpwYXNz"}},
+		{`Cookie: sid=abc; theme=dark`, []string{"sid=abc", "theme=dark"}},
+		{`Set-Cookie: sid=abc; HttpOnly`, []string{"sid=abc"}},
+	}
+	for _, tc := range cases {
+		out := RedactLogText(tc.in)
+		for _, secret := range tc.secrets {
+			if strings.Contains(out, secret) {
+				t.Fatalf("secret %q still present in %q from %q", secret, out, tc.in)
+			}
+		}
+		if !strings.Contains(out, "[redacted]") {
+			t.Fatalf("missing redaction mark: %q", out)
+		}
+	}
+	if RedactLogText("checkout ok") != "checkout ok" {
+		t.Fatalf("plain body changed")
+	}
+}

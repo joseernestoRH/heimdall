@@ -258,6 +258,26 @@ func TestClickHouseLogStoreContract(t *testing.T) {
 	repocontract.RunLogStore(t, openStore(t))
 }
 
+func TestClickHouseScanLogsStopsWhenCancelled(t *testing.T) {
+	store := openStore(t)
+	now := time.Now().UTC()
+	owner := fmt.Sprintf("log-cancel-%d", now.UnixNano())
+	if err := store.Write(context.Background(), ports.Record{
+		OwnerID: owner, Signal: "log", ServiceName: "checkout", Timestamp: now,
+		Body: strings.Repeat("a", 8<<10), Attributes: map[string]string{"blob": strings.Repeat("b", 1024)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := store.ScanLogs(ctx, owner, now.Add(-time.Minute), now.Add(time.Minute), func(ports.Record) error {
+		t.Fatal("cancelled scan visited a log")
+		return nil
+	}); err == nil {
+		t.Fatal("cancelled scan succeeded")
+	}
+}
+
 func TestClickHouseLogSearchMeasurement(t *testing.T) {
 	if os.Getenv("HEIMDALL_LOG_MEASURE") != "1" {
 		t.Skip("set HEIMDALL_LOG_MEASURE=1 to measure ClickHouse log search")

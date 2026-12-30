@@ -71,6 +71,9 @@ func (s *Store) ScanLogs(ctx context.Context, ownerID string, from, to time.Time
 	}
 	dec := json.NewDecoder(resp.Body)
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		var row logRow
 		if err := dec.Decode(&row); err != nil {
 			if errors.Is(err, io.EOF) {

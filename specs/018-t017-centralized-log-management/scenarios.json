@@ -19,7 +19,8 @@
       "requirement": "FR-004",
       "tests": [
         "backend/internal/domain/telemetry/log_test.go",
-        "backend/internal/adapters/outbound/memory/log_store_test.go"
+        "backend/internal/adapters/outbound/memory/log_store_test.go",
+        "backend/internal/application/usecases/log_query_test.go"
       ],
       "relevance": "reviewed",
       "status": "passed",
@@ -32,7 +33,8 @@
       "text": "**Given** two logs with the same timestamp, **When** they are listed, **Then** the order is timestamp, then the stable log identity.",
       "requirement": "FR-004",
       "tests": [
-        "backend/internal/domain/telemetry/log_test.go"
+        "backend/internal/domain/telemetry/log_test.go",
+        "backend/internal/application/usecases/log_query_test.go"
       ],
       "relevance": "reviewed",
       "status": "passed",
@@ -73,7 +75,9 @@
       "requirement": "FR-004",
       "tests": [
         "backend/internal/application/usecases/log_query_test.go",
-        "backend/internal/adapters/inbound/http/logs_test.go"
+        "backend/internal/adapters/inbound/http/logs_test.go",
+        "backend/internal/adapters/outbound/memory/log_store_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
       ],
       "relevance": "reviewed",
       "status": "passed",
@@ -100,6 +104,7 @@
       "requirement": "FR-003",
       "tests": [
         "backend/internal/domain/telemetry/log_test.go",
+        "backend/internal/domain/telemetry/redact_test.go",
         "backend/internal/adapters/inbound/otlp/http_test.go",
         "backend/internal/adapters/inbound/otlp/grpc_test.go"
       ],

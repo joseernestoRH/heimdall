@@ -70,6 +70,21 @@ func TestPrepareLogRedactsAttributesAndBody(t *testing.T) {
 	}
 }
 
+func TestPrepareLogRedactsStructuredSecretsBeforePersistence(t *testing.T) {
+	body, attrs, truncated := PrepareLog(`{"password":"hunter2"} Cookie: sid=abc; theme=dark`, map[string]string{
+		"payload": `{"token":"abc123"}`,
+		"hdr":     "Authorization: Basic dXNlcjpwYXNz",
+	})
+	if truncated {
+		t.Fatal("short body truncated")
+	}
+	for _, secret := range []string{"hunter2", "sid=abc", "theme=dark", "abc123", "dXNlcjpwYXNz"} {
+		if strings.Contains(body, secret) || strings.Contains(attrs["payload"], secret) || strings.Contains(attrs["hdr"], secret) {
+			t.Fatalf("secret %q stored body=%q attrs=%#v", secret, body, attrs)
+		}
+	}
+}
+
 func TestLogIdentityIsStableAndOrderBreaksEqualTimestamps(t *testing.T) {
 	at := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	base := LogKey{OwnerID: "owner-a", Timestamp: at, Service: "checkout", Body: "ok", Attributes: map[string]string{"b": "2", "a": "1"}}
@@ -83,6 +98,22 @@ func TestLogIdentityIsStableAndOrderBreaksEqualTimestamps(t *testing.T) {
 	}
 	if CompareLogs(at, LogIdentity(base), at, LogIdentity(other)) == 0 {
 		t.Fatal("equal timestamps were not ordered by identity")
+	}
+}
+
+func TestLogIdentitySeparatesSeverityAndIgnoresArrivalOrder(t *testing.T) {
+	at := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	info := LogKey{OwnerID: "owner-a", Timestamp: at, Service: "checkout", Body: "same", Severity: "INFO", SeverityNumber: 9}
+	errk := LogKey{OwnerID: "owner-a", Timestamp: at, Service: "checkout", Body: "same", Severity: "ERROR", SeverityNumber: 17}
+	if LogIdentity(info) == LogIdentity(errk) {
+		t.Fatal("different severities shared an identity")
+	}
+	if LogIdentity(info) != LogIdentity(info) {
+		t.Fatal("identity was not stable")
+	}
+	first, second := LogIdentity(errk), LogIdentity(info)
+	if CompareLogs(at, first, at, second) == 0 {
+		t.Fatal("distinct identities were not ordered")
 	}
 }
 

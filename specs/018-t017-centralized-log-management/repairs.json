@@ -338,6 +338,169 @@
           "event": "done"
         }
       ]
+    },
+    {
+      "finding": "F-012",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "A secret fixture is absent from the persisted body and attributes",
+      "summary": "Log redaction leaves JSON secrets, Basic credentials and Cookie header values",
+      "files": [
+        {
+          "path": "backend/internal/domain/telemetry/redact.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/redact_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/log.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/log_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/grpc_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-011",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-013",
+      "class": "in_scope",
+      "wu": "WU-002",
+      "requirement": "FR-004",
+      "acceptance": "A known log fixture filters and pages without duplicates under a fixed window",
+      "summary": "Logs that share timestamp and body collapse when severity differs",
+      "files": [
+        {
+          "path": "backend/internal/domain/telemetry/log.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/log_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/log_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/log_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0018-centralized-logs.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-012",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-014",
+      "class": "in_scope",
+      "wu": "WU-002",
+      "requirement": "NFR-003",
+      "acceptance": "A broad query is refused and says so",
+      "summary": "Log search retains every matching body and can succeed after cancellation",
+      "files": [
+        {
+          "path": "backend/internal/application/usecases/log_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/log_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/log_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/log_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/log_store_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-013",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
     }
   ]
 }

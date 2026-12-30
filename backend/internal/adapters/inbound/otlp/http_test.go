@@ -179,6 +179,30 @@ func TestOTLPHTTPRedactsLogSecretsAndStoresSeverity(t *testing.T) {
 	}
 }
 
+func TestOTLPHTTPRedactsStructuredLogSecretsAndCredentialHeaders(t *testing.T) {
+	srv, store, token := newOTLPHTTP(t)
+	logBody := []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeLogs":[{"logRecords":[{"traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"bbbbbbbbbbbbbbbb","timeUnixNano":"1766750400000000000","severityText":"ERROR","severityNumber":17,"body":{"stringValue":"{\"password\":\"hunter2\"} Authorization: Basic dXNlcjpwYXNz Cookie: sid=abc; theme=dark"},"attributes":[{"key":"payload","value":{"stringValue":"{\"token\":\"abc123\"}"}}]}]}]}]}`)
+	req := httptest.NewRequest(http.MethodPost, "/v1/logs", bytes.NewReader(logBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("logs status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	signals, err := store.ListSignals(req.Context(), "owner-a", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 10)
+	if err != nil || len(signals) != 1 {
+		t.Fatalf("signals=%#v err=%v", signals, err)
+	}
+	got := signals[0]
+	blob := got.Body + fmt.Sprintf("%#v", got.Attributes)
+	for _, secret := range []string{"hunter2", "dXNlcjpwYXNz", "sid=abc", "theme=dark", "abc123"} {
+		if strings.Contains(blob, secret) {
+			t.Fatalf("secret %q stored: %#v", secret, got)
+		}
+	}
+}
+
 func TestOTLPHTTPCorrelatesMetricExemplarToTrace(t *testing.T) {
 	srv, store, token := newOTLPHTTP(t)
 	metric := []byte(`{"resourceMetrics":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeMetrics":[{"metrics":[{"name":"http.server.duration","sum":{"dataPoints":[{"asInt":"1","exemplars":[{"traceId":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","spanId":"cccccccccccccccc"}]}]}}]}]}]}`)

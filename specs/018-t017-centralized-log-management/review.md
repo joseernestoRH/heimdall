@@ -7,11 +7,11 @@
 
 ## Summary
 
-Independent review of the uncommitted T017 work on `feat/t017-logs` against `main`, including untracked files. `sindri check --stage implement` passed. `sindri validate` is PASSED (Vitest 220). This pass re-ran `npm run e2e` (26 passed, including the five `logs.spec.ts` cases), `python3 -B infrastructure/local/demo/lab_check.py` (12 OK) and `npm run e2e:unified` (2 passed). `lab.sh status` showed `logs ok`.
+Independent review of the uncommitted T017 repairs on `feat/t017-logs` against `main`, including untracked Sindri evidence. `sindri check --stage implement` passed. `sindri validate` is PASSED (Vitest 220). This pass re-ran the new regression tests against loopback ClickHouse 18199, `npm run e2e` (26 passed, including the five `logs.spec.ts` cases) and `lab.sh status` (`logs ok`). The running unified lab image was last started from the previous commit and does not prove the uncommitted backend repairs.
 
-`GET /api/v1/logs` is protected with the read action, takes the owner from context, and refuses ingest credentials. Log ingest redacts bodies and attributes in `PrepareLog` before the store write. Severity columns are additive. ClickHouse log reads use bound parameters and filter by owner. The Log Explorer renders producer text in `<pre>`, exposes Service, Environment, Severity and Text, pages with the returned cursor, resets that cursor when the owner, window or correlated URL changes, and applies a later correlated logs URL as the search, including empty leftover filters.
+`GET /api/v1/logs` still takes the owner from context. `PrepareLog` now redacts JSON secret keys, `Authorization: Basic` credentials and complete `Cookie`/`Set-Cookie` header values before the store write. Search identity includes severity text and number, so logs that share a timestamp and body but differ in severity stay distinct and page independently of arrival order. Search keeps at most one page plus the next identity, stores identity keys instead of every matching body, and returns `ctx.Err()` when the query is cancelled.
 
-F-001, F-005, F-007, F-008, F-009 and F-010 remain recorded as repaired. No critical or major in-scope finding remains. Deferred minor findings stay recorded below.
+F-012, F-013 and F-014 are repaired as FX-011, FX-012 and FX-013. No critical or major in-scope finding remains. Deferred minor findings stay recorded below.
 
 This assessment does not replace the human review, and T017 is not accepted.
 
@@ -28,18 +28,20 @@ None.
 | F-004 | minor | non_blocking | `infrastructure/local/telemetry/apm-java/src/main/java/demo/apm/Application.java` | The lab producer reads the current span through `Java8BytecodeBridge` and the shaded public Span interfaces. Correlation works in the unified lab. | Keep this limited to the local producer. |
 | F-006 | minor | non_blocking | `backend/internal/application/usecases/log_query_test.go:27`; `backend/internal/adapters/inbound/http/logs_test.go:34` | US1.1 includes the environment filter. Those backend fixtures write only `Environment: "prod"`, so the unit tests would still pass if the environment predicate were removed. `logs.spec.ts` seeds `e2e` and `staging` and asserts exclusion against the local API. | Seed two environments in the backend fixture if the unit tests must prove exclusion without Playwright. |
 | F-011 | minor | non_blocking | `frontend/src/features/logs/hooks.ts:41` | `useLogSearch` freezes `from`/`to` for the owner, window and filters so Next can reuse the issued cursor. The first page therefore keeps that issued window on poll and on Refresh. APM recomputes `Date.now()` on each poll. A log whose timestamp is after the frozen `to` stays hidden until the window or a filter changes. US1.4 asks for a new search of the same window, which the API still provides. | Recompute the first-page window on poll if the explorer must slide with wall clock time. |
+| F-015 | minor | non_blocking | `specs/018-t017-centralized-log-management/data-model.md:31`; `specs/018-t017-centralized-log-management/plan.md:35`; `docs/adr/0018-centralized-logs.md:12` | ADR-0018 now names severity in the identity digest. `data-model.md` and `plan.md` still omit severity from that digest, and ADR-0018 still describes body redaction as Bearer tokens and assignment patterns even though ingest also redacts JSON secret keys, Basic credentials and Cookie headers. Search and ingest tests cover the repaired behaviour. Those two spec files are outside the Work Unit file list. | Align the remaining identity and redaction sentences with ADR-0018 and the tests if the specification must list every hashed field and redaction pattern. |
 
 ## Deferred evidence
 
-- `sindri validate` ran build, lint, typecheck, `go test`, `go test -race` and Vitest. This review also ran Playwright.
-- FX-010 evidence is fresh. Later repairs changed files listed by FX-001, FX-005, FX-007, FX-008 and FX-009, so `sindri check --stage deliver` still reports those repairs as stale. `sindri fix verify` cannot re-run a done repair. FX-001, FX-005 and FX-007 are already at cycle 1; reopening them would hit `max_repair_cycles` 2.
-- `acceptance.json` is still stale (`FX-009 changed the implementation`) even after this review's passing checks. Delivery must refresh acceptance through the Sindri flow.
-- `docs/operations/t017-ac-evidence.md` still describes the pre-F-009 browser result and Vitest 218. That file is a WU-003 artifact and should be updated at delivery.
-- `docs/architecture/overview.md` has a T017 paragraph and is outside the approved Work Unit file list. The change is documentary and matches the implemented T017 scope.
+- `sindri validate` ran build, lint, typecheck, `go test`, `go test -race` and Vitest. This review also ran Playwright e2e.
+- FX-011, FX-012 and FX-013 evidence match the current repair files. FX-011 and FX-012 were reopened at cycle 0 because later repairs changed overlapping files; after `sindri fix fail`, `start`, `verify` and `done` they are at cycle 1 and MATCH. WU-001 evidence was refreshed with `sindri wu verify WU-001`.
+- FX-001, FX-005 and FX-007 remain stale because later WU-003 repairs changed the same frontend files. Sindri 0.1.0 has no refresh command for a done repair. `sindri fix verify` requires `in_progress`. Those three repairs are already at cycle 1, and `sindri fix fail` at `quality.max_repair_cycles` 2 would set them `blocked`. Reopening them would alter the gate. FX-008, FX-009 and FX-010 evidence still MATCH.
+- `acceptance.json` stays stale until review is APPROVED and `sindri validate` clears it through the Sindri flow.
+- `docs/operations/t017-ac-evidence.md` still describes the earlier browser pass. That file is a WU-003 artifact.
+- `docs/architecture/overview.md` has a T017 paragraph and is outside the approved Work Unit file list.
 - The untracked `specs/017-t016-distributed-tracing-service/convergence.md` is a leftover T016 repair pause. It is outside the T017 Work Unit files.
 - The untracked `.sindri/workflows/WF-008/` is a second T017 start that stayed `ready` and has no feature. WF-007 is the approved T017 workflow.
-- Focused APM and infrastructure demos were not re-run in this review. Unified lab checks that share those modules passed.
-- GitHub Actions exact-head CI was not run; the tree is uncommitted.
+- Focused APM and infrastructure demos and `npm run e2e:unified` were not re-run in this review. The unified lab image does not include these uncommitted backend repairs. `lab.sh status` still reported `logs ok` for the running lab.
+- GitHub Actions exact-head CI for the repair commit is pending until the existing PR #46 is updated.
 
 ## Checks
 

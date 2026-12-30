@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -138,6 +139,55 @@ func TestLogSearchSharesSlotWithAPM(t *testing.T) {
 	}
 }
 
+func TestLogSearchKeepsSameTimestampBodyWithDifferentSeverity(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	at := logNow.Add(-time.Minute)
+	write := func(severity string, number int32) {
+		t.Helper()
+		if err := store.Write(context.Background(), ports.Record{
+			OwnerID: "owner-a", Signal: "log", ServiceName: "checkout", Timestamp: at,
+			Body: "same", SeverityText: severity, SeverityNumber: number,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("INFO", 9)
+	write("ERROR", 17)
+	uc := NewLogQuery(store).WithLimits(LogLimits{Page: 1})
+	first, err := uc.Search(context.Background(), "owner-a", LogSearchRequest{Range: logRange()})
+	if err != nil || len(first.Items) != 1 || first.NextCursor == "" {
+		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	second, err := uc.Search(context.Background(), "owner-a", LogSearchRequest{Range: logRange(), Cursor: first.NextCursor})
+	if err != nil || len(second.Items) != 1 || second.NextCursor != "" {
+		t.Fatalf("second=%+v err=%v", second, err)
+	}
+	if first.Items[0].ID == second.Items[0].ID || first.Items[0].Severity == second.Items[0].Severity {
+		t.Fatalf("collapsed severities first=%+v second=%+v", first.Items[0], second.Items[0])
+	}
+	reversed := memory.NewTelemetryRepository()
+	if err := reversed.Write(context.Background(), ports.Record{
+		OwnerID: "owner-a", Signal: "log", ServiceName: "checkout", Timestamp: at,
+		Body: "same", SeverityText: "ERROR", SeverityNumber: 17,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reversed.Write(context.Background(), ports.Record{
+		OwnerID: "owner-a", Signal: "log", ServiceName: "checkout", Timestamp: at,
+		Body: "same", SeverityText: "INFO", SeverityNumber: 9,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := NewLogQuery(reversed).Search(context.Background(), "owner-a", LogSearchRequest{Range: logRange()})
+	forward, ferr := NewLogQuery(store).Search(context.Background(), "owner-a", LogSearchRequest{Range: logRange()})
+	if err != nil || ferr != nil || len(again.Items) != 2 || len(forward.Items) != 2 {
+		t.Fatalf("order pages again=%+v forward=%+v err=%v ferr=%v", again, forward, err, ferr)
+	}
+	if again.Items[0].ID != forward.Items[0].ID || again.Items[1].ID != forward.Items[1].ID {
+		t.Fatalf("arrival order changed paging again=%+v forward=%+v", again.Items, forward.Items)
+	}
+}
+
 func TestLogSearchIncludesLateArrivalOnANewPage(t *testing.T) {
 	store := seedLogStore(t)
 	uc := NewLogQuery(store)
@@ -186,6 +236,57 @@ func (s blockingAPMStore) ScanTraceSpans(ctx context.Context, ownerID string, fi
 		return ctx.Err()
 	}
 	return s.APMStore.ScanTraceSpans(ctx, ownerID, filter, visit)
+}
+
+func TestLogSearchBoundsLargeBodiesAndHonoursCancellation(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	body := strings.Repeat("a", 8<<10)
+	attrs := map[string]string{"blob": strings.Repeat("b", 1024)}
+	for i := 0; i < 80; i++ {
+		if err := store.Write(context.Background(), ports.Record{
+			OwnerID: "owner-a", Signal: "log", ServiceName: "checkout", Timestamp: logNow.Add(-time.Duration(i+1) * time.Second),
+			Body: body, SeverityText: "INFO", Attributes: attrs,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	uc := NewLogQuery(store)
+	page, err := uc.Search(context.Background(), "owner-a", LogSearchRequest{Range: logRange()})
+	if err != nil || len(page.Items) != 50 || page.NextCursor == "" {
+		t.Fatalf("large page items=%d cursor=%q err=%v", len(page.Items), page.NextCursor, err)
+	}
+	if page.Items[0].Body != body || page.Items[0].Attributes["blob"] != attrs["blob"] {
+		t.Fatal("large body or attributes were dropped from the page")
+	}
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := uc.Search(cancelled, "owner-a", LogSearchRequest{Range: logRange()}); err == nil {
+		t.Fatal("cancelled search returned a successful page")
+	}
+
+	ignore := ignoreCancelLogStore{LogStore: store}
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	if _, err := NewLogQuery(ignore).Search(ctx, "owner-a", LogSearchRequest{Range: logRange()}); err == nil {
+		t.Fatal("search succeeded after the store ignored cancellation")
+	}
+}
+
+type ignoreCancelLogStore struct {
+	ports.LogStore
+}
+
+func (s ignoreCancelLogStore) CountLogs(ctx context.Context, ownerID string, from, to time.Time) (int, error) {
+	return s.LogStore.CountLogs(context.Background(), ownerID, from, to)
+}
+
+func (s ignoreCancelLogStore) ScanLogs(ctx context.Context, ownerID string, from, to time.Time, visit func(ports.Record) error) error {
+	return s.LogStore.ScanLogs(context.Background(), ownerID, from, to, visit)
+}
+
+func (s ignoreCancelLogStore) HasTrace(ctx context.Context, ownerID, traceID string) (bool, error) {
+	return s.LogStore.HasTrace(context.Background(), ownerID, traceID)
 }
 
 func TestLogSearchRejectsControlCharacters(t *testing.T) {

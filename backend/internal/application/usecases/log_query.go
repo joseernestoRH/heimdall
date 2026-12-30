@@ -156,9 +156,13 @@ func (uc *LogQuery) Search(ctx context.Context, ownerID string, req LogSearchReq
 	if req.Severity != "" {
 		severity = telemetry.DisplaySeverity(req.Severity, 0)
 	}
-	seen := map[string]LogHit{}
+	seen := map[string]struct{}{}
+	kept := make([]LogHit, 0, uc.limits.Page+1)
 	scanned := 0
 	err = uc.store.ScanLogs(ctx, ownerID, req.Range.From, req.Range.To, func(rec ports.Record) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if scanned++; scanned > uc.limits.MaxScan {
 			return ErrLogTooBroad
 		}
@@ -190,14 +194,25 @@ func (uc *LogQuery) Search(ctx context.Context, ownerID string, req LogSearchReq
 		id := telemetry.LogIdentity(telemetry.LogKey{
 			OwnerID: rec.OwnerID, Timestamp: rec.Timestamp, Namespace: rec.ServiceNamespace, Service: rec.ServiceName,
 			Environment: rec.Environment, Body: rec.Body, Attributes: rec.Attributes, TraceID: rec.TraceID, SpanID: rec.SpanID,
+			Severity: display, SeverityNumber: rec.SeverityNumber,
 		})
 		if _, exists := seen[id]; exists {
 			return nil
 		}
-		seen[id] = LogHit{
+		seen[id] = struct{}{}
+		if !telemetry.AfterLogCursor(rec.Timestamp, id, lastAt, lastID) {
+			return nil
+		}
+		kept = append(kept, LogHit{
 			ID: id, Timestamp: rec.Timestamp, Severity: display, SeverityNumber: rec.SeverityNumber,
 			Service: rec.ServiceName, Namespace: rec.ServiceNamespace, Environment: rec.Environment,
 			Body: rec.Body, Attributes: rec.Attributes, TraceID: rec.TraceID, SpanID: rec.SpanID, TruncatedBody: rec.BodyTruncated,
+		})
+		slices.SortFunc(kept, func(a, b LogHit) int {
+			return telemetry.CompareLogs(a.Timestamp, a.ID, b.Timestamp, b.ID)
+		})
+		if len(kept) > uc.limits.Page+1 {
+			kept = kept[:uc.limits.Page+1]
 		}
 		return nil
 	})
@@ -208,28 +223,14 @@ func (uc *LogQuery) Search(ctx context.Context, ownerID string, req LogSearchReq
 		return LogPage{}, err
 	}
 
-	hits := make([]LogHit, 0, len(seen))
-	for _, hit := range seen {
-		hits = append(hits, hit)
-	}
-	slices.SortFunc(hits, func(a, b LogHit) int {
-		return telemetry.CompareLogs(a.Timestamp, a.ID, b.Timestamp, b.ID)
-	})
-	page := make([]LogHit, 0, uc.limits.Page)
-	for _, hit := range hits {
-		if !telemetry.AfterLogCursor(hit.Timestamp, hit.ID, lastAt, lastID) {
-			continue
-		}
-		page = append(page, hit)
-		if len(page) > uc.limits.Page {
-			break
-		}
-	}
-	out := LogPage{Items: page}
-	if len(page) > uc.limits.Page {
-		out.Items = page[:uc.limits.Page]
+	out := LogPage{Items: kept}
+	if len(kept) > uc.limits.Page {
+		out.Items = kept[:uc.limits.Page]
 		last := out.Items[len(out.Items)-1]
 		out.NextCursor = telemetry.EncodeLogCursor(ownerID, req.Range.From, req.Range.To, filters, last.Timestamp, last.ID)
+	}
+	if err := ctx.Err(); err != nil {
+		return LogPage{}, err
 	}
 	return out, nil
 }

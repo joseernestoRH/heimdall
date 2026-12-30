@@ -1,0 +1,111 @@
+{
+  "changed": [
+    "backend/internal/adapters/inbound/otlp/grpc_test.go",
+    "backend/internal/adapters/inbound/otlp/http_test.go",
+    "backend/internal/application/usecases/log_query.go",
+    "backend/internal/application/usecases/log_query_test.go",
+    "backend/internal/domain/telemetry/log.go",
+    "backend/internal/domain/telemetry/log_test.go",
+    "backend/internal/domain/telemetry/redact.go",
+    "backend/internal/domain/telemetry/redact_test.go",
+    "docs/adr/0018-centralized-logs.md",
+    "specs/018-t017-centralized-log-management/acceptance.json",
+    "specs/018-t017-centralized-log-management/evidence/WU-001.json",
+    "specs/018-t017-centralized-log-management/evidence/WU-002.json",
+    "specs/018-t017-centralized-log-management/repairs.json",
+    "specs/018-t017-centralized-log-management/review.md",
+    "specs/018-t017-centralized-log-management/validation.md",
+    ".sindri/workflows/WF-008/change.json",
+    "specs/017-t016-distributed-tracing-service/convergence.md",
+    "specs/018-t017-centralized-log-management/evidence/FX-011.baseline.json",
+    "specs/018-t017-centralized-log-management/evidence/FX-011.json",
+    "specs/018-t017-centralized-log-management/evidence/FX-012.baseline.json",
+    "specs/018-t017-centralized-log-management/evidence/FX-012.json"
+  ],
+  "state": {
+    "backend/internal/adapters/inbound/otlp/grpc_test.go": {
+      "kind": "file",
+      "digest": "5182cbb2dedb40e0aa905af78d631e8782fd7d33e4064c2c28893f4f37314a37"
+    },
+    "backend/internal/adapters/inbound/otlp/http_test.go": {
+      "kind": "file",
+      "digest": "b4ebaaed7ecb20f475e2783f3dcb944da7a9d3886d9b4d5f463e7d08d1f5b0a0"
+    },
+    "backend/internal/application/usecases/log_query.go": {
+      "kind": "file",
+      "digest": "91f4e08e7d39820a0ccac62bcc251954fc704deb1adfe61a3285c4fcbab4a01a"
+    },
+    "backend/internal/application/usecases/log_query_test.go": {
+      "kind": "file",
+      "digest": "70b4a3d16bc756175e060e27e02537cce2617072b88cf8bb91b384168934ad5f"
+    },
+    "backend/internal/domain/telemetry/log.go": {
+      "kind": "file",
+      "digest": "4b0df4daf27dacc42badca331332443ca6cbccf2cc6bb86942bdc1d357cfbcf5"
+    },
+    "backend/internal/domain/telemetry/log_test.go": {
+      "kind": "file",
+      "digest": "1ff85dc712c76a51b9874e3938c9dc9b7ed8cbbdb4abc5fe1298e532b888a9d9"
+    },
+    "backend/internal/domain/telemetry/redact.go": {
+      "kind": "file",
+      "digest": "491216e3c792f7b6702d210c017e73928dbcce8cab8d92aae788aec16ba407ca"
+    },
+    "backend/internal/domain/telemetry/redact_test.go": {
+      "kind": "file",
+      "digest": "d77575b6d7170f89064a8b50a43f541fc04d2ff173903ab26854b9cf9e9e8803"
+    },
+    "docs/adr/0018-centralized-logs.md": {
+      "kind": "file",
+      "digest": "0005a174cb9cb598116c2b8709bb48297e2eaac75b53432afc1b8ccd59448ba6"
+    },
+    "specs/018-t017-centralized-log-management/acceptance.json": {
+      "kind": "file",
+      "digest": "1b3871cccc0e3709e760a57980d37bbe3e8ccbdc0494408b802bbd2fdc635411"
+    },
+    "specs/018-t017-centralized-log-management/evidence/WU-001.json": {
+      "kind": "file",
+      "digest": "fedb028a8c3500dee60375f2ee5108846b7d25f074d54e4319649eb3a59eb247"
+    },
+    "specs/018-t017-centralized-log-management/evidence/WU-002.json": {
+      "kind": "file",
+      "digest": "0508cc00d5c80847e9615dc3a5731a6f95bc91524ae94a73922824bb2512624a"
+    },
+    "specs/018-t017-centralized-log-management/repairs.json": {
+      "kind": "file",
+      "digest": "e18825bdaabf321589f7422b2f28ce8430bb859b7e5dfa61989308063285284f"
+    },
+    "specs/018-t017-centralized-log-management/review.md": {
+      "kind": "file",
+      "digest": "d67af7c7c84fcd0a1ebf5c075b759f38f8f139a9070d0c51601e3fd65e8cb414"
+    },
+    "specs/018-t017-centralized-log-management/validation.md": {
+      "kind": "file",
+      "digest": "14575c1dc89a49e1a597f738b401a241bf715e0d4802d0718f72a9e9185f72ea"
+    },
+    ".sindri/workflows/WF-008/change.json": {
+      "kind": "file",
+      "digest": "3d3d8a1332b127105a61ed40f5db81b01253fbd2cb25a9e11a7244419adbb50d"
+    },
+    "specs/017-t016-distributed-tracing-service/convergence.md": {
+      "kind": "file",
+      "digest": "592fdaabb283d6b9635d3a73357ff9a7003c70f37df0c5efe25ce027a5426d7b"
+    },
+    "specs/018-t017-centralized-log-management/evidence/FX-011.baseline.json": {
+      "kind": "file",
+      "digest": "c32d364fdb1b64ef394d561d137b7544899907c3c46832a2627162c39010130a"
+    },
+    "specs/018-t017-centralized-log-management/evidence/FX-011.json": {
+      "kind": "file",
+      "digest": "105392b3a45bfbf4a05bce3b27d2c9853e3bbd731139a1b97ece353b802b4c83"
+    },
+    "specs/018-t017-centralized-log-management/evidence/FX-012.baseline.json": {
+      "kind": "file",
+      "digest": "0302b80f969075480899596ec7dcdee481396188e316aa36c23ad1d6d238608d"
+    },
+    "specs/018-t017-centralized-log-management/evidence/FX-012.json": {
+      "kind": "file",
+      "digest": "6ee0fd0724fd8d6667c610b4f1424afc1adb780a0ff968ce4b5fc812983f5e25"
+    }
+  }
+}

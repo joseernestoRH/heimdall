@@ -33,7 +33,7 @@ func (r *TelemetryRepository) ScanLogs(ctx context.Context, ownerID string, from
 			return err
 		}
 	}
-	return nil
+	return ctx.Err()
 }
 
 // HasTrace reports whether the owner stored any record for the trace id.

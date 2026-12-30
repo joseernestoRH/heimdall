@@ -80,15 +80,17 @@ func DisplaySeverity(text string, number int32) string {
 
 // LogKey is the stored fields that identify one log.
 type LogKey struct {
-	OwnerID     string
-	Timestamp   time.Time
-	Namespace   string
-	Service     string
-	Environment string
-	Body        string
-	Attributes  map[string]string
-	TraceID     string
-	SpanID      string
+	OwnerID        string
+	Timestamp      time.Time
+	Namespace      string
+	Service        string
+	Environment    string
+	Body           string
+	Attributes     map[string]string
+	TraceID        string
+	SpanID         string
+	Severity       string
+	SeverityNumber int32
 }
 
 // LogIdentity is the SHA-256 digest of the length-prefixed stored fields.
@@ -111,6 +113,8 @@ func LogIdentity(in LogKey) string {
 	}
 	writeLogField(&b, in.TraceID)
 	writeLogField(&b, in.SpanID)
+	writeLogField(&b, in.Severity)
+	writeLogField(&b, fmt.Sprintf("%d", in.SeverityNumber))
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])
 }
