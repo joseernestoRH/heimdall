@@ -1,0 +1,38 @@
+{
+  "id": "FX-010",
+  "finding": "F-010",
+  "wu": "WU-001",
+  "fingerprint": "d791413731b721081cdb3f60cdb1eb8bccee821f180dc28e2ce4fc5891938497",
+  "revision": "e13332ac2e8865b8d3b101130cfcc6063f59b9f3\n",
+  "passed": true,
+  "steps": [
+    {
+      "command": "go build ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "build",
+      "test": "go build ./..."
+    },
+    {
+      "command": "go vet ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "lint",
+      "test": "go vet ./..."
+    },
+    {
+      "command": "go test ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "test",
+      "test": "go test ./..."
+    },
+    {
+      "command": "go test -race ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "test",
+      "test": "go test -race ./..."
+    }
+  ]
+}

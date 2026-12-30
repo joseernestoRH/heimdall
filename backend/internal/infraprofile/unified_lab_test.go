@@ -95,6 +95,17 @@ func TestUnifiedLabOverlay(t *testing.T) {
 	if p := checkLab(labOverlay(t)); len(p) > 0 {
 		t.Fatal(p)
 	}
+	java := string(read(t, "local/telemetry/apm-java/src/main/java/demo/apm/Application.java"))
+	if !strings.Contains(java, "http://127.0.0.1:8182/ok") {
+		t.Fatal("Java /pay does not call the Go service on loopback")
+	}
+	if strings.Contains(java, "0.0.0.0") {
+		t.Fatal("Java producer names a non-loopback address")
+	}
+	goService := string(read(t, "local/telemetry/apm-go/main.go"))
+	if !strings.Contains(goService, "propagation.TraceContext{}") {
+		t.Fatal("Go producer does not extract W3C trace context")
+	}
 	for name, breakIt := range map[string]func(s obj){
 		"privileged": func(s obj) { sub(s, "lab-agent")["privileged"] = true },
 		"published":  func(s obj) { sub(s, labAPI)["ports"] = []any{"127.0.0.1:4318:4318"} },

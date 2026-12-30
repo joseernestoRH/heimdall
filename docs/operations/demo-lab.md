@@ -4,7 +4,7 @@ Reproducible local laboratory with **real HTTP probes**, fault injection, webhoo
 
 ## Unified lab
 
-[Issue #43](https://github.com/joseernestoRH/heimdall/issues/43). One command starts every module delivered through T015 behind one console, one API and one Keycloak sign-in. `infrastructure/local/docker-compose.unified.yml` extends the Demo Lab described below with ClickHouse, an enrolled agent and the producers of the focused demos. The other sections of this guide still apply.
+[Issue #43](https://github.com/joseernestoRH/heimdall/issues/43). One command starts every module delivered through T015, plus the T016 trace search and service map, behind one console, one API and one Keycloak sign-in. `infrastructure/local/docker-compose.unified.yml` extends the Demo Lab described below with ClickHouse, an enrolled agent and the producers of the focused demos. The other sections of this guide still apply. T016 is not accepted.
 
 ### Prerequisites
 
@@ -26,7 +26,7 @@ Open http://localhost:3000 and sign in as `alice` / `alice-demo-pass` (admin of 
 
 `start` returns once every module has data, or fails naming the busy port, service or missing data. A failed start leaves its containers for inspection; run `start` again or `stop`.
 
-For APM and infrastructure, `start` and `status` require every producer to be running and count only telemetry of the current producer run from the last 3 minutes.
+For APM, traces and infrastructure, `start` and `status` require every producer to be running and count only telemetry of the current producer run from the last 3 minutes. A ready lab has one stored trace whose Java span is the parent of a Go span, and the map shows the `apm-java` → `apm-go` edge.
 
 ### Where the data comes from
 
@@ -38,7 +38,7 @@ All examples belong to owner-a. owner-b keeps only `Demo: Owner-B Only`.
 | Incidents | `Lab: Failing service` | Measured: the target path does not exist on the fixture, so real failed checks open an incident. The outbox delivers a webhook, which the receiver keeps in memory until it stops. |
 | Synthetic checks | `Lab: Synthetic inventory` | Measured: a real `http_assert` check on the fixture's JSON. |
 | Private agents | `lab-agent`, `Lab: Private service` | Measured: an enrolled agent probes a private echo service over the real mTLS channel. |
-| APM | `apm-java`, `apm-go` | Measured from synthetic traffic: the real Java and Go producers receive at most one request per second in total, and their failures are simulated. |
+| APM | `apm-java`, `apm-go` | Measured from synthetic traffic: the real Java and Go producers receive at most one request per second in total, their failures are simulated, and Java `/pay` calls Go `/ok` on loopback so the Java agent sends W3C trace context and the Go producer extracts it. |
 | Infrastructure host | `demo-host` | Measured by the real collector on the Docker host. |
 | Infrastructure cluster | `web`, `db`, `cache`, `legacy` | Synthetic cluster data served by the fixture and collected by the real collector. |
 | Constrained workload | `burner` | Measured cgroup usage of the fixture container, limited to 0.5 CPU and 128 MiB. |
@@ -78,7 +78,7 @@ Each later module adds its example to this same lab:
 4. Add a bounded wait in `start`, a row in `status`, a check in `lab_check.py` for owner-a and owner-b, and a step in `frontend/e2e/unified-lab.spec.ts`.
 5. Record the origin of the data in the table above.
 
-Likely attachment points: T016 can link the existing producers with propagated trace context; T017 can enable the log exporter, which is off today; T018 can seed objectives over the existing monitors and services; T019 needs the ingestion path that task approves, because OTLP stays private; T020 can build on the open incident; T021 can extend the owner-a and owner-b fixtures.
+T016 reused the existing producers: Java `/pay` calls Go `/ok` on loopback and the traffic loop is unchanged. Likely later attachment points: T017 can enable the log exporter, which is off today; T018 can seed objectives over the existing monitors and services; T019 needs the ingestion path that task approves, because OTLP stays private; T020 can build on the open incident; T021 can extend the owner-a and owner-b fixtures.
 
 ## Start
 

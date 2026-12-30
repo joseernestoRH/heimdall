@@ -1,0 +1,76 @@
+{
+  "changed": [
+    "backend/internal/application/usecases/apm_query.go",
+    "backend/internal/application/usecases/apm_query_test.go",
+    "docs/operations/t016-ac-evidence.md",
+    "frontend/src/features/apm/ServiceMap.test.tsx",
+    "frontend/src/features/apm/ServiceMap.tsx",
+    "specs/017-t016-distributed-tracing-service/acceptance.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.baseline.json",
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.json",
+    "specs/017-t016-distributed-tracing-service/evidence/WU-002.json",
+    "specs/017-t016-distributed-tracing-service/repairs.json",
+    "specs/017-t016-distributed-tracing-service/review.md",
+    "specs/017-t016-distributed-tracing-service/validation.md",
+    "infrastructure/local/demo/__pycache__/lab.cpython-315.pyc",
+    "specs/017-t016-distributed-tracing-service/convergence.md"
+  ],
+  "state": {
+    "backend/internal/application/usecases/apm_query.go": {
+      "kind": "file",
+      "digest": "2dbd67d4151f844e31ea62769b9dd0e770a62edc4e034390afee44af3a256df2"
+    },
+    "backend/internal/application/usecases/apm_query_test.go": {
+      "kind": "file",
+      "digest": "9cb572afe205a8bc66123781d265fa13db640951bf374cec4c772fdbe61c0730"
+    },
+    "docs/operations/t016-ac-evidence.md": {
+      "kind": "file",
+      "digest": "2e0b4440cf2210f46e744be40377a70756c8a7c411e8268b6bb69cabd672829e"
+    },
+    "frontend/src/features/apm/ServiceMap.test.tsx": {
+      "kind": "file",
+      "digest": "58878ba78026e7134befd45ad58105c89393c6e1868af67282cf0672e920e992"
+    },
+    "frontend/src/features/apm/ServiceMap.tsx": {
+      "kind": "file",
+      "digest": "63407033dbdcfc1676e2ff59010f22f264281911d3c6b10a5c93735845c8f4f2"
+    },
+    "specs/017-t016-distributed-tracing-service/acceptance.json": {
+      "kind": "file",
+      "digest": "2f44d03a2e888ff821cb33e10b4c606c40e410ca633674f57c42217fbf787dfa"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.baseline.json": {
+      "kind": "file",
+      "digest": "97e2d17a3ec75d6a52c5e9348d14054dacab88bf1caa43d5c6a98e03b756ad24"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/FX-007.json": {
+      "kind": "file",
+      "digest": "99cff5ab7a99858da29cf8a5e6de881a0da296025530e0ba1e920955c160588f"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/WU-002.json": {
+      "kind": "file",
+      "digest": "240a2f39cade1c7ad1e9eb27651154f4d2483055c634a6d7fc1e34be76f95101"
+    },
+    "specs/017-t016-distributed-tracing-service/repairs.json": {
+      "kind": "file",
+      "digest": "14d09757529937327c788068674e2aec3a32c5d425e3bf0e77be935860052aff"
+    },
+    "specs/017-t016-distributed-tracing-service/review.md": {
+      "kind": "file",
+      "digest": "896af437f33ce1cc9f6025e165ec8307ae20db855229a77b903c45a08c4416c0"
+    },
+    "specs/017-t016-distributed-tracing-service/validation.md": {
+      "kind": "file",
+      "digest": "ccffc282d16ea2e3b850a74f245c9687600e68ca06cead4d67612bb44821b476"
+    },
+    "infrastructure/local/demo/__pycache__/lab.cpython-315.pyc": {
+      "kind": "file",
+      "digest": "372b7ab5b1d5af9d5ac850a8951ad1f86c96f88b927aa4745f9e08f99de46424"
+    },
+    "specs/017-t016-distributed-tracing-service/convergence.md": {
+      "kind": "file",
+      "digest": "592fdaabb283d6b9635d3a73357ff9a7003c70f37df0c5efe25ce027a5426d7b"
+    }
+  }
+}

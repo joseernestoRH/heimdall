@@ -1,0 +1,181 @@
+{
+  "changed": [
+    "backend/internal/adapters/inbound/http/apm.go",
+    "backend/internal/adapters/inbound/http/apm_test.go",
+    "backend/internal/adapters/inbound/http/server.go",
+    "backend/internal/adapters/inbound/otlp/http_test.go",
+    "backend/internal/adapters/outbound/memory/apm_store.go",
+    "backend/internal/adapters/outbound/repocontract/apm_store.go",
+    "backend/internal/adapters/outbound/telemetry/apm_store.go",
+    "backend/internal/application/ports/apm.go",
+    "backend/internal/application/usecases/apm_query.go",
+    "backend/internal/application/usecases/apm_query_test.go",
+    "docs/api/openapi.yaml",
+    "frontend/e2e/apm.spec.ts",
+    "frontend/src/api/client.ts",
+    "frontend/src/api/schemas.ts",
+    "frontend/src/features/apm/ApmPage.tsx",
+    "frontend/src/features/apm/TraceSamples.tsx",
+    "frontend/src/features/apm/hooks.ts",
+    ".sindri/workflows/WF-006/change.json",
+    "backend/internal/domain/apm/trace.go",
+    "backend/internal/domain/apm/trace_test.go",
+    "docs/operations/t016-ac-evidence.md",
+    "frontend/src/features/apm/TraceSearch.test.tsx",
+    "frontend/src/features/apm/TraceSearch.tsx",
+    "frontend/src/features/apm/TraceWaterfall.test.tsx",
+    "frontend/src/features/apm/TraceWaterfall.tsx",
+    "specs/017-t016-distributed-tracing-service/contracts/service-map.md",
+    "specs/017-t016-distributed-tracing-service/contracts/trace-api.md",
+    "specs/017-t016-distributed-tracing-service/data-model.md",
+    "specs/017-t016-distributed-tracing-service/evidence/WU-001.baseline.json",
+    "specs/017-t016-distributed-tracing-service/evidence/WU-001.json",
+    "specs/017-t016-distributed-tracing-service/plan.md",
+    "specs/017-t016-distributed-tracing-service/research.md",
+    "specs/017-t016-distributed-tracing-service/spec.md",
+    "specs/017-t016-distributed-tracing-service/tasks.md",
+    "specs/017-t016-distributed-tracing-service/work-units.json"
+  ],
+  "state": {
+    "backend/internal/adapters/inbound/http/apm.go": {
+      "kind": "file",
+      "digest": "08b23a78a2b1bb91c300f5fbfa044ce2a39fa83be46e50965512726b0ed8ee63"
+    },
+    "backend/internal/adapters/inbound/http/apm_test.go": {
+      "kind": "file",
+      "digest": "4028339212fa7955bcccdfa8db73407e10d7f429329d2cd62338992cd1077a91"
+    },
+    "backend/internal/adapters/inbound/http/server.go": {
+      "kind": "file",
+      "digest": "31f7b9e13f80e491aea819a60ce68c107d7f85f5a8b440822d09c3ddc2694452"
+    },
+    "backend/internal/adapters/inbound/otlp/http_test.go": {
+      "kind": "file",
+      "digest": "a8eae5e904672abafdb6f4ec1c6d11347fe87099b285ca2b006db5223fd9882f"
+    },
+    "backend/internal/adapters/outbound/memory/apm_store.go": {
+      "kind": "file",
+      "digest": "fa86bd9cfffbd93e9eb20590064a59ad4db79f97f09d65c552eac9846abe8e33"
+    },
+    "backend/internal/adapters/outbound/repocontract/apm_store.go": {
+      "kind": "file",
+      "digest": "d8c6fc2a39ddfda4b46deb57f1ae39a86462411e0d97b3fac7f4eafd54d637d1"
+    },
+    "backend/internal/adapters/outbound/telemetry/apm_store.go": {
+      "kind": "file",
+      "digest": "b46deddfb0c8201f0db5d64e85082b7ad8fc73b6efdf45fa17dae342e7ed91a9"
+    },
+    "backend/internal/application/ports/apm.go": {
+      "kind": "file",
+      "digest": "d3d3afe1b7e9dbc456b13ab8c98448b45ca792b0e1208d7b1818c1c2297c1712"
+    },
+    "backend/internal/application/usecases/apm_query.go": {
+      "kind": "file",
+      "digest": "1a6d3651f4490ff3f7bfa044ae568fb350cb5ceec84400192a17e4ecbb2c7901"
+    },
+    "backend/internal/application/usecases/apm_query_test.go": {
+      "kind": "file",
+      "digest": "b743564146592486c34146fdedac1500f0e34e0980f016d64b3d28c5eb3815f4"
+    },
+    "docs/api/openapi.yaml": {
+      "kind": "file",
+      "digest": "153c2011505de9932d9738a7bcfd247db1b68bf2142f467a4a09da079437f2ce"
+    },
+    "frontend/e2e/apm.spec.ts": {
+      "kind": "file",
+      "digest": "9121668cf244a47dfd99fe287e3f9963ecae995782e5182bf1b5397db2b01b23"
+    },
+    "frontend/src/api/client.ts": {
+      "kind": "file",
+      "digest": "cae1d5b02f53c8ed7a03ee6143fc2200be6635ff7b1cd2dd5fc51352c97d2ad3"
+    },
+    "frontend/src/api/schemas.ts": {
+      "kind": "file",
+      "digest": "c4870bef21cd94b8aa69138305d48fa78e949405369d9ac7bdec6be3c2136a05"
+    },
+    "frontend/src/features/apm/ApmPage.tsx": {
+      "kind": "file",
+      "digest": "9816caa80102f1014e135ae3e1ca94dc272a7f8ad948d58dbcd21192d31132f6"
+    },
+    "frontend/src/features/apm/TraceSamples.tsx": {
+      "kind": "file",
+      "digest": "75908435eaf7ee61026f72eefefe87bc98910e99c9077a92fa1a61999a950107"
+    },
+    "frontend/src/features/apm/hooks.ts": {
+      "kind": "file",
+      "digest": "60697e57b343af096eb8461ba91a1cfa195c672c8e7ebed58f832505ff5465a2"
+    },
+    ".sindri/workflows/WF-006/change.json": {
+      "kind": "file",
+      "digest": "d757b1810c67bc323cf46ddbf837bed3ae266579633e95d5f88bd5775bd0b28b"
+    },
+    "backend/internal/domain/apm/trace.go": {
+      "kind": "file",
+      "digest": "85f7bed53f248dd8828915a037dcee3bc921334487d11a0aa326f07eb7f9b4bb"
+    },
+    "backend/internal/domain/apm/trace_test.go": {
+      "kind": "file",
+      "digest": "88ca44e9925af7da3a59d83e76287110be780c4e4ef77500fd49d1d0c18439cd"
+    },
+    "docs/operations/t016-ac-evidence.md": {
+      "kind": "file",
+      "digest": "825e08ff7da8aa9cf0fecbced7ba18d4f920d459c0e6af883ec75fd90281d78f"
+    },
+    "frontend/src/features/apm/TraceSearch.test.tsx": {
+      "kind": "file",
+      "digest": "ab4b9b960105ef187d553680b0d4687264edd49e2f21f5f822e678ee03dc6227"
+    },
+    "frontend/src/features/apm/TraceSearch.tsx": {
+      "kind": "file",
+      "digest": "e0dc5122e8078b9f69e31eb5aad11315a37db1b9a74a8c518c9bf6bc88a81f0b"
+    },
+    "frontend/src/features/apm/TraceWaterfall.test.tsx": {
+      "kind": "file",
+      "digest": "a27e6df397726143c358960cca592997cda05993c2ca179427f6705cfb21d4a9"
+    },
+    "frontend/src/features/apm/TraceWaterfall.tsx": {
+      "kind": "file",
+      "digest": "5b3560b4e9db2c6af8b513d8d10d02e452b38b5042194de0d707e14815b30988"
+    },
+    "specs/017-t016-distributed-tracing-service/contracts/service-map.md": {
+      "kind": "file",
+      "digest": "b9f7a7aa6caf6939187ba072d3faf1d76a283776271821f35d2d8cfcc613e3ad"
+    },
+    "specs/017-t016-distributed-tracing-service/contracts/trace-api.md": {
+      "kind": "file",
+      "digest": "68df3ee740357b5df944693011eb09a47cf0f495fa17eb6c08ab7f8ae21eb06a"
+    },
+    "specs/017-t016-distributed-tracing-service/data-model.md": {
+      "kind": "file",
+      "digest": "82d6fb72dc04e1d7b247f01caec2ed4546a578f817e0d0d5826c17253fa0761b"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/WU-001.baseline.json": {
+      "kind": "file",
+      "digest": "b622216c7e0c636c243a3b5d26ec764151e2894667b6ee62f0d6538af93fe48d"
+    },
+    "specs/017-t016-distributed-tracing-service/evidence/WU-001.json": {
+      "kind": "file",
+      "digest": "e47d3b15f68c0c150ca21a9865cfe923955fae9182eee4e340c5ba083c59c0df"
+    },
+    "specs/017-t016-distributed-tracing-service/plan.md": {
+      "kind": "file",
+      "digest": "d5bb9c03eaeb2b53ee12119c474857fa0a258abd07e89abde2056e259b0f4377"
+    },
+    "specs/017-t016-distributed-tracing-service/research.md": {
+      "kind": "file",
+      "digest": "c55f9f29d1966334bc37bdb8f52cbd0623329c7afc7c3d9f8ebafb7aee03785b"
+    },
+    "specs/017-t016-distributed-tracing-service/spec.md": {
+      "kind": "file",
+      "digest": "1d6d1537da9110c9523debb01a28699f99be04e0f1dd73f6c2d8660887d4da83"
+    },
+    "specs/017-t016-distributed-tracing-service/tasks.md": {
+      "kind": "file",
+      "digest": "7bdcfc37f437a8721579b556643805cc0b340b68bfd091e6c34e5f96c02487d5"
+    },
+    "specs/017-t016-distributed-tracing-service/work-units.json": {
+      "kind": "file",
+      "digest": "49675e6faae739a3237a7188d140d5d336f6f9ac013967083ce07f4358ffbdd6"
+    }
+  }
+}

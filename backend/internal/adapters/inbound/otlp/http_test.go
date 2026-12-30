@@ -555,6 +555,31 @@ func TestOTLPHTTPStoresSanitizedDatabaseSpan(t *testing.T) {
 	}
 }
 
+func TestOTLPHTTPMultiServiceTraceKeepsParentLinks(t *testing.T) {
+	srv, store, token := newOTLPHTTP(t)
+	body := []byte(`{"resourceSpans":[
+	{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"apm-java"}}]},"scopeSpans":[{"spans":[
+	{"traceId":"cccccccccccccccccccccccccccccccc","spanId":"aaaaaaaaaaaaaaaa","name":"GET /pay","kind":2,"startTimeUnixNano":"1766750400000000000","endTimeUnixNano":"1766750400020000000"}]}]},
+	{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"apm-go"}}]},"scopeSpans":[{"spans":[
+	{"traceId":"cccccccccccccccccccccccccccccccc","spanId":"bbbbbbbbbbbbbbbb","parentSpanId":"aaaaaaaaaaaaaaaa","name":"GET /ok","kind":2,"startTimeUnixNano":"1766750400005000000","endTimeUnixNano":"1766750400010000000"}]}]}
+	]}`)
+	req := httptest.NewRequest(http.MethodPost, "/v1/traces", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	page, err := usecases.NewAPMQuery(store).Trace(req.Context(), "owner-a", "cccccccccccccccccccccccccccccccc", "")
+	if err != nil || len(page.Spans) != 2 || page.Spans[1].ParentStatus != "resolved" || page.Spans[1].Service.Name != "apm-go" {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+	if _, err := usecases.NewAPMQuery(store).Trace(req.Context(), "owner-b", "cccccccccccccccccccccccccccccccc", ""); err == nil {
+		t.Fatal("foreign owner read the trace")
+	}
+}
+
 func newOTLPHTTP(t *testing.T) (*otlp.HTTPServer, *memory.TelemetryRepository, string) {
 	t.Helper()
 	creds := usecases.NewIngestCredentialService(memory.NewIngestCredentialRepository(), clock.System{}, idgen.UUID{})

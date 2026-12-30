@@ -245,6 +245,60 @@ func (r *TelemetryRepository) TraceSpans(ctx context.Context, ownerID, traceID s
 	return out, nil
 }
 
+// TraceRows returns stored span rows of one trace, including retries.
+func (r *TelemetryRepository) TraceRows(ctx context.Context, ownerID, traceID string, limit int) ([]apm.Span, error) {
+	records, err := r.match(ctx, ownerID, func(rec ports.Record) bool {
+		return rec.Signal == "span" && rec.TraceID == traceID && rec.SpanID != ""
+	})
+	if err != nil {
+		return nil, err
+	}
+	spans := make([]apm.Span, 0, len(records))
+	for _, rec := range records {
+		spans = append(spans, enrich(toSpan(rec), rec.Attributes))
+	}
+	slices.SortStableFunc(spans, func(a, b apm.Span) int {
+		return cmp.Or(a.Start.Compare(b.Start), strings.Compare(a.SpanID, b.SpanID), b.End.Compare(a.End), strings.Compare(a.Name, b.Name))
+	})
+	if len(spans) > limit {
+		spans = spans[:limit]
+	}
+	return spans, nil
+}
+
+// ScanTraceSpans visits the owner span rows in the window.
+func (r *TelemetryRepository) ScanTraceSpans(ctx context.Context, ownerID string, filter ports.TraceScanFilter, visit func(apm.Span) error) error {
+	records, err := r.match(ctx, ownerID, func(rec ports.Record) bool {
+		if rec.Signal != "span" || rec.TraceID == "" || rec.SpanID == "" || !within(rec.Timestamp, filter.From, filter.To) {
+			return false
+		}
+		if filter.TraceID != "" && rec.TraceID != filter.TraceID {
+			return false
+		}
+		return filter.AnyService || recordService(rec) == filter.Service
+	})
+	if err != nil {
+		return err
+	}
+	slices.SortStableFunc(records, func(a, b ports.Record) int {
+		return cmp.Or(a.Timestamp.Compare(b.Timestamp), strings.Compare(a.TraceID, b.TraceID), strings.Compare(a.SpanID, b.SpanID))
+	})
+	for _, rec := range records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := visit(enrich(toSpan(rec), rec.Attributes)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func enrich(span apm.Span, attrs map[string]string) apm.Span {
+	span.Attributes = selectedAttributes(attrs, apm.EnrichmentKeys())
+	return span
+}
+
 // scanSpans visits the owner spans of the filtered service that keep accepts.
 func (r *TelemetryRepository) scanSpans(ctx context.Context, ownerID string, filter ports.SpanFilter,
 	keep func(ports.Record) bool, span func(ports.Record) apm.Span, visit func(apm.Span) error) error {

@@ -390,6 +390,64 @@ func TestAPMQuerySamplesAreFailedThenSlowestOnePerTrace(t *testing.T) {
 	}
 }
 
+type ignoreCancelAPMStore struct {
+	ports.APMStore
+}
+
+func (s ignoreCancelAPMStore) TraceRows(ctx context.Context, ownerID, traceID string, limit int) ([]apm.Span, error) {
+	return s.APMStore.TraceRows(context.Background(), ownerID, traceID, limit)
+}
+
+func (s ignoreCancelAPMStore) ScanTraceSpans(ctx context.Context, ownerID string, filter ports.TraceScanFilter, visit func(apm.Span) error) error {
+	return s.APMStore.ScanTraceSpans(context.Background(), ownerID, filter, visit)
+}
+
+func TestAPMQueryTraceHonorsCancellationAfterRead(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	seedSpan(t, store, "owner-a", "t1", "1", "/a", apm.SpanOK, time.Second)
+	uc := NewAPMQuery(ignoreCancelAPMStore{store})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	page, err := uc.Trace(ctx, "owner-a", "t1", "")
+	if err == nil || len(page.Spans) != 0 || len(page.Roots) != 0 {
+		t.Fatalf("cancelled page=%+v err=%v", page, err)
+	}
+}
+
+func TestAPMQuerySearchHonorsCancellationAfterRead(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	seedSpan(t, store, "owner-a", "t1", "1", "/a", apm.SpanOK, time.Second)
+	uc := NewAPMQuery(ignoreCancelAPMStore{store})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	hits, err := uc.Search(ctx, "owner-a", APMTraceSearch{Range: apmRange()})
+	if err == nil || len(hits.Items) != 0 {
+		t.Fatalf("cancelled hits=%+v err=%v", hits, err)
+	}
+}
+
+func TestAPMQuerySearchHonorsCancellationWhenEmpty(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	uc := NewAPMQuery(ignoreCancelAPMStore{store})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	hits, err := uc.Search(ctx, "owner-a", APMTraceSearch{Range: apmRange()})
+	if err == nil || len(hits.Items) != 0 {
+		t.Fatalf("empty cancelled hits=%+v err=%v", hits, err)
+	}
+}
+
+func TestAPMQueryTraceBoundsRoots(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	for _, id := range []string{"1", "2", "3"} {
+		seedSpan(t, store, "owner-a", "t1", id, "/a", apm.SpanOK, time.Second)
+	}
+	page, err := NewAPMQuery(store).WithLimits(APMLimits{Spans: 2}).Trace(context.Background(), "owner-a", "t1", "")
+	if err != nil || !page.Truncated || len(page.Spans) != 2 || len(page.Roots) > 2 {
+		t.Fatalf("page spans=%d roots=%d truncated=%t err=%v", len(page.Spans), len(page.Roots), page.Truncated, err)
+	}
+}
+
 func TestAPMQueryTraceIsOwnerScopedAndBounded(t *testing.T) {
 	store := memory.NewTelemetryRepository()
 	for _, id := range []string{"1", "2", "2", "3"} {
@@ -397,21 +455,158 @@ func TestAPMQueryTraceIsOwnerScopedAndBounded(t *testing.T) {
 	}
 	uc := NewAPMQuery(store)
 	ctx := context.Background()
-	spans, truncated, err := uc.Trace(ctx, "owner-a", "t1")
-	if err != nil || truncated || len(spans) != 3 {
-		t.Fatalf("spans=%d truncated=%t err=%v", len(spans), truncated, err)
+	page, err := uc.Trace(ctx, "owner-a", "t1", "")
+	if err != nil || page.Truncated || len(page.Spans) != 3 {
+		t.Fatalf("spans=%d truncated=%t err=%v", len(page.Spans), page.Truncated, err)
 	}
-	spans, truncated, err = NewAPMQuery(store).WithLimits(APMLimits{Spans: 2}).Trace(ctx, "owner-a", "t1")
-	if err != nil || !truncated || len(spans) != 2 {
-		t.Fatalf("limited=%d truncated=%t err=%v", len(spans), truncated, err)
+	page, err = NewAPMQuery(store).WithLimits(APMLimits{Spans: 2}).Trace(ctx, "owner-a", "t1", "")
+	if err != nil || !page.Truncated || len(page.Spans) != 2 || page.NextCursor == "" {
+		t.Fatalf("limited=%d truncated=%t cursor=%q err=%v", len(page.Spans), page.Truncated, page.NextCursor, err)
 	}
-	if _, _, err := uc.Trace(ctx, "owner-b", "t1"); !errors.Is(err, ports.ErrNotFound) {
+	next, err := NewAPMQuery(store).WithLimits(APMLimits{Spans: 2}).Trace(ctx, "owner-a", "t1", page.NextCursor)
+	if err != nil || !next.Truncated || len(next.Spans) != 1 || len(next.Roots) > 2 {
+		t.Fatalf("next=%d roots=%d truncated=%t err=%v", len(next.Spans), len(next.Roots), next.Truncated, err)
+	}
+	if _, err := uc.Trace(ctx, "owner-b", "t1", ""); !errors.Is(err, ports.ErrNotFound) {
 		t.Fatalf("foreign trace err=%v", err)
 	}
+	if _, err := uc.Trace(ctx, "owner-b", "t1", page.NextCursor); !errors.Is(err, ErrAPMInvalid) {
+		t.Fatalf("foreign cursor err=%v", err)
+	}
 	for _, id := range []string{"", strings.Repeat("a", 65), "a\nb"} {
-		if _, _, err := uc.Trace(ctx, "owner-a", id); !errors.Is(err, ErrAPMInvalid) {
+		if _, err := uc.Trace(ctx, "owner-a", id, ""); !errors.Is(err, ErrAPMInvalid) {
 			t.Fatalf("id %q err=%v", id, err)
 		}
+	}
+}
+
+func TestAPMQuerySearchFiltersAndPages(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	seedSpan(t, store, "owner-a", "t1", "1", "/a", apm.SpanError, 2*time.Second)
+	seedSpan(t, store, "owner-a", "t2", "1", "/b", apm.SpanOK, time.Second)
+	seedSpan(t, store, "owner-b", "t1", "1", "/a", apm.SpanError, 2*time.Second)
+	uc := NewAPMQuery(store)
+	ctx := context.Background()
+	hits, err := uc.Search(ctx, "owner-a", APMTraceSearch{Range: apmRange(), Status: apm.SpanError})
+	if err != nil || len(hits.Items) != 1 || hits.Items[0].TraceID != "t1" {
+		t.Fatalf("hits=%+v err=%v", hits, err)
+	}
+	hits, err = NewAPMQuery(store).WithLimits(APMLimits{Search: 1}).Search(ctx, "owner-a", APMTraceSearch{Range: apmRange()})
+	if err != nil || len(hits.Items) != 1 || hits.NextCursor == "" {
+		t.Fatalf("page=%+v err=%v", hits, err)
+	}
+	if _, err := uc.Search(ctx, "owner-b", APMTraceSearch{Range: apmRange(), Cursor: hits.NextCursor}); !errors.Is(err, ErrAPMInvalid) {
+		t.Fatalf("foreign cursor err=%v", err)
+	}
+	if _, err := uc.Search(ctx, "owner-a", APMTraceSearch{Range: APMRange{From: apmNow.Add(-30 * time.Second), To: apmNow}}); !errors.Is(err, ErrAPMInvalid) {
+		t.Fatalf("short window err=%v", err)
+	}
+
+	filtered := memory.NewTelemetryRepository()
+	start := apmNow.Add(-30 * time.Second)
+	write := func(trace, span, service, namespace, environment string, length time.Duration) {
+		t.Helper()
+		err := filtered.Write(context.Background(), ports.Record{
+			OwnerID: "owner-a", Signal: "span", ServiceName: service, ServiceNamespace: namespace, Environment: environment,
+			TraceID: trace, SpanID: span, Timestamp: start, Body: span, Sanitized: true,
+			Span: &ports.SpanData{Kind: apm.KindServer, Status: apm.SpanOK, End: start.Add(length)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("java-long", "1", "apm-java", "demo", "local", 2*time.Second)
+	write("go-short", "1", "apm-go", "demo", "local", 200*time.Millisecond)
+	write("other-ns", "1", "apm-java", "other", "prod", time.Second)
+	query := NewAPMQuery(filtered)
+
+	byService, err := query.Search(ctx, "owner-a", APMTraceSearch{Range: apmRange(), Service: apm.Service{Name: "apm-java", Namespace: "demo", Environment: "local"}})
+	if err != nil || len(byService.Items) != 1 || byService.Items[0].TraceID != "java-long" {
+		t.Fatalf("service filter=%+v err=%v", byService, err)
+	}
+	min := 1.5
+	byDuration, err := query.Search(ctx, "owner-a", APMTraceSearch{Range: apmRange(), MinDuration: &min})
+	if err != nil || len(byDuration.Items) != 1 || byDuration.Items[0].TraceID != "java-long" {
+		t.Fatalf("duration filter=%+v err=%v", byDuration, err)
+	}
+	byTrace, err := query.Search(ctx, "owner-a", APMTraceSearch{Range: apmRange(), TraceID: "go-short"})
+	if err != nil || len(byTrace.Items) != 1 || byTrace.Items[0].TraceID != "go-short" {
+		t.Fatalf("trace id filter=%+v err=%v", byTrace, err)
+	}
+	missing, err := query.Search(ctx, "owner-a", APMTraceSearch{Range: apmRange(), Service: apm.Service{Name: "payments"}})
+	if err != nil || len(missing.Items) != 0 {
+		t.Fatalf("missing service=%+v err=%v", missing, err)
+	}
+}
+
+func TestAPMQuerySearchScanLimit(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	seedSpan(t, store, "owner-a", "t1", "1", "/a", apm.SpanOK, time.Second)
+	seedSpan(t, store, "owner-a", "t2", "1", "/b", apm.SpanOK, time.Second)
+	if _, err := NewAPMQuery(store).WithLimits(APMLimits{MaxPoints: 1}).Search(context.Background(), "owner-a", APMTraceSearch{Range: apmRange()}); !errors.Is(err, ErrAPMTooBroad) {
+		t.Fatalf("scan limit err=%v", err)
+	}
+}
+
+func TestAPMQueryMapHonorsCancellationAfterRead(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	start := apmNow.Add(-30 * time.Second)
+	err := store.Write(context.Background(), ports.Record{
+		OwnerID: "owner-a", Signal: "span", ServiceName: "apm-java", TraceID: "map-1", SpanID: "1", Timestamp: start,
+		Body: "1", Sanitized: true, Span: &ports.SpanData{Kind: apm.KindServer, Status: apm.SpanOK, End: start.Add(time.Millisecond)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uc := NewAPMQuery(ignoreCancelAPMStore{store})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := uc.Map(ctx, "owner-a", APMMapRequest{Range: apmRange()})
+	if err == nil || len(got.Nodes) != 0 || len(got.Edges) != 0 {
+		t.Fatalf("cancelled map=%+v err=%v", got, err)
+	}
+}
+
+func TestAPMQueryMapHonorsCancellationWhenEmpty(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	uc := NewAPMQuery(ignoreCancelAPMStore{store})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := uc.Map(ctx, "owner-a", APMMapRequest{Range: apmRange()})
+	if err == nil || len(got.Nodes) != 0 || len(got.Edges) != 0 {
+		t.Fatalf("empty cancelled map=%+v err=%v", got, err)
+	}
+}
+
+func TestAPMQueryMapUsesObservedParentsOnly(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	start := apmNow.Add(-30 * time.Second)
+	write := func(owner, service, spanID, parent string) {
+		t.Helper()
+		err := store.Write(context.Background(), ports.Record{
+			OwnerID: owner, Signal: "span", ServiceName: service, TraceID: "map-1", SpanID: spanID, Timestamp: start,
+			Body: spanID, Sanitized: true, Attributes: map[string]string{"peer.service": "payments"},
+			Span: &ports.SpanData{ParentID: parent, Kind: apm.KindServer, Status: apm.SpanOK, End: start.Add(time.Millisecond)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("owner-a", "apm-java", "1", "")
+	write("owner-a", "apm-go", "2", "1")
+	write("owner-b", "apm-java", "1", "")
+	write("owner-b", "secret", "2", "1")
+	uc := NewAPMQuery(store)
+	got, err := uc.Map(context.Background(), "owner-a", APMMapRequest{Range: apmRange()})
+	if err != nil || len(got.Edges) != 1 || got.Edges[0].From.Name != "apm-java" || got.Edges[0].To.Name != "apm-go" || got.Edges[0].Observations != 1 {
+		t.Fatalf("map=%+v err=%v", got, err)
+	}
+	foreign, err := uc.Map(context.Background(), "owner-b", APMMapRequest{Range: apmRange()})
+	if err != nil || len(foreign.Edges) != 1 || foreign.Edges[0].To.Name != "secret" {
+		t.Fatalf("foreign=%+v err=%v", foreign, err)
+	}
+	if _, err := NewAPMQuery(store).WithLimits(APMLimits{MaxPoints: 1}).Map(context.Background(), "owner-a", APMMapRequest{Range: apmRange()}); !errors.Is(err, ErrAPMTooBroad) {
+		t.Fatalf("scan limit err=%v", err)
 	}
 }
 

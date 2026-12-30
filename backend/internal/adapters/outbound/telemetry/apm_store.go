@@ -402,6 +402,64 @@ func (s *Store) TraceSpans(ctx context.Context, ownerID, traceID string, limit i
 	return out, nil
 }
 
+// TraceRows returns stored span rows of one trace, including retries.
+func (s *Store) TraceRows(ctx context.Context, ownerID, traceID string, limit int) ([]apm.Span, error) {
+	if strings.TrimSpace(ownerID) == "" {
+		return nil, ErrOwnerRequired
+	}
+	params := map[string]string{
+		"owner": paramText.Replace(ownerID), "trace": paramText.Replace(traceID), "limit": fmt.Sprintf("%d", limit),
+		"keys": "[" + quoteList(apm.EnrichmentKeys()) + "]",
+	}
+	var out []apm.Span
+	err := s.each(ctx, `SELECT `+spanColumns+`, mapFilter((k, v) -> has({keys:Array(String)}, k), attributes) AS a_attributes
+		FROM heimdall.telemetry_records
+		WHERE owner_id = {owner:String} AND trace_id = {trace:String} AND signal = 'span' AND span_id != ''
+		ORDER BY ts, span_id, end_ts DESC, body
+		LIMIT {limit:UInt32}`, params, func(row apmRow) error {
+		span, err := toSpan(row)
+		if err != nil {
+			return err
+		}
+		out = append(out, span)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ScanTraceSpans visits the owner span rows in the window.
+func (s *Store) ScanTraceSpans(ctx context.Context, ownerID string, filter ports.TraceScanFilter, visit func(apm.Span) error) error {
+	if strings.TrimSpace(ownerID) == "" {
+		return ErrOwnerRequired
+	}
+	params := rangeParams(ownerID, filter.From, filter.To)
+	params["keys"] = "[" + quoteList(apm.EnrichmentKeys()) + "]"
+	query := `SELECT ` + spanColumns + `, mapFilter((k, v) -> has({keys:Array(String)}, k), attributes) AS a_attributes
+		FROM heimdall.telemetry_records
+		WHERE owner_id = {owner:String} AND signal = 'span' AND trace_id != '' AND span_id != ''
+			AND ts >= {from:DateTime64(9)} AND ts <= {to:DateTime64(9)}`
+	if filter.TraceID != "" {
+		params["trace"] = paramText.Replace(filter.TraceID)
+		query += ` AND trace_id = {trace:String}`
+	}
+	if !filter.AnyService {
+		params["ns"], params["name"] = paramText.Replace(filter.Service.Namespace), paramText.Replace(filter.Service.Name)
+		params["env"] = paramText.Replace(filter.Service.Environment)
+		query += ` AND service_namespace = {ns:String} AND service_name = {name:String} AND environment = {env:String}`
+	}
+	query += ` ORDER BY ts, trace_id, span_id`
+	return s.each(ctx, query, params, func(row apmRow) error {
+		span, err := toSpan(row)
+		if err != nil {
+			return err
+		}
+		return visit(span)
+	})
+}
+
 const spanWhere = ` FROM heimdall.telemetry_records
 	WHERE owner_id = {owner:String} AND signal = 'span' AND trace_id != '' AND span_id != ''
 		AND service_namespace = {ns:String} AND service_name = {name:String} AND environment = {env:String}

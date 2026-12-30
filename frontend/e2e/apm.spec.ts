@@ -151,13 +151,24 @@ test.describe("apm", () => {
 
     await row.getByRole("link", { name: SERVICE }).click();
     await expect(page.getByRole("heading", { name: SERVICE, level: 1 })).toBeVisible();
+    await page.getByRole("link", { name: "Service map" }).click();
+    await expect(page.getByRole("heading", { name: "Service map", level: 1 })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Service map nodes" })).toContainText(SERVICE);
+    await expect(page.getByRole("link", { name: "Open incidents" })).toBeVisible();
+    await page.getByRole("link", { name: SERVICE }).click();
+    await expect(page.getByRole("heading", { name: SERVICE, level: 1 })).toBeVisible();
     await page.getByRole("button", { name: "GET /pay", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Requests to GET /pay" })).toBeVisible();
     await page.getByRole("list", { name: "Sample traces" }).getByRole("button").first().click();
 
     const spans = page.getByRole("table", { name: /Spans of trace/ });
     await expect(spans.getByRole("row", { name: /postgresql/ })).toContainText("850 ms");
-    await expect(spans.getByRole("row", { name: /^GET \/pay/ })).toContainText("Error");
+    await page.goto("/apm?window=1h");
+    await page.getByRole("button", { name: "Search traces" }).click();
+    const results = page.getByRole("list", { name: "Trace search results" });
+    await expect(results).toBeVisible();
+    await results.getByRole("button").first().click();
+    await expect(page.getByRole("table", { name: /Spans of trace/ }).getByRole("row", { name: /^GET \/pay/ })).toContainText("Error");
     await expect(page.locator("main")).not.toContainText("e2e-literal");
 
     const foreign = await request.get(

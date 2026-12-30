@@ -40,7 +40,7 @@
 | **T013** | P0 | [#26 OpenTelemetry Ingestion Platform](https://github.com/joseernestoRH/heimdall/issues/26) — accepted 2026-12-28, [PR #40 merged](https://github.com/joseernestoRH/heimdall/pull/40) | T010; T012 accepted in sequence |
 | **T014** | P0 | [#27 Application Performance Monitoring](https://github.com/joseernestoRH/heimdall/issues/27) — accepted 2026-12-29, [PR #41 merged](https://github.com/joseernestoRH/heimdall/pull/41) | T013 |
 | **T015** | P1 | [#28 Infrastructure & Kubernetes Monitoring](https://github.com/joseernestoRH/heimdall/issues/28) — accepted 2026-12-29, [PR #42 merged](https://github.com/joseernestoRH/heimdall/pull/42) | T013; T014 accepted in sequence |
-| **T016** | P1 | [#29 Distributed Tracing & Service Maps](https://github.com/joseernestoRH/heimdall/issues/29) | T013, T014 |
+| **T016** | P1 | [#29 Distributed Tracing & Service Maps](https://github.com/joseernestoRH/heimdall/issues/29) — implemented on `feat/t016-tracing`, not accepted | T013, T014 |
 | **T017** | P1 | [#30 Centralized Log Management](https://github.com/joseernestoRH/heimdall/issues/30) | T013, T016 |
 | **T018** | P1 | [#31 SLO, SLA & Error Budgets](https://github.com/joseernestoRH/heimdall/issues/31) | T012, T014, T017 |
 | **T019** | P2 | [#32 Browser & Real User Monitoring](https://github.com/joseernestoRH/heimdall/issues/32) | T013, T018 |

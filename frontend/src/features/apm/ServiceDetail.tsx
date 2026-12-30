@@ -208,7 +208,14 @@ export default function ServiceDetail() {
       <PageHeader
         title={name}
         description={`Environment: ${selection.environment || "not set"}${endpoint ? ` · endpoint ${endpoint}` : ""}`}
-        actions={back}
+        actions={
+          <>
+            {back}
+            <Button asChild size="sm" variant="outline">
+              <Link href={withWindow("/apm/map", window)}>Service map</Link>
+            </Button>
+          </>
+        }
       />
       {window === "7d" ? (
         <UnsupportedWindow onSelect={setWindow} />

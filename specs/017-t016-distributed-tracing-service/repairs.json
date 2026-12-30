@@ -1,0 +1,581 @@
+{
+  "schema_version": 1,
+  "repairs": [
+    {
+      "finding": "F-001",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-001",
+      "acceptance": "A known multi-service fixture reconstructs the ingested parents",
+      "summary": "Search filter tests do not assert service, duration or trace id",
+      "files": [
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-001",
+      "status": "done",
+      "cycles": 2,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 2
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved resume after fingerprint refresh pause"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-002",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-010",
+      "acceptance": "A foreign trace id returns the same 404 as a missing one",
+      "summary": "OIDC viewer read and ingest refusal on the new APM routes are unproved",
+      "files": [
+        {
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-002",
+      "status": "done",
+      "cycles": 2,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 2
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-003",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-008",
+      "acceptance": "Existing sample and telemetry trace clients keep their responses",
+      "summary": "Focused Playwright suite was extended and not run",
+      "files": [
+        {
+          "path": "frontend/e2e/apm.spec.ts",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-003",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-004",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "NFR-002",
+      "acceptance": "A known multi-service fixture reconstructs the ingested parents",
+      "summary": "Search scan limit is not asserted by a test",
+      "files": [
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-004",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-005",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "FR-008",
+      "acceptance": "Existing sample and telemetry trace clients keep their responses",
+      "summary": "Console search does not follow nextCursor",
+      "files": [
+        {
+          "path": "frontend/src/features/apm/TraceSearch.tsx",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-005",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-006",
+      "class": "non_blocking",
+      "wu": "WU-001",
+      "requirement": "FR-008",
+      "acceptance": "Existing sample and telemetry trace clients keep their responses",
+      "summary": "Waterfall does not request the next span page",
+      "files": [
+        {
+          "path": "frontend/src/features/apm/TraceWaterfall.tsx",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-006",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-007",
+      "class": "in_scope",
+      "wu": "WU-002",
+      "requirement": "FR-008",
+      "acceptance": "Coverage is unknown and truncation is explicit",
+      "summary": "Service map ids collide when names contain slashes, and empty cancelled searches still return success",
+      "files": [
+        {
+          "path": "frontend/src/features/apm/ServiceMap.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/ServiceMap.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-007",
+      "status": "done",
+      "cycles": 2,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 2
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved resume to close remaining F-007 identity and cancellation defects"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-008",
+      "class": "non_blocking",
+      "wu": "WU-002",
+      "requirement": "FR-007",
+      "acceptance": "Coverage is unknown and truncation is explicit",
+      "summary": "Truncation test does not assert Incomplete",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/topology_test.go",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-008",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-009",
+      "class": "non_blocking",
+      "wu": "WU-003",
+      "requirement": "FR-010",
+      "acceptance": "Focused APM and infrastructure checks still pass",
+      "summary": "Exact-head CI and lab lifecycle checks remain for delivery",
+      "files": [
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-009",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-010",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "NFR-003",
+      "acceptance": "A known multi-service fixture reconstructs the ingested parents",
+      "summary": "Hierarchy reconstruction is quadratic and ignores the query budget after the store read",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/trace.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/trace_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-010",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-011",
+      "class": "in_scope",
+      "wu": "WU-001",
+      "requirement": "FR-003",
+      "acceptance": "Orphans, duplicates, cycles and clock skew are labelled without negative durations",
+      "summary": "Duplicate ties follow arrival order and cycle descendants are labelled as cycle members",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/trace.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/trace_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-011",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-012",
+      "class": "in_scope",
+      "wu": "WU-002",
+      "requirement": "NFR-003",
+      "acceptance": "One observed cross-service parent-child pair yields one edge",
+      "summary": "Service map reconstruction ignores cancellation and the query budget after the store read",
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/topology.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/apm/topology_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-012",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    }
+  ]
+}

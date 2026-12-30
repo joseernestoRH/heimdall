@@ -518,6 +518,9 @@ export const apmSamplesSchema = z.object({
 });
 export type ApmSamples = z.infer<typeof apmSamplesSchema>;
 
+export const apmParentStatusSchema = z.enum(["root", "resolved", "missing", "cycle"]);
+export type ApmParentStatus = z.infer<typeof apmParentStatusSchema>;
+
 export const apmTraceSchema = z.object({
   traceId: z.string().min(1),
   spans: z.array(
@@ -525,16 +528,58 @@ export const apmTraceSchema = z.object({
       spanId: z.string(),
       parentSpanId: z.string(),
       service: z.string(),
+      namespace: z.string().optional().default(""),
+      environment: z.string().optional().default(""),
       name: z.string(),
       kind: z.string(),
       status: apmSpanStatusSchema,
       startedAt: timestamp,
       duration: apmValueSchema,
+      parentStatus: apmParentStatusSchema.optional(),
+      depth: z.number().int().nonnegative().optional().default(0),
+      clockSkew: z.boolean().optional().default(false),
+      peerService: z.string().optional(),
+      serverAddress: z.string().optional(),
     }),
   ),
   truncated: z.boolean(),
+  roots: z.array(z.string()).optional().default([]),
+  incomplete: z.boolean().optional().default(false),
+  reasons: z.array(z.string()).optional().default([]),
+  coverage: z.literal("unknown").optional().default("unknown"),
+  nextCursor: z.string().optional(),
 });
 export type ApmTrace = z.infer<typeof apmTraceSchema>;
+
+export const apmTraceSearchSchema = z.object({
+  from: timestamp,
+  to: timestamp,
+  coverage: z.literal("unknown"),
+  items: z.array(
+    z.object({
+      traceId: z.string().min(1),
+      startedAt: timestamp,
+      duration: apmValueSchema,
+      status: apmSpanStatusSchema,
+      spanCount: z.number().int().nonnegative(),
+      serviceCount: z.number().int().nonnegative(),
+      incomplete: z.boolean(),
+    }),
+  ),
+  nextCursor: z.string().optional(),
+});
+export type ApmTraceSearch = z.infer<typeof apmTraceSearchSchema>;
+
+export const apmServiceMapSchema = z.object({
+  from: timestamp,
+  to: timestamp,
+  coverage: z.literal("unknown"),
+  nodes: z.array(apmServiceSchema),
+  edges: z.array(z.object({ from: apmServiceSchema, to: apmServiceSchema, observations: z.number().int().positive() })),
+  truncated: z.boolean(),
+  incomplete: z.boolean(),
+});
+export type ApmServiceMap = z.infer<typeof apmServiceMapSchema>;
 
 export const apmRuntimeSchema = z.object({
   ...apmRange,

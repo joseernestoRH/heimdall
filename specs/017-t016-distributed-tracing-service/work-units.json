@@ -1,0 +1,456 @@
+{
+  "work_units": [
+    {
+      "id": "WU-001",
+      "title": "Trace search, hierarchy and waterfall",
+      "module": "backend",
+      "tasks": [
+        "T001",
+        "T002",
+        "T003",
+        "T004",
+        "T005",
+        "T006",
+        "T007",
+        "T008",
+        "T009",
+        "T010"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-003",
+        "FR-004",
+        "FR-008",
+        "FR-010",
+        "FR-011",
+        "NFR-001",
+        "NFR-002",
+        "NFR-003",
+        "NFR-004",
+        "NFR-005",
+        "NFR-006",
+        "NFR-007"
+      ],
+      "depends_on": [],
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/trace.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/apm/trace_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/ports/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/cmd/heimdall/main.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/schemas.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/client.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/hooks.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/TraceSamples.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/TraceSearch.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/TraceWaterfall.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/TraceSearch.test.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/TraceWaterfall.test.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/ApmPage.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/apm.spec.ts",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "create"
+        }
+      ],
+      "subtasks": [
+        "Keep GET /apm/traces and GET /telemetry/traces/{traceId} unchanged",
+        "Measure search and detail; lower a limit if the 5 s deadline is missed"
+      ],
+      "acceptance": [
+        "A known multi-service fixture reconstructs the ingested parents",
+        "Orphans, duplicates, cycles and clock skew are labelled without negative durations",
+        "A foreign trace id returns the same 404 as a missing one",
+        "Existing sample and telemetry trace clients keep their responses"
+      ],
+      "tests": [
+        "backend/internal/domain/apm/trace_test.go",
+        "backend/internal/application/usecases/apm_query_test.go",
+        "backend/internal/adapters/inbound/http/apm_test.go",
+        "backend/internal/adapters/outbound/memory/apm_store_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+        "backend/internal/adapters/inbound/otlp/http_test.go",
+        "frontend/src/features/apm/TraceSearch.test.tsx",
+        "frontend/src/features/apm/TraceWaterfall.test.tsx"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-002",
+      "title": "Service map from observed spans",
+      "module": "backend",
+      "tasks": [
+        "T011",
+        "T012",
+        "T013",
+        "T014",
+        "T015",
+        "T016",
+        "T017",
+        "T018"
+      ],
+      "requirements": [
+        "FR-005",
+        "FR-006",
+        "FR-007",
+        "FR-008",
+        "FR-010",
+        "FR-011",
+        "NFR-001",
+        "NFR-002",
+        "NFR-003",
+        "NFR-004",
+        "NFR-005",
+        "NFR-006"
+      ],
+      "depends_on": [
+        "WU-001"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/domain/apm/topology.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/apm/topology_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/ports/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/apm_store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/apm_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/package.json",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/package-lock.json",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/schemas.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/client.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/ServiceMap.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/ServiceMap.test.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/apm/ServiceDetail.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/app/(console)/apm/map/page.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/e2e/apm.spec.ts",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0017-distributed-tracing.md",
+          "action": "create"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Count a paired client and server observation once",
+        "Do not create an edge from peer.service or server.address alone",
+        "Measure the map scan before accepting the proposed limits"
+      ],
+      "acceptance": [
+        "One observed cross-service parent-child pair yields one edge",
+        "A peer name without a matching child span yields no edge",
+        "Coverage is unknown and truncation is explicit",
+        "Owner-b does not see owner-a edges"
+      ],
+      "tests": [
+        "backend/internal/domain/apm/topology_test.go",
+        "backend/internal/application/usecases/apm_query_test.go",
+        "backend/internal/adapters/inbound/http/apm_test.go",
+        "frontend/src/features/apm/ServiceMap.test.tsx"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-003",
+      "title": "Unified Demo Lab cross-service evidence",
+      "module": "backend",
+      "tasks": [
+        "T019",
+        "T020",
+        "T021",
+        "T022",
+        "T023"
+      ],
+      "requirements": [
+        "FR-008",
+        "FR-009",
+        "FR-010",
+        "NFR-005",
+        "NFR-007",
+        "NFR-008"
+      ],
+      "depends_on": [
+        "WU-002"
+      ],
+      "files": [
+        {
+          "path": "infrastructure/local/telemetry/apm-java/src/main/java/demo/apm/Application.java",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-go/main.go",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/demo/lab.py",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/demo/lab_check.py",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/infraprofile/unified_lab_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/unified-lab.spec.ts",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/roadmap.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/governance/ordered-backlog.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/demo-lab.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Keep the existing traffic loop and loopback-only OTLP",
+        "Do not add a demo, a published ingest port or a CI workflow"
+      ],
+      "acceptance": [
+        "The lab stores one Java-to-Go trace with a shared trace id",
+        "The console shows that waterfall and the Java-to-Go edge",
+        "Owner-b does not receive owner-a spans or edges",
+        "Focused APM and infrastructure checks still pass"
+      ],
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go",
+        "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java"
+      ],
+      "status": "done"
+    }
+  ],
+  "approval": {
+    "at": "2026-12-30T04:46:50+00:00",
+    "digest": "a27dd7940432bc0dd421c260f65787fc622c907fa190fa9815528581ada18480",
+    "contract": "31b3f240948a1d7d0df3d7fe64487dcb9b9f1dfbc7975ccbc968b9ec4f0d0a46",
+    "contract_version": 2,
+    "scenarios": [
+      "**Given** a stored trace whose spans form one parent-child tree across two services, **When** the operator opens that trace, **Then** every returned span shows its parent, depth and duration, and the roots are the spans with no stored parent.",
+      "**Given** a span whose parent id is absent from the stored trace, **When** the trace is opened, **Then** that span is listed as an orphan, its duration is the span's own duration, and no parent is invented.",
+      "**Given** a child whose start is earlier than its parent's start, **When** the trace is opened, **Then** the child is labelled with clock skew, both durations stay non-negative, and neither timestamp is rewritten.",
+      "**Given** two stored rows with the same span id, **When** the trace is opened, **Then** one span is returned, the result is partial, and the kept row follows the documented duplicate rule.",
+      "**Given** a self-parent or a cycle, **When** the trace is opened, **Then** every stored span remains listed, the cycle is labelled, and the walk does not loop.",
+      "**Given** more spans than the page limit, **When** the first page is read, **Then** the response says it is truncated and offers the next page; an existing client that ignores the new fields still receives the first page and `truncated`.",
+      "**Given** the same trace id stored for owner-a and owner-b, **When** owner-a opens it, **Then** only owner-a's spans are returned, and a foreign or missing trace is the same 404.",
+      "**Given** a search window, optional service, status and minimum duration, **When** the operator searches, **Then** at most one page of matching traces is returned in a stable order, with a cursor only when more remain.",
+      "**Given** a viewer of the owner, **When** the viewer searches or opens a trace, **Then** the read succeeds; an ingest credential is refused.",
+      "**Given** a client span of service A whose child is a server span of service B in the same trace, **When** the map is queried, **Then** the graph contains one directed edge A→B and the observation count is 1, not 2.",
+      "**Given** a client span that names `peer.service` or `server.address` and has no matching child span of another observed service, **When** the map is queried, **Then** no edge and no extra node are created from those attributes.",
+      "**Given** only spans of one service, **When** the map is queried, **Then** that service appears as a node and the edge list is empty.",
+      "**Given** sampled or incomplete traces, **When** the map is queried, **When** the producer sampling rate is unknown, **Then** coverage is `unknown` and the response does not claim that the graph is the full traffic.",
+      "**Given** more nodes or edges than the graph limit, **When** the map is queried, **Then** the response is truncated and says so; it does not silently drop the flag.",
+      "**Given** the same service names for owner-a and owner-b, **When** owner-a queries the map, **Then** owner-b's edges are absent.",
+      "**Given** the console map, **When** the operator selects a service, **Then** the console opens that service's APM view. An incidents link is labelled as navigation; it does not claim that a trace caused an incident.",
+      "**Given** a started unified lab, **When** owner-a searches traces, **Then** at least one trace contains spans of `apm-java` and `apm-go` with a shared trace id and a parent-child link.",
+      "**Given** that trace, **When** the console opens it, **Then** the waterfall shows both services.",
+      "**Given** the lab window, **When** owner-a queries the map, **Then** the edge from the Java service to the Go service is present.",
+      "**Given** owner-b, **When** owner-b queries that trace id and the map, **Then** owner-a's spans and edge are not returned.",
+      "**Given** the focused APM and infrastructure demos, **When** their existing checks run, **Then** they still pass."
+    ],
+    "requirements": [
+      "FR-001",
+      "FR-002",
+      "FR-003",
+      "FR-004",
+      "FR-005",
+      "FR-006",
+      "FR-007",
+      "FR-008",
+      "FR-009",
+      "FR-010",
+      "FR-011",
+      "NFR-001",
+      "NFR-002",
+      "NFR-003",
+      "NFR-004",
+      "NFR-005",
+      "NFR-006",
+      "NFR-007",
+      "NFR-008"
+    ],
+    "branch": "feat/t016-tracing"
+  }
+}

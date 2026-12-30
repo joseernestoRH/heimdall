@@ -120,3 +120,17 @@ export function useApmTrace(traceId: string) {
     retry: false,
   });
 }
+
+export function useApmTraceSearch(
+  window: TimeWindow,
+  filters: { service: string; status: string; traceId: string },
+  enabled: boolean,
+) {
+  const { ownerId, api, switching } = useIdentity();
+  return useQuery({
+    queryKey: ["owner", ownerId, "apm", "trace-search", window, filters.service, filters.status, filters.traceId],
+    queryFn: ({ signal }) => api.searchApmTraces(range(window), filters, signal),
+    enabled: enabled && !switching && window !== "7d",
+    ...apmOptions,
+  });
+}

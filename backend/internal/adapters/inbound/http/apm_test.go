@@ -15,9 +15,12 @@ import (
 	"unicode/utf8"
 
 	otlp "github.com/joseernestoRH/heimdall/backend/internal/adapters/inbound/otlp"
+	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/authn"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/memory"
+	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
+	"github.com/joseernestoRH/heimdall/backend/internal/domain/identity"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/clock"
 	"github.com/joseernestoRH/heimdall/backend/internal/platform/idgen"
 )
@@ -194,6 +197,19 @@ func TestAPMRoutesDoNotRevealForeignServices(t *testing.T) {
 	if rec.Code != stdhttp.StatusUnauthorized {
 		t.Fatalf("ingest credential status=%d", rec.Code)
 	}
+	for _, target := range []string{
+		"/api/v1/apm/trace-search?from=" + url.QueryEscape(f.now.Add(-time.Hour).Format(time.RFC3339)) + "&to=" + url.QueryEscape(f.now.Format(time.RFC3339)),
+		"/api/v1/apm/traces/ffffffffffffffffffffffffffffffff",
+		"/api/v1/apm/service-map?from=" + url.QueryEscape(f.now.Add(-time.Hour).Format(time.RFC3339)) + "&to=" + url.QueryEscape(f.now.Format(time.RFC3339)),
+	} {
+		req = httptest.NewRequest(stdhttp.MethodGet, target, nil)
+		req.Header.Set("Authorization", "Bearer "+f.token)
+		rec = httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != stdhttp.StatusUnauthorized {
+			t.Fatalf("ingest credential %s status=%d", target, rec.Code)
+		}
+	}
 }
 
 func TestAPMRoutesRejectBadRequests(t *testing.T) {
@@ -302,6 +318,34 @@ func TestAPMRoutesReturnSampleTraces(t *testing.T) {
 		t.Fatalf("foreign=%d %s missing=%s", foreign.Code, foreign.Body.String(), missing.Body.String())
 	}
 	spec.assertBody(t, "Error", foreign.Body.Bytes())
+
+	from := f.now.Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+	to := f.now.Add(time.Minute).UTC().Format(time.RFC3339Nano)
+	rec = getAs(t, f.srv, "owner-a", "/api/v1/apm/trace-search?from="+url.QueryEscape(from)+"&to="+url.QueryEscape(to))
+	if rec.Code != stdhttp.StatusOK {
+		t.Fatalf("search status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	spec.assertBody(t, "ApmTraceSearch", rec.Body.Bytes())
+	if !strings.Contains(rec.Body.String(), samples.Items[0].TraceID) || strings.Contains(rec.Body.String(), "hunter2") {
+		t.Fatalf("search=%s", rec.Body.String())
+	}
+	foreignSearch := getAs(t, f.srv, "owner-b", "/api/v1/apm/trace-search?from="+url.QueryEscape(from)+"&to="+url.QueryEscape(to))
+	if foreignSearch.Code != stdhttp.StatusOK || strings.Contains(foreignSearch.Body.String(), samples.Items[0].TraceID) {
+		t.Fatalf("foreign search=%d %s", foreignSearch.Code, foreignSearch.Body.String())
+	}
+
+	rec = getAs(t, f.srv, "owner-a", "/api/v1/apm/service-map?from="+url.QueryEscape(from)+"&to="+url.QueryEscape(to))
+	if rec.Code != stdhttp.StatusOK {
+		t.Fatalf("map status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	spec.assertBody(t, "ApmServiceMap", rec.Body.Bytes())
+	if !strings.Contains(rec.Body.String(), `"name":"checkout"`) || strings.Contains(rec.Body.String(), "payments") {
+		t.Fatalf("map=%s", rec.Body.String())
+	}
+	foreignMap := getAs(t, f.srv, "owner-b", "/api/v1/apm/service-map?from="+url.QueryEscape(from)+"&to="+url.QueryEscape(to))
+	if foreignMap.Code != stdhttp.StatusOK || strings.Contains(foreignMap.Body.String(), `"name":"checkout"`) {
+		t.Fatalf("foreign map=%d %s", foreignMap.Code, foreignMap.Body.String())
+	}
 }
 
 func TestAPMServiceRequestSeparatesNoMethodFromAnyMethod(t *testing.T) {
@@ -403,5 +447,70 @@ func TestAPMRoutesReturnRuntimeExceptionsAndDatabase(t *testing.T) {
 		if body := rec.Body.String(); rec.Code != stdhttp.StatusOK || strings.Contains(body, "exception") || strings.Contains(body, "a.B.c") {
 			t.Fatalf("%s=%d %s", target, rec.Code, body)
 		}
+	}
+}
+
+// US1.9: a viewer can search and open a trace; an ingest credential cannot.
+func TestAPMOIDCViewerCanSearchAndOpenTrace(t *testing.T) {
+	secret := []byte("test-secret-32-bytes-minimum!!!!")
+	iss, aud := "http://idp.test", "heimdall-api"
+	verifier := &authn.StaticKeysVerifier{Issuer: iss, Audience: aud, Secret: secret}
+	members := memory.NewMembershipStore()
+	members.Grant("viewer-a", "owner-a", identity.RoleViewer)
+
+	api, _ := newTestMonitorAPI(t)
+	store := memory.NewTelemetryRepository()
+	creds := usecases.NewIngestCredentialService(memory.NewIngestCredentialRepository(), clock.System{}, idgen.UUID{})
+	issued, err := creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "java"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := store.Write(context.Background(), ports.Record{
+		OwnerID: "owner-a", Signal: "span", ServiceName: "checkout", TraceID: "tr-viewer", SpanID: "s1",
+		Timestamp: now.Add(-time.Minute), Body: "GET /checkout", Sanitized: true,
+		Span: &ports.SpanData{Kind: apm.KindServer, Status: apm.SpanOK, End: now.Add(-time.Minute).Add(time.Second)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(":0", nil, api, AuthDeps{
+		Mode: AuthModeOIDC, Verifier: verifier, Memberships: members,
+	}, ServerOptions{
+		Telemetry: &TelemetryAPI{Credentials: creds, Query: usecases.NewTelemetryQuery(store, 1000)},
+		APM:       usecases.NewAPMQuery(store),
+	})
+
+	from := url.QueryEscape(now.Add(-time.Hour).Format(time.RFC3339))
+	to := url.QueryEscape(now.Add(time.Minute).Format(time.RFC3339))
+	search := "/api/v1/apm/trace-search?from=" + from + "&to=" + to
+	detail := "/api/v1/apm/traces/tr-viewer"
+	mapped := "/api/v1/apm/service-map?from=" + from + "&to=" + to
+
+	for _, target := range []string{search, detail, mapped} {
+		req := httptest.NewRequest(stdhttp.MethodGet, target, nil)
+		req.Header.Set("Authorization", "Bearer "+issued.Token)
+		req.Header.Set(ownerHeader, "owner-a")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != stdhttp.StatusUnauthorized {
+			t.Fatalf("ingest credential %s status=%d body=%s", target, rec.Code, rec.Body.String())
+		}
+	}
+
+	viewer := mintOIDC(t, secret, iss, aud, "viewer-a")
+	get := func(target string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(stdhttp.MethodGet, target, nil)
+		req.Header.Set("Authorization", "Bearer "+viewer)
+		req.Header.Set(ownerHeader, "owner-a")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := get(search); rec.Code != stdhttp.StatusOK || !strings.Contains(rec.Body.String(), "tr-viewer") {
+		t.Fatalf("viewer search status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := get(detail); rec.Code != stdhttp.StatusOK || !strings.Contains(rec.Body.String(), `"spanId":"s1"`) {
+		t.Fatalf("viewer detail status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

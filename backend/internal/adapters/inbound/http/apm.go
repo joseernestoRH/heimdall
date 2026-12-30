@@ -152,20 +152,49 @@ type apmSamplesResponse struct {
 }
 
 type apmSpanResponse struct {
-	SpanID       string           `json:"spanId"`
-	ParentSpanID string           `json:"parentSpanId"`
-	Service      string           `json:"service"`
-	Name         string           `json:"name"`
-	Kind         string           `json:"kind"`
-	Status       string           `json:"status"`
-	StartedAt    string           `json:"startedAt"`
-	Duration     apmValueResponse `json:"duration"`
+	SpanID        string           `json:"spanId"`
+	ParentSpanID  string           `json:"parentSpanId"`
+	Service       string           `json:"service"`
+	Namespace     string           `json:"namespace"`
+	Environment   string           `json:"environment"`
+	Name          string           `json:"name"`
+	Kind          string           `json:"kind"`
+	Status        string           `json:"status"`
+	StartedAt     string           `json:"startedAt"`
+	Duration      apmValueResponse `json:"duration"`
+	ParentStatus  string           `json:"parentStatus"`
+	Depth         int              `json:"depth"`
+	ClockSkew     bool             `json:"clockSkew"`
+	PeerService   string           `json:"peerService,omitempty"`
+	ServerAddress string           `json:"serverAddress,omitempty"`
 }
 
 type apmTraceResponse struct {
-	TraceID   string            `json:"traceId"`
-	Spans     []apmSpanResponse `json:"spans"`
-	Truncated bool              `json:"truncated"`
+	TraceID    string            `json:"traceId"`
+	Spans      []apmSpanResponse `json:"spans"`
+	Truncated  bool              `json:"truncated"`
+	Roots      []string          `json:"roots"`
+	Incomplete bool              `json:"incomplete"`
+	Reasons    []string          `json:"reasons"`
+	Coverage   string            `json:"coverage"`
+	NextCursor string            `json:"nextCursor,omitempty"`
+}
+
+type apmTraceHitResponse struct {
+	TraceID      string           `json:"traceId"`
+	StartedAt    string           `json:"startedAt"`
+	Duration     apmValueResponse `json:"duration"`
+	Status       string           `json:"status"`
+	SpanCount    int              `json:"spanCount"`
+	ServiceCount int              `json:"serviceCount"`
+	Incomplete   bool             `json:"incomplete"`
+}
+
+type apmTraceSearchResponse struct {
+	apmEnvelope
+	Coverage   string                `json:"coverage"`
+	Items      []apmTraceHitResponse `json:"items"`
+	NextCursor string                `json:"nextCursor,omitempty"`
 }
 
 func (s *Server) handleAPMTraces(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -317,7 +346,72 @@ func (s *Server) handleAPMDatabase(w stdhttp.ResponseWriter, r *stdhttp.Request)
 	})
 }
 
-// handleAPMTrace returns spans without attributes.
+type apmMapEdgeResponse struct {
+	From         apmServiceResponse `json:"from"`
+	To           apmServiceResponse `json:"to"`
+	Observations int                `json:"observations"`
+}
+
+type apmMapResponse struct {
+	apmEnvelope
+	Coverage   string               `json:"coverage"`
+	Nodes      []apmServiceResponse `json:"nodes"`
+	Edges      []apmMapEdgeResponse `json:"edges"`
+	Truncated  bool                 `json:"truncated"`
+	Incomplete bool                 `json:"incomplete"`
+}
+
+// handleAPMServiceMap returns the observed service map of one owner window.
+func (s *Server) handleAPMServiceMap(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	s.handleAPM(w, r, func(ctx context.Context, owner string, query url.Values, span usecases.APMRange) (any, error) {
+		result, err := s.apm.Map(ctx, owner, usecases.APMMapRequest{
+			Range: span, Namespace: query.Get("namespace"), Environment: query.Get("environment"),
+		})
+		if err != nil {
+			return nil, err
+		}
+		out := apmMapResponse{apmEnvelope: envelope(span, time.Time{}), Coverage: result.Coverage,
+			Nodes: []apmServiceResponse{}, Edges: []apmMapEdgeResponse{}, Truncated: result.Truncated, Incomplete: result.Incomplete}
+		for _, node := range result.Nodes {
+			out.Nodes = append(out.Nodes, toAPMService(node.Service))
+		}
+		for _, edge := range result.Edges {
+			out.Edges = append(out.Edges, apmMapEdgeResponse{From: toAPMService(edge.From), To: toAPMService(edge.To), Observations: edge.Observations})
+		}
+		return out, nil
+	})
+}
+
+// handleAPMTraceSearch returns one page of owner traces.
+func (s *Server) handleAPMTraceSearch(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	s.handleAPM(w, r, func(ctx context.Context, owner string, query url.Values, span usecases.APMRange) (any, error) {
+		req := usecases.APMTraceSearch{
+			Range: span, Status: query.Get("status"), TraceID: query.Get("traceId"), Cursor: query.Get("cursor"),
+			Service: apm.Service{Namespace: query.Get("namespace"), Name: query.Get("service"), Environment: query.Get("environment")},
+		}
+		if raw := query.Get("minDuration"); raw != "" {
+			value, err := strconv.ParseFloat(raw, 64)
+			if err != nil {
+				return nil, usecases.ErrAPMInvalid
+			}
+			req.MinDuration = &value
+		}
+		result, err := s.apm.Search(ctx, owner, req)
+		if err != nil {
+			return nil, err
+		}
+		out := apmTraceSearchResponse{apmEnvelope: envelope(span, time.Time{}), Coverage: apm.ReasonUnknownCoverage,
+			Items: []apmTraceHitResponse{}, NextCursor: result.NextCursor}
+		for _, item := range result.Items {
+			out.Items = append(out.Items, apmTraceHitResponse{TraceID: item.TraceID, StartedAt: formatTime(item.StartedAt),
+				Duration: toAPMValue(item.Duration), Status: item.Status, SpanCount: item.SpanCount,
+				ServiceCount: item.ServiceCount, Incomplete: item.Incomplete})
+		}
+		return out, nil
+	})
+}
+
+// handleAPMTrace returns one page of spans without the raw attribute map.
 func (s *Server) handleAPMTrace(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	if r.Method != stdhttp.MethodGet {
 		w.WriteHeader(stdhttp.StatusMethodNotAllowed)
@@ -329,7 +423,7 @@ func (s *Server) handleAPMTrace(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	traceID := r.PathValue("traceId")
-	spans, truncated, err := s.apm.Trace(r.Context(), owner, traceID)
+	page, err := s.apm.Trace(r.Context(), owner, traceID, r.URL.Query().Get("cursor"))
 	if errors.Is(err, ports.ErrNotFound) {
 		writeError(w, stdhttp.StatusNotFound, codeNotFound, "trace not found", nil)
 		return
@@ -338,11 +432,20 @@ func (s *Server) handleAPMTrace(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		writeAPMError(w, err)
 		return
 	}
-	out := apmTraceResponse{TraceID: traceID, Spans: make([]apmSpanResponse, 0, len(spans)), Truncated: truncated}
-	for _, span := range spans {
+	out := apmTraceResponse{TraceID: traceID, Spans: make([]apmSpanResponse, 0, len(page.Spans)), Truncated: page.Truncated,
+		Roots: page.Roots, Incomplete: page.Incomplete, Reasons: page.Reasons, Coverage: apm.ReasonUnknownCoverage, NextCursor: page.NextCursor}
+	if out.Roots == nil {
+		out.Roots = []string{}
+	}
+	if out.Reasons == nil {
+		out.Reasons = []string{}
+	}
+	for _, span := range page.Spans {
 		out.Spans = append(out.Spans, apmSpanResponse{SpanID: span.SpanID, ParentSpanID: span.ParentID, Service: span.Service.Name,
-			Name: span.DisplayName(), Kind: span.Kind, Status: span.Status, StartedAt: formatTime(span.Start),
-			Duration: toAPMValue(span.Duration())})
+			Namespace: span.Service.Namespace, Environment: span.Service.Environment, Name: span.DisplayName(), Kind: span.Kind,
+			Status: span.Status, StartedAt: formatTime(span.Start), Duration: toAPMValue(span.Duration()),
+			ParentStatus: span.ParentStatus, Depth: span.Depth, ClockSkew: span.ClockSkew,
+			PeerService: span.Attributes["peer.service"], ServerAddress: span.Attributes["server.address"]})
 	}
 	writeJSONStatus(w, stdhttp.StatusOK, out)
 }
