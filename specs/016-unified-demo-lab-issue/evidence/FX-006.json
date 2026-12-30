@@ -1,0 +1,66 @@
+{
+  "id": "FX-006",
+  "finding": "F-011",
+  "wu": "WU-001",
+  "fingerprint": "71fc471c872545e4c37d3ae9cb3e5cb9d05f9bda74be64b967c8c692e3bf8b56",
+  "revision": "3f44a2efd238b0fe4b1306127697713954e30ef2\n",
+  "passed": true,
+  "steps": [
+    {
+      "command": "go build ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "build",
+      "test": "go build ./..."
+    },
+    {
+      "command": "npm run build",
+      "module": "frontend",
+      "exit": 0,
+      "name": "build",
+      "test": "npm run build"
+    },
+    {
+      "command": "go vet ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "lint",
+      "test": "go vet ./..."
+    },
+    {
+      "command": "npm run lint",
+      "module": "frontend",
+      "exit": 0,
+      "name": "lint",
+      "test": "npm run lint"
+    },
+    {
+      "command": "npm run typecheck",
+      "module": "frontend",
+      "exit": 0,
+      "name": "typecheck",
+      "test": "npm run typecheck"
+    },
+    {
+      "command": "go test ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "test",
+      "test": "go test ./..."
+    },
+    {
+      "command": "go test -race ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "test",
+      "test": "go test -race ./..."
+    },
+    {
+      "command": "npm test",
+      "module": "frontend",
+      "exit": 0,
+      "name": "test",
+      "test": "npm test"
+    }
+  ]
+}

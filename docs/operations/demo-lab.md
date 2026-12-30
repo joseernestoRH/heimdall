@@ -26,6 +26,8 @@ Open http://localhost:3000 and sign in as `alice` / `alice-demo-pass` (admin of 
 
 `start` returns once every module has data, or fails naming the busy port, service or missing data. A failed start leaves its containers for inspection; run `start` again or `stop`.
 
+For APM and infrastructure, `start` and `status` require every producer to be running and count only telemetry of the current producer run from the last 3 minutes.
+
 ### Where the data comes from
 
 All examples belong to owner-a. owner-b keeps only `Demo: Owner-B Only`.
@@ -43,9 +45,9 @@ All examples belong to owner-a. owner-b keeps only `Demo: Owner-B Only`.
 
 ### Restart, stop and reset
 
-- **Repeated start** on a running lab changes nothing, so stop the lab first to apply code changes. After a stop, `start` reuses the stored monitors, history, agent and certificates.
+- **Repeated start** on a healthy running lab changes nothing, so stop the lab first to apply code changes. After a stop, `start` reuses the stored monitors, history, agent and certificates.
 - **Stop** removes the producers, revokes the ingest credential and removes the containers. Monitors, checks, incidents, agents and telemetry stay in their volumes. If the API cannot be reached, the credential is revoked by the next `start`.
-- **Recovery.** The agent certificate lasts 24 hours. When it has expired or no longer works, `start` enrolls the same agent again. When the agent was revoked, `start` creates a new one and moves the private monitor to it. The local certificate authority is replaced after 29 days.
+- **Recovery.** The agent certificate lasts 24 hours. When it has expired or no longer works, `start` enrolls the same agent again. When the agent was revoked, `start` creates a new one and moves the private monitor to it. The local certificate authority is replaced after 29 days, also when the lab is running: `start` then restarts the API, the agent and the producers and enrolls the agent again.
 - **Reset** requires `--yes` and deletes only the volumes `demo-dynamodb-data`, `telemetry-clickhouse-data`, `lab-keys`, `lab-trust` and `lab-agent-identity` of the `heimdall` project. The next `start` begins empty.
 
 The unified lab and the original Demo Lab share ports and the DynamoDB volume, so run one at a time. If containers of another profile, such as `agents`, are still running, `start` refuses to continue; stop them with `docker compose -f infrastructure/local/docker-compose.yml --profile '*' down`. Reset also clears data created by the original lab. To go back, run `lab.sh stop` and then the original command. The focused APM and infrastructure demos are unchanged.

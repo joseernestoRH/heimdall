@@ -42,6 +42,7 @@ FAILING = "Lab: Failing service"
 SERVICES = ("apm-go", "apm-java")
 HOST, WORKLOAD = "demo-host", "web"
 CA_LIFETIME = 29 * 86400  # heimdall-lab-ca issues 30 days
+RECENT = datetime.timedelta(minutes=3)  # telemetry older than this no longer proves a live producer
 
 USAGE = "usage: lab.sh start | status | stop | reset --yes"
 
@@ -98,21 +99,25 @@ def running(state, service):
     return state.get(service, {}).get("State") == "running"
 
 
-def producers_attached(state):
-    """Whether every producer joined the current network namespace of the API.
+def producers_since(state):
+    """Start of the current producer run, or None when a producer is down or detached.
 
     Producers keep running in the old namespace when the API container restarts.
     """
     names = ["heimdall-api-demo"] + PRODUCERS
     if not all(running(state, n) for n in names):
-        return False
+        return None
     out = run(["docker", "inspect", "-f", "{{.State.StartedAt}}"] + [state[n]["ID"] for n in names]).stdout.split()
     started = []
     for t in out:
         # Docker drops trailing zeros of the fraction.
         whole, _, frac = t.rstrip("Z").partition(".")
         started.append((whole, frac.ljust(9, "0")))
-    return len(started) == len(names) and all(t > started[0] for t in started[1:])
+    if len(started) != len(names) or not all(t > started[0] for t in started[1:]):
+        return None
+    whole, frac = max(started[1:])
+    # Exact, because a cumulative counter that began before the window has no baseline.
+    return parse_time(whole).replace(microsecond=int(frac[:6]))
 
 
 def port_busy(port):
@@ -210,6 +215,16 @@ def window(minutes=15):
     return "from=%s&to=%s" % (stamp(t - datetime.timedelta(minutes=minutes)), stamp(t + datetime.timedelta(seconds=1)))
 
 
+def current_window(since):
+    """Recent time that belongs only to the producer run begun at `since`."""
+    t = now()
+    begin = max(since, t - RECENT)
+    # The API refuses windows shorter than a minute.
+    end = max(t + datetime.timedelta(seconds=1), begin + datetime.timedelta(seconds=61))
+    exact = "%Y-%m-%dT%H:%M:%S.%fZ"
+    return "from=%s&to=%s" % (begin.strftime(exact), end.strftime(exact))
+
+
 def monitors(c):
     return {m["name"]: m for m in c.get("/monitors?limit=100")["items"] or []}
 
@@ -225,12 +240,12 @@ def incidents(c):
     return c.get("/incidents?status=open&limit=100")["items"] or []
 
 
-def services(c):
-    return {s["name"]: s for s in c.get("/apm/services?" + window())["items"] or []}
+def services(c, span=None):
+    return {s["name"]: s for s in c.get("/apm/services?" + (span or window()))["items"] or []}
 
 
-def resources(c):
-    return {(r["kind"], r["name"]): r for r in c.get("/infra/resources?" + window())["items"] or []}
+def resources(c, span=None):
+    return {(r["kind"], r["name"]): r for r in c.get("/infra/resources?" + (span or window()))["items"] or []}
 
 
 def value(measures, name):
@@ -246,6 +261,22 @@ def infra_ready(found):
     host, work = found.get(("host", HOST)), found.get(("workload", WORKLOAD))
     return bool(host and work and host["freshness"] == "fresh" and work["freshness"] == "fresh"
                 and value(host["summary"], "cpu.usage") is not None and value(work["summary"], "cpu.usage") is not None)
+
+
+def apm_current(c, since):
+    if since is None:
+        return False
+    found = services(c, current_window(since))
+    return all(n in found and red_ready(found[n]) for n in SERVICES)
+
+
+def infra_current(c, since):
+    if since is None:
+        return False
+    found = resources(c, current_window(since))
+    # Summaries can include samples from before the window.
+    return infra_ready(found) and all(parse_time(found[k]["lastSampleAt"]) >= max(since, now() - RECENT).replace(microsecond=0)
+                                      for k in (("host", HOST), ("workload", WORKLOAD)))
 
 
 def lab_credentials(c):
@@ -280,11 +311,19 @@ def preflight():
         raise LabError("ports already in use by another process: " + ", ".join(busy))
 
 
+def keys_made():
+    return helper("test -s /keys/pki/server.key && test -s /trust/ca.crt && cat /keys/created 2>/dev/null || true").strip()
+
+
+def keys_valid(made):
+    return made.isdigit() and time.time() - int(made) < CA_LIFETIME
+
+
 def prepare_keys():
     """Creates the lab CA once and replaces it before it expires."""
     compose("run", "--rm", "-T", "lab-init")
-    made = helper("test -s /keys/pki/server.key && test -s /trust/ca.crt && cat /keys/created 2>/dev/null || true").strip()
-    if made.isdigit() and time.time() - int(made) < CA_LIFETIME:
+    made = keys_made()
+    if keys_valid(made):
         return
     if made:
         say("replacing the expired lab certificate authority")
@@ -406,7 +445,8 @@ def private_healthy(c, monitor, agent_id, since=None):
 def start():
     preflight()
     state = containers()
-    live = producers_attached(state)
+    # An expired authority needs a restarted API, so the lab takes the cold path.
+    live = producers_since(state) is not None and keys_valid(keys_made())
     if not live:
         # Producers cannot outlive the API namespace they share.
         compose("rm", "-s", "-f", *PRODUCERS)
@@ -435,8 +475,12 @@ def start():
     wait("a healthy synthetic check", lambda: healthy(c, have[SYNTHETIC]), timeout=240, every=5)
     wait("a healthy private check", lambda: private_healthy(c, have[PRIVATE], agent_id, None if live and not enrolled else began), timeout=240, every=5)
     wait("an open incident", lambda: any(i["monitorId"] == have[FAILING]["id"] for i in incidents(c)), timeout=300, every=5)
-    wait("APM data", lambda: all(n in s and red_ready(s[n]) for s in [services(c)] for n in SERVICES), timeout=240, every=5)
-    wait("infrastructure data", lambda: infra_ready(resources(c)), timeout=240, every=5)
+    since = producers_since(containers())
+    for what, current in (("APM data", apm_current), ("infrastructure data", infra_current)):
+        # A stopped producer ends the wait at once.
+        wait(what, lambda: producers_since(containers()) != since or current(c, since), timeout=240, every=5)
+        if since is None or producers_since(containers()) != since:
+            raise LabError("a telemetry producer stopped while waiting for %s" % what)
     say("ready at %s (sign in as alice; see docs/operations/demo-lab.md)" % CONSOLE)
 
 
@@ -451,14 +495,14 @@ def status():
             row = state.get(s, {})
             print("  %-22s %s %s" % (s, row.get("State", "absent"), row.get("Health", "")))
     c = Client()
-    have, found, seen = monitors(c), services(c), resources(c)
+    have, since = monitors(c), producers_since(state)
     agent = find_agent(c)
     rows = [("monitors", MONITOR in have and bool(checks(c, have[MONITOR]))),
             ("incident", any(i.get("monitorName") == FAILING for i in incidents(c))),
             ("agent", bool(agent) and agent["status"] == "online"),
             ("synthetic", SYNTHETIC in have and healthy(c, have[SYNTHETIC])),
-            ("apm", all(n in found and red_ready(found[n]) for n in SERVICES)),
-            ("infrastructure", infra_ready(seen))]
+            ("apm", apm_current(c, since)),
+            ("infrastructure", infra_current(c, since))]
     for name, good in rows:
         print("  %-22s %s" % (name, "ok" if good else "missing"))
     return 0 if all(g for _, g in rows) else 1

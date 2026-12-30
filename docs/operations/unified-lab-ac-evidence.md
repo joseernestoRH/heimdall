@@ -60,3 +60,16 @@ Run on 2026-12-29 in the same environment, with separate data volumes.
 | F-004 | `start` refuses to run beside containers of other profiles and names the command that stops them. | `test_2_stop_keeps_data_and_revokes_the_credential` |
 
 `lab_check.py --lifecycle` passed 18 tests in 309 s and `npm run e2e:unified` passed 2. The reset check was not rerun; its code did not change.
+
+## PR #44 repairs
+
+GitHub CI passed on `3f44a2e`, including the [`unified-lab` job](https://github.com/joseernestoRH/heimdall/actions/runs/52665737564/job/162984755698) in 12 min 18 s. The status for later commits is on the pull request.
+
+F-010 and F-011 were repaired together. Each regression check failed before the repair and passed after it.
+
+| Finding | Repair | Regression checks |
+| --- | --- | --- |
+| F-010 | `start` and `status` require running producers and count only telemetry of the current run from the last 3 minutes. | `test_1d_stopped_producer_fails_status`, `test_1e_start_ignores_telemetry_of_earlier_runs`, `test_1f_status_ignores_telemetry_of_earlier_runs` |
+| F-011 | `start` checks the certificate authority also on a running lab, and replaces it through a restart that enrolls the agent again. | `test_1g_expired_authority_is_replaced_on_a_running_lab` |
+
+All 10 lifecycle checks of `lab_check.py --lifecycle` passed, covering restart, recovery, idempotency and credential revocation. In that run `test_one_console_one_backend_and_shared_stores` failed because the image tag of the running API had been rebuilt by an earlier test iteration. A rerun of the 12 data and isolation checks passed. `npm run e2e:unified` passed 2 tests. The reset check was not rerun locally.

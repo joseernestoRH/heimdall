@@ -1,0 +1,61 @@
+{
+  "changed": [
+    "docs/operations/demo-lab.md",
+    "docs/operations/unified-lab-ac-evidence.md",
+    "infrastructure/local/demo/lab.py",
+    "infrastructure/local/demo/lab_check.py",
+    "specs/016-unified-demo-lab-issue/acceptance.json",
+    "specs/016-unified-demo-lab-issue/evidence/WU-001.json",
+    "specs/016-unified-demo-lab-issue/repairs.json",
+    "specs/016-unified-demo-lab-issue/review.md",
+    "specs/016-unified-demo-lab-issue/validation.md",
+    "specs/016-unified-demo-lab-issue/evidence/FX-005.baseline.json",
+    "specs/016-unified-demo-lab-issue/evidence/FX-005.json"
+  ],
+  "state": {
+    "docs/operations/demo-lab.md": {
+      "kind": "file",
+      "digest": "3f078faaa86c6bc80f1858ed7c9db27d350de60e3eeb99cc7d2e39d7217cb241"
+    },
+    "docs/operations/unified-lab-ac-evidence.md": {
+      "kind": "file",
+      "digest": "40aabc18c0c762ec87e07195a7344bb78fb4d6cef739e785b3211926ff981a82"
+    },
+    "infrastructure/local/demo/lab.py": {
+      "kind": "file",
+      "digest": "70b7ecff481c16d442ad21c112ef678fad556c12add3130cb4914ac30d6b1d03"
+    },
+    "infrastructure/local/demo/lab_check.py": {
+      "kind": "file",
+      "digest": "79a6fb7097dfebebcfc69afaf882b8248db58d19377393afe5b17cc40ba9c14d"
+    },
+    "specs/016-unified-demo-lab-issue/acceptance.json": {
+      "kind": "file",
+      "digest": "1b8faeb50bb8ad4e3ba63e94fb4faecbc0cf1cf0004b4382cd9c82784a771f96"
+    },
+    "specs/016-unified-demo-lab-issue/evidence/WU-001.json": {
+      "kind": "file",
+      "digest": "6ca7166239810e1c2d1f46f3c74038d862ed8a1ca959d6766ee033c8c1df996a"
+    },
+    "specs/016-unified-demo-lab-issue/repairs.json": {
+      "kind": "file",
+      "digest": "11fc824f4360f5a3cb79f7003eea5ba7df790fdcc5e938c6e17084ce8f3de550"
+    },
+    "specs/016-unified-demo-lab-issue/review.md": {
+      "kind": "file",
+      "digest": "dcb4a3cdae08c6fcdc571596cb6a85d98db86d0f872a997ee7da5dc39aced4e7"
+    },
+    "specs/016-unified-demo-lab-issue/validation.md": {
+      "kind": "file",
+      "digest": "362e164caffecc47b1599a2db50793818dffe906d0d9347390d47807704289df"
+    },
+    "specs/016-unified-demo-lab-issue/evidence/FX-005.baseline.json": {
+      "kind": "file",
+      "digest": "35a30b75a5b9c20f99e327b8cc2e794673d3131a20bff6507afaa529ae233ba5"
+    },
+    "specs/016-unified-demo-lab-issue/evidence/FX-005.json": {
+      "kind": "file",
+      "digest": "7d136d53d9d39583882e80905c194c8787794788bfb3f020371a2e556c8597b0"
+    }
+  }
+}

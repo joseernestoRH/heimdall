@@ -2,65 +2,83 @@
   "id": "FX-004",
   "finding": "F-004",
   "wu": "WU-001",
-  "fingerprint": "475c32e612b2c79a36e1d171cbc48d93a7bdaca093c1e449b163e53699b54779",
-  "revision": "e2685ca79636528092551e0dd412bf372df3995f\n",
-  "passed": true,
+  "fingerprint": "34a70e0753d04e5df36234264c3e43005e18a80f2126941cc4af53fd99e213a1",
+  "revision": "3f44a2efd238b0fe4b1306127697713954e30ef2\n",
   "steps": [
     {
       "command": "go build ./...",
       "module": "backend",
-      "exit": 0,
       "name": "build",
-      "test": "go build ./..."
+      "test": "go build ./...",
+      "exit": 0,
+      "execution": 1,
+      "shared": true
     },
     {
       "command": "npm run build",
       "module": "frontend",
-      "exit": 0,
       "name": "build",
-      "test": "npm run build"
+      "test": "npm run build",
+      "exit": 0,
+      "execution": 2,
+      "shared": true
     },
     {
       "command": "go vet ./...",
       "module": "backend",
-      "exit": 0,
       "name": "lint",
-      "test": "go vet ./..."
+      "test": "go vet ./...",
+      "exit": 0,
+      "execution": 3,
+      "shared": true
     },
     {
       "command": "npm run lint",
       "module": "frontend",
-      "exit": 0,
       "name": "lint",
-      "test": "npm run lint"
+      "test": "npm run lint",
+      "exit": 0,
+      "execution": 4,
+      "shared": true
     },
     {
       "command": "npm run typecheck",
       "module": "frontend",
-      "exit": 0,
       "name": "typecheck",
-      "test": "npm run typecheck"
+      "test": "npm run typecheck",
+      "exit": 0,
+      "execution": 5,
+      "shared": true
     },
     {
       "command": "go test ./...",
       "module": "backend",
-      "exit": 0,
       "name": "test",
-      "test": "go test ./..."
+      "test": "go test ./...",
+      "exit": 0,
+      "execution": 6,
+      "shared": true
     },
     {
       "command": "go test -race ./...",
       "module": "backend",
-      "exit": 0,
       "name": "test",
-      "test": "go test -race ./..."
+      "test": "go test -race ./...",
+      "exit": 0,
+      "execution": 7,
+      "shared": true
     },
     {
       "command": "npm test",
       "module": "frontend",
-      "exit": 0,
       "name": "test",
-      "test": "npm test"
+      "test": "npm test",
+      "exit": 0,
+      "execution": 8,
+      "shared": true
     }
-  ]
+  ],
+  "refreshed": true,
+  "passed": true,
+  "batch": "48f4f035effe"
 }

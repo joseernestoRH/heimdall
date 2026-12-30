@@ -4,7 +4,9 @@
     python3 -B lab_check.py --lifecycle  also restarts the lab and replaces its agent
     python3 -B lab_check.py --reset      also deletes all lab data and leaves the lab stopped
 """
+import contextlib
 import datetime
+import io
 import json
 import os
 import socket
@@ -251,6 +253,94 @@ class Lifecycle(unittest.TestCase):
         since = lab.now().replace(microsecond=0)
         self.assertIn("enrolling the agent", self.start())
         self.assert_private_recovered(since)
+
+    def quiet_start(self, patience=None):
+        """Runs start in this process, optionally with shorter waits for data."""
+        real = lab.wait
+
+        def shorter(what, probe, timeout=180, every=3):
+            if patience is not None and what in ("APM data", "infrastructure data"):
+                timeout, every = patience, 2
+            return real(what, probe, timeout=timeout, every=every)
+
+        compose = lab.compose
+
+        def hidden(*args, **kw):
+            kw["show"] = False
+            return compose(*args, **kw)
+
+        with mock.patch.object(lab, "wait", shorter), mock.patch.object(lab, "compose", hidden), \
+                contextlib.redirect_stdout(io.StringIO()):
+            lab.start()
+
+    def status(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = lab.status()
+        return code, out.getvalue()
+
+    def test_1d_stopped_producer_fails_status(self):
+        lab.compose("stop", "lab-traffic")
+        try:
+            code, out = self.status()
+            self.assertEqual(code, 1, out)
+            self.assertRegex(out, r"apm\s+missing")
+        finally:
+            lab.compose("start", "lab-traffic")
+
+    def test_1e_start_ignores_telemetry_of_earlier_runs(self):
+        lab.compose("stop", "lab-traffic")
+        real = lab.compose
+
+        def silent(*args, **kw):
+            done = real(*args, **kw)
+            if args[0] == "up" and "lab-traffic" in args:
+                # The producers keep running, but ingest refuses their data.
+                lab.revoke_credentials(self.c)
+            return done
+
+        try:
+            with mock.patch.object(lab, "compose", silent):
+                with self.assertRaisesRegex(lab.LabError, "waiting for APM data"):
+                    self.quiet_start(patience=5)
+            code, out = self.status()
+            self.assertEqual(code, 1, out)
+            self.assertRegex(out, r"apm\s+missing")
+            self.assertRegex(out, r"infrastructure\s+missing")
+        finally:
+            self.start()
+
+    def test_1f_status_ignores_telemetry_of_earlier_runs(self):
+        lab.compose("stop", *lab.PRODUCERS)
+        lab.revoke_credentials(self.c)
+        try:
+            lab.compose("start", *lab.PRODUCERS)
+            code, out = self.status()
+            self.assertEqual(code, 1, out)
+            self.assertRegex(out, r"apm\s+missing")
+            self.assertRegex(out, r"infrastructure\s+missing")
+        finally:
+            self.start()
+
+    def test_1g_expired_authority_is_replaced_on_a_running_lab(self):
+        authority = lab.helper("cat /trust/ca.crt")
+        agent = lab.find_agent(self.c)
+        made = lab.helper("cat /keys/created").strip()
+        lab.helper("echo 1 > /keys/created")
+        since = lab.now().replace(microsecond=0)
+        try:
+            out = self.start()
+        finally:
+            if lab.helper("cat /keys/created").strip() == "1":
+                lab.helper('echo "$1" > /keys/created', made)
+        self.assertIn("replacing the expired lab certificate authority", out)
+        self.assertNotEqual(lab.helper("cat /trust/ca.crt"), authority)
+        self.assertIn("enrolling the agent", out)
+        now = lab.find_agent(self.c)
+        self.assertEqual((now["id"], now["status"]), (agent["id"], "online"))
+        self.assert_private_recovered(since)
+        self.assertEqual(ingest(live_token()), 200)
+        self.assert_single()
 
     def test_2_stop_keeps_data_and_revokes_the_credential(self):
         before, token = identity(self.c), live_token()

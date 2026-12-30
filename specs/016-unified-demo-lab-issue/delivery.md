@@ -2,7 +2,7 @@
 
 **Feature**: 016-unified-demo-lab-issue
 **Issue**: [#43 Unified Local Demo Lab](https://github.com/joseernestoRH/heimdall/issues/43), a cross-cutting task without a T-number
-**Branch**: `chore/unified-demo-lab` against `main`
+**Pull request**: [#44](https://github.com/joseernestoRH/heimdall/pull/44), `chore/unified-demo-lab` against `main`
 
 ## What changes and why
 
@@ -31,7 +31,7 @@ Condensed from `sindri trace`. The mapping to tests is in `docs/operations/unifi
 | NFR-004 | T001, T002 | WU-001 | passed | yes |
 | NFR-005 | T010 | WU-001 | passed | yes |
 
-The evidence for NFR-005 is local. GitHub CI has not run yet.
+GitHub CI passed on `3f44a2e`. The result for later commits is on the pull request.
 
 ## How to test
 
@@ -49,17 +49,17 @@ python3 -B infrastructure/local/demo/lab_check.py --lifecycle
 
 | Gate | Result |
 |---|---|
-| `sindri wu verify WU-001`, `sindri fix verify` for FX-001 to FX-004 | Passed |
+| `sindri wu verify WU-001`, `sindri fix verify` for FX-001 to FX-006 | Passed |
 | `sindri validate` | Passed |
 | `sindri check --stage review` | Passed; the review was written by the implementing agent |
 | Go policy and documentation tests | 5 passed |
-| `lab_check.py --lifecycle` after the repairs | 18 passed |
-| `npm run e2e:unified` after the repairs | 2 passed |
+| `lab_check.py --lifecycle` after F-010 and F-011 | 10 lifecycle checks passed; 12 data and isolation checks passed on a rerun |
+| `npm run e2e:unified` after F-010 and F-011 | 2 passed |
 | `lab_check.py --reset` before the repairs | 17 passed |
 | Focused APM and infrastructure demos | Passed |
 | `npm run e2e:demo` on the original Demo Lab | 11 passed |
-| `sindri fix verify --all` | FX-001 and FX-002 refreshed in 8 executions |
-| GitHub Actions | Not run |
+| `sindri fix verify --all` | FX-001, FX-002 and FX-004 refreshed in 8 executions |
+| GitHub Actions | Passed on `3f44a2e` |
 
 The refresh used Sindri with SS-012 at commit `396599a` of [sindri-spec PR #22](https://github.com/joseernestoRH/sindri-spec/pull/22), an unmerged draft at that time, run from an isolated environment with the developer's authorization.
 
