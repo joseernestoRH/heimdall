@@ -1,0 +1,38 @@
+{
+  "id": "FX-008",
+  "finding": "F-008",
+  "wu": "WU-003",
+  "fingerprint": "c2594e96eb0cf34032184552c5fba5f72e6c02738ed8a8b0572e6d44a1cb3f06",
+  "revision": "85a21b8a565c54b89db25d117820f2a57995547b\n",
+  "passed": true,
+  "steps": [
+    {
+      "command": "npm run build",
+      "module": "frontend",
+      "exit": 0,
+      "name": "build",
+      "test": "npm run build"
+    },
+    {
+      "command": "npm run lint",
+      "module": "frontend",
+      "exit": 0,
+      "name": "lint",
+      "test": "npm run lint"
+    },
+    {
+      "command": "npm run typecheck",
+      "module": "frontend",
+      "exit": 0,
+      "name": "typecheck",
+      "test": "npm run typecheck"
+    },
+    {
+      "command": "npm test",
+      "module": "frontend",
+      "exit": 0,
+      "name": "test",
+      "test": "npm test"
+    }
+  ]
+}

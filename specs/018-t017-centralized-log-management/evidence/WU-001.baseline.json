@@ -1,0 +1,56 @@
+{
+  "changed": [
+    ".sindri/workflows/WF-007/change.json",
+    ".sindri/workflows/WF-008/change.json",
+    "specs/017-t016-distributed-tracing-service/convergence.md",
+    "specs/018-t017-centralized-log-management/contracts/log-api.md",
+    "specs/018-t017-centralized-log-management/data-model.md",
+    "specs/018-t017-centralized-log-management/plan.md",
+    "specs/018-t017-centralized-log-management/scenarios.json",
+    "specs/018-t017-centralized-log-management/spec.md",
+    "specs/018-t017-centralized-log-management/tasks.md",
+    "specs/018-t017-centralized-log-management/work-units.json"
+  ],
+  "state": {
+    ".sindri/workflows/WF-007/change.json": {
+      "kind": "file",
+      "digest": "58406287882d87a7f3a5315514fb8a7390d4a6f0cff40df0d26f6be83f162272"
+    },
+    ".sindri/workflows/WF-008/change.json": {
+      "kind": "file",
+      "digest": "3d3d8a1332b127105a61ed40f5db81b01253fbd2cb25a9e11a7244419adbb50d"
+    },
+    "specs/017-t016-distributed-tracing-service/convergence.md": {
+      "kind": "file",
+      "digest": "592fdaabb283d6b9635d3a73357ff9a7003c70f37df0c5efe25ce027a5426d7b"
+    },
+    "specs/018-t017-centralized-log-management/contracts/log-api.md": {
+      "kind": "file",
+      "digest": "75446c45cae04b482aae7197c537d1c86bb062330da21ebabe3f978387f3096e"
+    },
+    "specs/018-t017-centralized-log-management/data-model.md": {
+      "kind": "file",
+      "digest": "e51ff06a312871505299a85c90c7ea5dbd22b259aa45a0a8d9df18bb4b8db92e"
+    },
+    "specs/018-t017-centralized-log-management/plan.md": {
+      "kind": "file",
+      "digest": "ec7788366b45bd6f4862363a04a65593d110d779ebc5b64f506a6c3845544dcf"
+    },
+    "specs/018-t017-centralized-log-management/scenarios.json": {
+      "kind": "file",
+      "digest": "5c3b9b1439af7b5206a9ff1fe3cd42c097a587e998102cc8669ebc62588c40d1"
+    },
+    "specs/018-t017-centralized-log-management/spec.md": {
+      "kind": "file",
+      "digest": "776db5016203b64bb135af6f628d8655dab51dfb4011dbe09a38b9b6a217e26d"
+    },
+    "specs/018-t017-centralized-log-management/tasks.md": {
+      "kind": "file",
+      "digest": "19af67c69f42ee92421f2bf333563f0ed6a942422528be6271f1f52ffcaa2380"
+    },
+    "specs/018-t017-centralized-log-management/work-units.json": {
+      "kind": "file",
+      "digest": "e80c332de756188a891af941052baecfb7bd66aba884dc77a3f50aabcadb52a5"
+    }
+  }
+}

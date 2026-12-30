@@ -1,0 +1,381 @@
+{
+  "changed": [
+    "backend/cmd/heimdall/main.go",
+    "backend/internal/adapters/inbound/http/server.go",
+    "backend/internal/adapters/inbound/otlp/decode.go",
+    "backend/internal/adapters/inbound/otlp/decode_test.go",
+    "backend/internal/adapters/inbound/otlp/grpc_test.go",
+    "backend/internal/adapters/inbound/otlp/http_test.go",
+    "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+    "backend/internal/adapters/outbound/telemetry/store.go",
+    "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+    "backend/internal/application/ports/telemetry.go",
+    "backend/internal/application/usecases/apm_query.go",
+    "backend/internal/application/usecases/telemetry_ingest.go",
+    "backend/internal/application/usecases/telemetry_ingest_test.go",
+    "backend/internal/domain/telemetry/redact.go",
+    "backend/internal/domain/telemetry/redact_test.go",
+    "backend/internal/infraprofile/unified_lab_test.go",
+    "docs/api/openapi.yaml",
+    "docs/governance/ordered-backlog.md",
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+    "docs/operations/demo-lab.md",
+    "docs/operations/known-limitations.md",
+    "docs/roadmap.md",
+    "frontend/e2e/unified-lab.spec.ts",
+    "frontend/playwright.config.ts",
+    "frontend/src/api/client.ts",
+    "frontend/src/api/queryKeys.ts",
+    "frontend/src/api/schemas.ts",
+    "frontend/src/components/layout/AppShell.tsx",
+    "frontend/src/features/apm/TraceWaterfall.test.tsx",
+    "frontend/src/features/apm/TraceWaterfall.tsx",
+    "infrastructure/local/demo/lab.py",
+    "infrastructure/local/demo/lab_check.py",
+    "infrastructure/local/telemetry/apm-go/main.go",
+    "infrastructure/local/telemetry/apm-go/main_test.go",
+    "infrastructure/local/telemetry/apm-java/src/main/java/demo/apm/Application.java",
+    "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java",
+    ".sindri/workflows/WF-007/change.json",
+    ".sindri/workflows/WF-008/change.json",
+    "backend/internal/adapters/inbound/http/logs.go",
+    "backend/internal/adapters/inbound/http/logs_test.go",
+    "backend/internal/adapters/outbound/memory/log_store.go",
+    "backend/internal/adapters/outbound/memory/log_store_test.go",
+    "backend/internal/adapters/outbound/repocontract/log_store.go",
+    "backend/internal/adapters/outbound/telemetry/log_store.go",
+    "backend/internal/application/usecases/log_query.go",
+    "backend/internal/application/usecases/log_query_test.go",
+    "backend/internal/domain/telemetry/log.go",
+    "backend/internal/domain/telemetry/log_test.go",
+    "docs/adr/0018-centralized-logs.md",
+    "docs/operations/t017-ac-evidence.md",
+    "frontend/app/(console)/logs/page.tsx",
+    "frontend/e2e/logs.spec.ts",
+    "frontend/src/features/logs/LogExplorer.test.tsx",
+    "frontend/src/features/logs/LogExplorer.tsx",
+    "frontend/src/features/logs/hooks.ts",
+    "specs/017-t016-distributed-tracing-service/convergence.md",
+    "specs/018-t017-centralized-log-management/acceptance.json",
+    "specs/018-t017-centralized-log-management/contracts/log-api.md",
+    "specs/018-t017-centralized-log-management/data-model.md",
+    "specs/018-t017-centralized-log-management/evidence/FX-001.baseline.json",
+    "specs/018-t017-centralized-log-management/evidence/FX-001.json",
+    "specs/018-t017-centralized-log-management/evidence/WU-001.baseline.json",
+    "specs/018-t017-centralized-log-management/evidence/WU-001.json",
+    "specs/018-t017-centralized-log-management/evidence/WU-002.baseline.json",
+    "specs/018-t017-centralized-log-management/evidence/WU-002.json",
+    "specs/018-t017-centralized-log-management/evidence/WU-003.baseline.json",
+    "specs/018-t017-centralized-log-management/evidence/WU-003.json",
+    "specs/018-t017-centralized-log-management/plan.md",
+    "specs/018-t017-centralized-log-management/repairs.json",
+    "specs/018-t017-centralized-log-management/review.md",
+    "specs/018-t017-centralized-log-management/scenarios.json",
+    "specs/018-t017-centralized-log-management/spec.md",
+    "specs/018-t017-centralized-log-management/tasks.md",
+    "specs/018-t017-centralized-log-management/validation.md",
+    "specs/018-t017-centralized-log-management/work-units.json"
+  ],
+  "state": {
+    "backend/cmd/heimdall/main.go": {
+      "kind": "file",
+      "digest": "a68050206914ad0bb1a9cf6110ef9485388838178f90b2cb9a7fff7ce46bde81"
+    },
+    "backend/internal/adapters/inbound/http/server.go": {
+      "kind": "file",
+      "digest": "79f0436f5a05cb9827486b0ca2ee316f52e6eeb4adb052ef6e0e3ae15b68634a"
+    },
+    "backend/internal/adapters/inbound/otlp/decode.go": {
+      "kind": "file",
+      "digest": "33908664126b73a065ea294f3edeec4986e77dbd5de058c07dadcf31d9740d65"
+    },
+    "backend/internal/adapters/inbound/otlp/decode_test.go": {
+      "kind": "file",
+      "digest": "2e52baec776f959d867dc893e6c2b7741ba63131581b705cd287befea627d777"
+    },
+    "backend/internal/adapters/inbound/otlp/grpc_test.go": {
+      "kind": "file",
+      "digest": "e2f105d9272c34219f8ebeb24948191ad6405b589ee19b973ede000ad9ddcc1e"
+    },
+    "backend/internal/adapters/inbound/otlp/http_test.go": {
+      "kind": "file",
+      "digest": "e5740e110f3e178158aa86a5b2710256dfeb82d4e6fb29877dd68b6e46738bb0"
+    },
+    "backend/internal/adapters/outbound/memory/telemetry_repository.go": {
+      "kind": "file",
+      "digest": "4db0e8f1f610c77a0d1b08f077cda12fee31e7ea2c905cffbae5633dbba6fd32"
+    },
+    "backend/internal/adapters/outbound/telemetry/store.go": {
+      "kind": "file",
+      "digest": "0b5238e9182f6ea0c6c9ca1fabd02db3a5a15c1aaa366b00d735880f32d40a31"
+    },
+    "backend/internal/adapters/outbound/telemetry/store_integration_test.go": {
+      "kind": "file",
+      "digest": "abc5c499367f34f2dde23214ae4d4ef0dd6b9dfeae8099233419f051e768a333"
+    },
+    "backend/internal/application/ports/telemetry.go": {
+      "kind": "file",
+      "digest": "7ea843c10541a571e50dcdebaee1caf16a034ebf1a7f68b216d4e5ae7e071a76"
+    },
+    "backend/internal/application/usecases/apm_query.go": {
+      "kind": "file",
+      "digest": "ed10d8b6303ac389895e70eaf973eb63d236b568dbbbb980e56d5c02261bfce3"
+    },
+    "backend/internal/application/usecases/telemetry_ingest.go": {
+      "kind": "file",
+      "digest": "38af4ed13cb2cf8938982e6c32cc02ec8c6d533e998d82c9907535fb06e01a5d"
+    },
+    "backend/internal/application/usecases/telemetry_ingest_test.go": {
+      "kind": "file",
+      "digest": "0297c884c023d422cb36b88889d740f9069c110d29cdaaa87a390fa9ad8dba4f"
+    },
+    "backend/internal/domain/telemetry/redact.go": {
+      "kind": "file",
+      "digest": "222fd7487b981e1eda3ab3d02749db63af40613b06034862add72757c1e07592"
+    },
+    "backend/internal/domain/telemetry/redact_test.go": {
+      "kind": "file",
+      "digest": "2900d44afc8856073eb0c1945f96978ec2ad788180c30b0069b9a7a270a3b2d9"
+    },
+    "backend/internal/infraprofile/unified_lab_test.go": {
+      "kind": "file",
+      "digest": "57c409c295e5b67bc95c97682cbc97cf5601fb173e939fe63728e89b38d19898"
+    },
+    "docs/api/openapi.yaml": {
+      "kind": "file",
+      "digest": "3cc3e506e58a270f707a2e4c4221028c0fc1f66569285e970a24c927c3bc9f44"
+    },
+    "docs/governance/ordered-backlog.md": {
+      "kind": "file",
+      "digest": "8498d765d1e6532db8ff588ef9936e4555bde9ef4c3faa902ce54d4535c21657"
+    },
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md": {
+      "kind": "file",
+      "digest": "25e6b0819b10ae813f64de783f5b23994deda46a490b290a4ba9e071da9b8766"
+    },
+    "docs/operations/demo-lab.md": {
+      "kind": "file",
+      "digest": "f5618e70349a8964e904f7809b3493355ad8850f615ecf1b35d380209709df1a"
+    },
+    "docs/operations/known-limitations.md": {
+      "kind": "file",
+      "digest": "d49228848d15f2fc6fbe8493fa525d7af91805513b8816303a682b79db7b2b7c"
+    },
+    "docs/roadmap.md": {
+      "kind": "file",
+      "digest": "47c47c8767c490d1c727131496fb73f3f21e5eb88b85a9e85d432043cb1b10bc"
+    },
+    "frontend/e2e/unified-lab.spec.ts": {
+      "kind": "file",
+      "digest": "491fea1da59500aa6af5874fbb4fc87b02c5f3ce4e967d557b78744fc768ae0e"
+    },
+    "frontend/playwright.config.ts": {
+      "kind": "file",
+      "digest": "aa0185785d0d095c0aba057b8efd72f3fd735d5bd09ace372068d7d5f383e8c1"
+    },
+    "frontend/src/api/client.ts": {
+      "kind": "file",
+      "digest": "b1daca2ad97375b7aa7fadc01734958cb2325154a20b4870c58de5140904d139"
+    },
+    "frontend/src/api/queryKeys.ts": {
+      "kind": "file",
+      "digest": "f9db471283eb874492417ea5c98094f32e973262aa2228fe22d381fe8a070944"
+    },
+    "frontend/src/api/schemas.ts": {
+      "kind": "file",
+      "digest": "35058e363a821165afe951fecf898955efb55c2c3e47aa976f21781618937289"
+    },
+    "frontend/src/components/layout/AppShell.tsx": {
+      "kind": "file",
+      "digest": "c7a933b514077429c7dfd3b48574bde889f63e45971b2e5fe6b38438fea3d168"
+    },
+    "frontend/src/features/apm/TraceWaterfall.test.tsx": {
+      "kind": "file",
+      "digest": "a0ca92bdceb98dc977eabfebb5585a52907fe9c2a1c6d945109d5a3be230e52b"
+    },
+    "frontend/src/features/apm/TraceWaterfall.tsx": {
+      "kind": "file",
+      "digest": "30300d921ce5d68355fa67097e6b5d70777066b25bfeaeba308fd471ab905bf5"
+    },
+    "infrastructure/local/demo/lab.py": {
+      "kind": "file",
+      "digest": "8f092d248c3c80af401ef7daaf53e99578c0e9281baf20fdb2d0beb6c6767c14"
+    },
+    "infrastructure/local/demo/lab_check.py": {
+      "kind": "file",
+      "digest": "beef11c311a4b0f5be490d3071560c48f96db479310db5d135e477c139385202"
+    },
+    "infrastructure/local/telemetry/apm-go/main.go": {
+      "kind": "file",
+      "digest": "1db6a8d7b9349e6145a8dfdf538d55b217419047d22d66135e9501f286c25626"
+    },
+    "infrastructure/local/telemetry/apm-go/main_test.go": {
+      "kind": "file",
+      "digest": "c7ee4e96408508bcdee8dcf1c16b0e3dd98a581bea06fae4737aa635e1461896"
+    },
+    "infrastructure/local/telemetry/apm-java/src/main/java/demo/apm/Application.java": {
+      "kind": "file",
+      "digest": "c7e21cc9eadbaf1c9692c4265215a123a68df39dca50d6356f9343ed547523f1"
+    },
+    "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java": {
+      "kind": "file",
+      "digest": "140f157b8fe617ef6200005d8d1e9565f085ceee3b61f740c7ec299020df38a9"
+    },
+    ".sindri/workflows/WF-007/change.json": {
+      "kind": "file",
+      "digest": "58406287882d87a7f3a5315514fb8a7390d4a6f0cff40df0d26f6be83f162272"
+    },
+    ".sindri/workflows/WF-008/change.json": {
+      "kind": "file",
+      "digest": "3d3d8a1332b127105a61ed40f5db81b01253fbd2cb25a9e11a7244419adbb50d"
+    },
+    "backend/internal/adapters/inbound/http/logs.go": {
+      "kind": "file",
+      "digest": "e48afce66d3d164b25819fa406d06499912a840867e9595cc9541fb38488bb3e"
+    },
+    "backend/internal/adapters/inbound/http/logs_test.go": {
+      "kind": "file",
+      "digest": "576e94306b61f0af322925f136cc3c23d400d9a01272b1b504311dc83f0d8470"
+    },
+    "backend/internal/adapters/outbound/memory/log_store.go": {
+      "kind": "file",
+      "digest": "66a58cdfc082a8c698ec14ce7a8bdee52cfd331f33699d32e95cf34923bf37cd"
+    },
+    "backend/internal/adapters/outbound/memory/log_store_test.go": {
+      "kind": "file",
+      "digest": "128e567ed565409b5ec39f530230327fe770c2e972fec04063b5146e9ad90220"
+    },
+    "backend/internal/adapters/outbound/repocontract/log_store.go": {
+      "kind": "file",
+      "digest": "fb0a6f780392548e794ff7db0e3d0549b7f34761b35ac5e7e56b36947151f0f3"
+    },
+    "backend/internal/adapters/outbound/telemetry/log_store.go": {
+      "kind": "file",
+      "digest": "ad54e05d04be7f14ef684eabbc55381369599f925226d9785009baa991f73d7a"
+    },
+    "backend/internal/application/usecases/log_query.go": {
+      "kind": "file",
+      "digest": "c07c5fab3171fc8db565787d9130377e8460c92eae110a00e1dc7938548f19bc"
+    },
+    "backend/internal/application/usecases/log_query_test.go": {
+      "kind": "file",
+      "digest": "540460ece56606862f39b77bb2aa2386a504cc698388a3ff1c0695f7f3797e1d"
+    },
+    "backend/internal/domain/telemetry/log.go": {
+      "kind": "file",
+      "digest": "3dcfb0bc9aae6a1f427c54d2dffa5d3eb4b4d7ad7769fcb0313cc4581c736a4c"
+    },
+    "backend/internal/domain/telemetry/log_test.go": {
+      "kind": "file",
+      "digest": "5a48b65bd730ed9b52bc737243d7924adeaeb83a674380b56b2ac409437759fc"
+    },
+    "docs/adr/0018-centralized-logs.md": {
+      "kind": "file",
+      "digest": "38ec99bba8254e0b3c5062ff2f32691076684b7a1823742df581d1570660f10d"
+    },
+    "docs/operations/t017-ac-evidence.md": {
+      "kind": "file",
+      "digest": "c3c69b7dce5924dd1c7328c2eff608a87ea2f6562537bd5020b80e4a054a16a8"
+    },
+    "frontend/app/(console)/logs/page.tsx": {
+      "kind": "file",
+      "digest": "71d3b5801992831704e1dd941038cee23a67142ea53b41ab67d0f9699098052f"
+    },
+    "frontend/e2e/logs.spec.ts": {
+      "kind": "file",
+      "digest": "0265a12894b613e6fbf51ad7430419f39c17b2ea7bbe879c21545290123d1537"
+    },
+    "frontend/src/features/logs/LogExplorer.test.tsx": {
+      "kind": "file",
+      "digest": "1387f069275b4d1ab79d4cb89a3b4072cb44cebc62af20163dd416f9b4cf2b57"
+    },
+    "frontend/src/features/logs/LogExplorer.tsx": {
+      "kind": "file",
+      "digest": "524388d77262baa32e1c41b3ee6b41a292140b230cbefa8e57b7315fecac1dda"
+    },
+    "frontend/src/features/logs/hooks.ts": {
+      "kind": "file",
+      "digest": "e9eeb827b64c0148e5147ba244d5c27fa769d02bb56e1afea964bfdace0638fb"
+    },
+    "specs/017-t016-distributed-tracing-service/convergence.md": {
+      "kind": "file",
+      "digest": "592fdaabb283d6b9635d3a73357ff9a7003c70f37df0c5efe25ce027a5426d7b"
+    },
+    "specs/018-t017-centralized-log-management/acceptance.json": {
+      "kind": "file",
+      "digest": "bb080dc2510c713c3927be1fb2e00094a4f3afd4adef3c3c7da020b2b458ea1b"
+    },
+    "specs/018-t017-centralized-log-management/contracts/log-api.md": {
+      "kind": "file",
+      "digest": "75446c45cae04b482aae7197c537d1c86bb062330da21ebabe3f978387f3096e"
+    },
+    "specs/018-t017-centralized-log-management/data-model.md": {
+      "kind": "file",
+      "digest": "e51ff06a312871505299a85c90c7ea5dbd22b259aa45a0a8d9df18bb4b8db92e"
+    },
+    "specs/018-t017-centralized-log-management/evidence/FX-001.baseline.json": {
+      "kind": "file",
+      "digest": "fae722952314c59f36bc7111abfe73118a6d1021517c67dc5e4f044274855edf"
+    },
+    "specs/018-t017-centralized-log-management/evidence/FX-001.json": {
+      "kind": "file",
+      "digest": "a6ab2fe0466a6743b55badbefae1ccb1e6f17f7a44024cbae561b30352af9c32"
+    },
+    "specs/018-t017-centralized-log-management/evidence/WU-001.baseline.json": {
+      "kind": "file",
+      "digest": "5e8061a59fc82216d4421122e58785ae1908a773a13f6aa3262b5573f05c8d18"
+    },
+    "specs/018-t017-centralized-log-management/evidence/WU-001.json": {
+      "kind": "file",
+      "digest": "a15f120fd632e0bd2d05455152a5ea5a3f6e5a46c73ac801a76a291a8555ca69"
+    },
+    "specs/018-t017-centralized-log-management/evidence/WU-002.baseline.json": {
+      "kind": "file",
+      "digest": "6a65f4a7114226557c7d02067b9e17b58b1cfd0cc65f98b73968b667335f463e"
+    },
+    "specs/018-t017-centralized-log-management/evidence/WU-002.json": {
+      "kind": "file",
+      "digest": "3ed03d63b2cda99adc4ecc064a58055d3ba5657732cc95323a1228c1d63aa7bd"
+    },
+    "specs/018-t017-centralized-log-management/evidence/WU-003.baseline.json": {
+      "kind": "file",
+      "digest": "8ed5b6fbe33c9bd45577665fc217d6ae5bc85f2dd66c810f48ba361704345935"
+    },
+    "specs/018-t017-centralized-log-management/evidence/WU-003.json": {
+      "kind": "file",
+      "digest": "c2930a0e38b68301f1af2035da0ac7d35747c1e15ddaf4fe04a31166d5e420f5"
+    },
+    "specs/018-t017-centralized-log-management/plan.md": {
+      "kind": "file",
+      "digest": "ec7788366b45bd6f4862363a04a65593d110d779ebc5b64f506a6c3845544dcf"
+    },
+    "specs/018-t017-centralized-log-management/repairs.json": {
+      "kind": "file",
+      "digest": "30d5d6b60639c73b1b264f82b3bbc3d5148c3bd9ffad0307345bad23376fe668"
+    },
+    "specs/018-t017-centralized-log-management/review.md": {
+      "kind": "file",
+      "digest": "628b2315dceeb886982777353c7017236bc3b84650c8e06f7912c01631eb2734"
+    },
+    "specs/018-t017-centralized-log-management/scenarios.json": {
+      "kind": "file",
+      "digest": "5f986621bf7d7d47ccc2a232a5a7d12232a091e41c3ca7009c78c6fda0fdd3ea"
+    },
+    "specs/018-t017-centralized-log-management/spec.md": {
+      "kind": "file",
+      "digest": "776db5016203b64bb135af6f628d8655dab51dfb4011dbe09a38b9b6a217e26d"
+    },
+    "specs/018-t017-centralized-log-management/tasks.md": {
+      "kind": "file",
+      "digest": "221f60b46f17315c4b50d3eb2436502cf08084cf150b6e9fc21703d28e662b11"
+    },
+    "specs/018-t017-centralized-log-management/validation.md": {
+      "kind": "file",
+      "digest": "d522d3737805389a687949486169c8260fe7f6b7b334afd2bdc70ef2cde047de"
+    },
+    "specs/018-t017-centralized-log-management/work-units.json": {
+      "kind": "file",
+      "digest": "4401f33526f2fedfc94b7b89d33ad7bf6cf4846eb01f67b05c360e68736edd46"
+    }
+  }
+}

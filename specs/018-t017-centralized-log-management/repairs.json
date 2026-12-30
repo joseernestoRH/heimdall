@@ -1,0 +1,343 @@
+{
+  "schema_version": 1,
+  "repairs": [
+    {
+      "finding": "F-001",
+      "class": "in_scope",
+      "wu": "WU-003",
+      "requirement": "FR-008",
+      "acceptance": "Malicious log HTML is rendered as text",
+      "summary": "Log Explorer omits the environment filter required by FR-008 and US1",
+      "files": [
+        {
+          "path": "frontend/src/features/logs/LogExplorer.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/logs/LogExplorer.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/logs.spec.ts",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-001",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-002",
+      "class": "non_blocking",
+      "wu": "WU-003",
+      "requirement": "FR-008",
+      "acceptance": "A correlated log opens its T016 trace, and the trace can open its logs",
+      "summary": "Trace waterfall logs links always open the 1 hour window",
+      "files": [],
+      "id": "FX-002",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-003",
+      "class": "non_blocking",
+      "wu": "WU-003",
+      "requirement": "FR-010",
+      "acceptance": "The unified lab shows Java and Go logs of the Java-to-Go trace for owner-a only",
+      "summary": "Private-agent check cursors can make overview return 500; outside T017",
+      "files": [],
+      "id": "FX-003",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-004",
+      "class": "non_blocking",
+      "wu": "WU-003",
+      "requirement": "FR-010",
+      "acceptance": "The unified lab shows Java and Go logs of the Java-to-Go trace for owner-a only",
+      "summary": "Java lab producer reads the current span through shaded agent APIs",
+      "files": [],
+      "id": "FX-004",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-005",
+      "class": "in_scope",
+      "wu": "WU-003",
+      "requirement": "FR-008",
+      "acceptance": "Malicious log HTML is rendered as text",
+      "summary": "Log Explorer paging is implemented but not asserted in console tests",
+      "files": [
+        {
+          "path": "frontend/src/features/logs/LogExplorer.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/logs.spec.ts",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-005",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-006",
+      "class": "non_blocking",
+      "wu": "WU-002",
+      "requirement": "FR-004",
+      "acceptance": "A known log fixture filters and pages without duplicates under a fixed window",
+      "summary": "Backend log search fixtures write only Environment prod",
+      "files": [],
+      "id": "FX-006",
+      "status": "deferred",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "non_blocking"
+        }
+      ]
+    },
+    {
+      "finding": "F-007",
+      "class": "in_scope",
+      "wu": "WU-003",
+      "requirement": "FR-008",
+      "acceptance": "Malicious log HTML is rendered as text",
+      "summary": "Log Explorer Next recomputes from/to so the issued cursor is refused as an invalid log query",
+      "files": [
+        {
+          "path": "frontend/src/features/logs/hooks.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/logs/LogExplorer.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/logs/LogExplorer.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/logs.spec.ts",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-007",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-008",
+      "class": "in_scope",
+      "wu": "WU-003",
+      "requirement": "FR-008",
+      "acceptance": "Malicious log HTML is rendered as text",
+      "summary": "Owner switch after Next keeps a cursor bound to the previous owner and window",
+      "files": [
+        {
+          "path": "frontend/src/features/logs/LogExplorer.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/logs/LogExplorer.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/logs.spec.ts",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-008",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-009",
+      "class": "in_scope",
+      "wu": "WU-003",
+      "requirement": "FR-008",
+      "acceptance": "A correlated log opens its T016 trace, and the trace can open its logs",
+      "summary": "Logs of this trace updates the URL but leaves the unfiltered log list on screen",
+      "files": [
+        {
+          "path": "frontend/src/features/logs/LogExplorer.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/logs/LogExplorer.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/logs.spec.ts",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-009",
+      "status": "done",
+      "cycles": 1,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    },
+    {
+      "finding": "F-010",
+      "class": "in_scope",
+      "wu": "WU-003",
+      "requirement": "FR-008",
+      "acceptance": "A correlated log opens its T016 trace, and the trace can open its logs",
+      "summary": "Logs of this trace keeps leftover service and text filters from the previous search",
+      "files": [
+        {
+          "path": "frontend/src/features/logs/LogExplorer.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/logs/LogExplorer.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/logs.spec.ts",
+          "action": "modify"
+        }
+      ],
+      "id": "FX-010",
+      "status": "done",
+      "cycles": 0,
+      "history": [
+        {
+          "event": "recorded",
+          "class": "in_scope"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        }
+      ]
+    }
+  ]
+}

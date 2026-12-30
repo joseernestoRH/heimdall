@@ -1,8 +1,8 @@
 # Heimdall Engineering Handbook
 
-Canonical tutorials for every implemented Heimdall module (T001–T016) live in this file. T013, T014 and T015 are accepted. T016 is implemented on `feat/t016-tracing` and is not accepted. Planned T017–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
+Canonical tutorials for every implemented Heimdall module (T001–T017) live in this file. T013, T014, T015 and T016 are accepted. T016 was merged via PR #45 (`85a21b8`) and issue #29 is closed. T017 is in progress on `feat/t017-logs` and is not accepted. Planned T018–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
 
-## Index (T001–T016)
+## Index (T001–T017)
 
 | Task | Theme | Primary material |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ Canonical tutorials for every implemented Heimdall module (T001–T016) live in 
 | T014 | Application performance monitoring | This handbook, T014 modules; ADR-0015 |
 | T015 | Infrastructure monitoring | This handbook, T015 modules; ADR-0016 |
 | T016 | Distributed tracing and service maps | This handbook, T016 modules; ADR-0017 |
+| T017 | Centralized log management | This handbook, T017 modules; ADR-0018 |
 
 ## T001 — Hexagonal Go foundation
 
@@ -684,7 +685,7 @@ T015 was accepted and merged via [PR #42](https://github.com/joseernestoRH/heimd
 
 ## T016 — Distributed tracing and service maps
 
-T016 is implemented on `feat/t016-tracing` and is **not accepted**. Decisions are in [ADR-0017](../adr/0017-distributed-tracing.md). Evidence is in [t016-ac-evidence.md](../operations/t016-ac-evidence.md).
+T016 was accepted and merged via [PR #45](https://github.com/joseernestoRH/heimdall/pull/45) (`85a21b8`). [Issue #29](https://github.com/joseernestoRH/heimdall/issues/29) is closed. Decisions are in [ADR-0017](../adr/0017-distributed-tracing.md). Evidence is in [t016-ac-evidence.md](../operations/t016-ac-evidence.md).
 
 ### Module 1 — Hierarchy from stored parents
 
@@ -720,17 +721,42 @@ T016 is implemented on `feat/t016-tracing` and is **not accepted**. Decisions ar
 
 **Interview.** EN: Why keep the focused demos? They start faster and isolate one component, while the shared lab finds integration faults. ES: ¿Por qué conservar las demos independientes? Arrancan más rápido y aíslan un componente, mientras que el laboratorio compartido encuentra fallos de integración.
 
-## Planned topics (T017–T021) — not implemented
+## T017 — Centralized log management
+
+T017 is in progress on `feat/t017-logs` and is **not accepted**. Decisions are in [ADR-0018](../adr/0018-centralized-logs.md). Evidence is in [t017-ac-evidence.md](../operations/t017-ac-evidence.md).
+
+### Module 1 — Redact, then store severity
+
+**Problem.** Logs often carry credentials. A query-time redaction already persisted the secret. Severity cannot be invented from body text.
+
+**Decision.** Keep T013 OTLP ingest. Copy severity onto additive columns. Drop the existing sensitive attribute keys. Replace approved body and attribute-value fixtures with `[redacted]` before the store write. Historical rows stay readable and are not rewritten.
+
+**Java/Spring equivalent.** An OTLP log record with `severityText` and a body that never prints a password.
+
+**Solved exercise.** Send a log whose body contains `password=hunter2` over `/v1/logs`. The stored body is `password=[redacted]`.
+
+**Interview.** EN: Why redact before persistence? A later query cannot unwrite a stored secret. ES: ¿Por qué redactar antes de persistir? Una consulta posterior no puede deshacer un secreto ya guardado.
+
+### Module 2 — Bounded search and evidence-based correlation
+
+**Problem.** An unbounded log search or a guessed incident cause is not evidence.
+
+**Decision.** `GET /api/v1/logs` searches one owner window with optional service, environment, severity, trace, span and a substring. Pages hold at most 50 logs. A scan over 500,000 log rows is refused. A foreign trace id is the same 404 as a missing one. A shared service name does not correlate a log to an incident. The console keeps the issued `from`/`to` while paging, and it starts on the first page again when the window or the owner changes, because the cursor is bound to that owner, window and filters. A later correlated logs URL applies that URL as the search, including empty leftover service, environment, severity and text filters.
+
+**Solved exercise.** Open Logs, find a Java-to-Go log, open its trace, then open the logs of that trace. Confirm owner-b cannot read those logs.
+
+**Interview.** EN: Why is the text filter a substring? The issue forbids an arbitrary query language. ES: ¿Por qué el filtro de texto es una subcadena? El issue prohíbe un lenguaje de consulta arbitrario.
+
+## Planned topics (T018–T021) — not implemented
 
 | Task | Planned theme (mark as planned until authorized) |
 | --- | --- |
-| T017 | Centralized log management — **planned** |
 | T018 | SLO / SLA / error budgets — **planned** |
 | T019 | Browser / RUM — **planned** |
 | T020 | (see roadmap) — **planned** |
 | T021 | (see roadmap) — **planned** |
 
-See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement later tasks in a T016 branch.
+See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement later tasks in a T017 branch.
 
 ## Code examples (T011)
 

@@ -26,7 +26,7 @@ export default defineConfig({
   projects: [
     {
       name: "e2e",
-      testMatch: /(?:console|apm|infra)\.spec\.ts/,
+      testMatch: /(?:console|apm|infra|logs)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
     },
     {

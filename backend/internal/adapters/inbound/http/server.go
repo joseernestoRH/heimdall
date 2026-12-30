@@ -32,6 +32,7 @@ type Server struct {
 	secrets    *SecretsAPI
 	telemetry  *TelemetryAPI
 	apm        *usecases.APMQuery
+	logs       *usecases.LogQuery
 	infra      *usecases.InfraQuery
 	auth       AuthDeps
 	limiter    *TokenBucket
@@ -45,6 +46,7 @@ type ServerOptions struct {
 	Secrets        *SecretsAPI
 	Telemetry      *TelemetryAPI
 	APM            *usecases.APMQuery
+	Logs           *usecases.LogQuery
 	Infra          *usecases.InfraQuery
 }
 
@@ -73,6 +75,7 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 		s.secrets = o.Secrets
 		s.telemetry = o.Telemetry
 		s.apm = o.APM
+		s.logs = o.Logs
 		s.infra = o.Infra
 	}
 	// Local and test servers start ready. When HEIMDALL_MIGRATION_REQUIRED=true
@@ -125,6 +128,9 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 	if s.infra != nil {
 		mux.Handle("/api/v1/infra/resources", s.protect(s.handleInfraList, identity.ActionRead, identity.ActionRead))
 		mux.Handle("/api/v1/infra/resources/{id}", s.protect(s.handleInfraDetail, identity.ActionRead, identity.ActionRead))
+	}
+	if s.logs != nil {
+		mux.Handle("/api/v1/logs", s.protect(s.handleLogs, identity.ActionRead, identity.ActionRead))
 	}
 	if s.apm != nil {
 		mux.Handle("/api/v1/apm/services", s.protect(s.handleAPMServices, identity.ActionRead, identity.ActionRead))

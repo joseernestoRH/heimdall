@@ -4,7 +4,7 @@ Reproducible local laboratory with **real HTTP probes**, fault injection, webhoo
 
 ## Unified lab
 
-[Issue #43](https://github.com/joseernestoRH/heimdall/issues/43). One command starts every module delivered through T015, plus the T016 trace search and service map, behind one console, one API and one Keycloak sign-in. `infrastructure/local/docker-compose.unified.yml` extends the Demo Lab described below with ClickHouse, an enrolled agent and the producers of the focused demos. The other sections of this guide still apply. T016 is not accepted.
+[Issue #43](https://github.com/joseernestoRH/heimdall/issues/43). One command starts every module delivered through T016, plus the T017 log explorer, behind one console, one API and one Keycloak sign-in. `infrastructure/local/docker-compose.unified.yml` extends the Demo Lab described below with ClickHouse, an enrolled agent and the producers of the focused demos. The other sections of this guide still apply. T016 was accepted via PR #45. T017 is not accepted.
 
 ### Prerequisites
 
@@ -39,6 +39,7 @@ All examples belong to owner-a. owner-b keeps only `Demo: Owner-B Only`.
 | Synthetic checks | `Lab: Synthetic inventory` | Measured: a real `http_assert` check on the fixture's JSON. |
 | Private agents | `lab-agent`, `Lab: Private service` | Measured: an enrolled agent probes a private echo service over the real mTLS channel. |
 | APM | `apm-java`, `apm-go` | Measured from synthetic traffic: the real Java and Go producers receive at most one request per second in total, their failures are simulated, and Java `/pay` calls Go `/ok` on loopback so the Java agent sends W3C trace context and the Go producer extracts it. |
+| Logs | `java pay completed`, `go ok served` | Measured: the same producers post synthetic OTLP logs on that Java-to-Go trace, plus one uncorrelated log each. |
 | Infrastructure host | `demo-host` | Measured by the real collector on the Docker host. |
 | Infrastructure cluster | `web`, `db`, `cache`, `legacy` | Synthetic cluster data served by the fixture and collected by the real collector. |
 | Constrained workload | `burner` | Measured cgroup usage of the fixture container, limited to 0.5 CPU and 128 MiB. |
@@ -78,7 +79,7 @@ Each later module adds its example to this same lab:
 4. Add a bounded wait in `start`, a row in `status`, a check in `lab_check.py` for owner-a and owner-b, and a step in `frontend/e2e/unified-lab.spec.ts`.
 5. Record the origin of the data in the table above.
 
-T016 reused the existing producers: Java `/pay` calls Go `/ok` on loopback and the traffic loop is unchanged. Likely later attachment points: T017 can enable the log exporter, which is off today; T018 can seed objectives over the existing monitors and services; T019 needs the ingestion path that task approves, because OTLP stays private; T020 can build on the open incident; T021 can extend the owner-a and owner-b fixtures.
+T016 reused the existing producers: Java `/pay` calls Go `/ok` on loopback and the traffic loop is unchanged. T017 reuses those producers to emit correlated Java and Go logs on that trace, plus one uncorrelated log, over loopback OTLP. The Java agent log exporter stays off; the producers post the synthetic log records themselves. Likely later attachment points: T018 can seed objectives over the existing monitors and services; T019 needs the ingestion path that task approves, because OTLP stays private; T020 can build on the open incident; T021 can extend the owner-a and owner-b fixtures.
 
 ## Start
 
@@ -233,7 +234,7 @@ A separate Compose project, independent of the Demo Lab profile: one API with in
 cd frontend && HEIMDALL_API_PROXY=http://127.0.0.1:18090 npm run dev
 ```
 
-The script needs Docker and `python3`. It creates a short-lived ingest token that it neither prints nor writes to a file. The services share the API network namespace, so OTLP stays on loopback and no ingest port is published. The only published port is `127.0.0.1:18090`, which forwards to the query API and accepts the development owner header: use it only on a developer machine. The demo sends no logs.
+The script needs Docker and `python3`. It creates a short-lived ingest token that it neither prints nor writes to a file. The services share the API network namespace, so OTLP stays on loopback and no ingest port is published. The only published port is `127.0.0.1:18090`, which forwards to the query API and accepts the development owner header: use it only on a developer machine. The focused APM demo still leaves the Java log exporter off. The unified lab producers emit synthetic OTLP logs.
 
 ## Infrastructure demo (T015)
 

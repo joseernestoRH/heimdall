@@ -165,6 +165,7 @@ func run() error {
 	var secretsAPI *httpserver.SecretsAPI
 	var telemetryAPI *httpserver.TelemetryAPI
 	var apmQuery *usecases.APMQuery
+	var logQuery *usecases.LogQuery
 	var infraQuery *usecases.InfraQuery
 	agents, err := newAgentStack(rootCtx, cfg, monitorsRepo, checksRepo, logger)
 	if err != nil {
@@ -214,6 +215,12 @@ func run() error {
 			if apmStore, ok := store.(ports.APMStore); ok {
 				apmQuery = usecases.NewAPMQuery(apmStore)
 			}
+			if logStore, ok := store.(ports.LogStore); ok {
+				logQuery = usecases.NewLogQuery(logStore)
+				if apmQuery != nil {
+					logQuery = logQuery.WithGate(apmQuery.Gate())
+				}
+			}
 			if infraStore, ok := store.(ports.InfraStore); ok {
 				infraQuery = usecases.NewInfraQuery(infraStore)
 			}
@@ -247,6 +254,7 @@ func run() error {
 		RateLimitRPS:   cfg.RateLimitRPS,
 		RateLimitBurst: cfg.RateLimitBurst,
 		APM:            apmQuery,
+		Logs:           logQuery,
 		Infra:          infraQuery,
 		Agents:         agentsAPI,
 		Secrets:        secretsAPI,

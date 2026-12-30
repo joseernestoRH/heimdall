@@ -81,6 +81,10 @@ type recordRow struct {
 	InfraName      string            `json:"infra_name,omitempty"`
 	InfraInstance  string            `json:"infra_instance,omitempty"`
 	InfraLabels    map[string]string `json:"infra_labels,omitempty"`
+
+	SeverityText   string `json:"severity_text,omitempty"`
+	SeverityNumber int32  `json:"severity_number,omitempty"`
+	BodyTruncated  bool   `json:"body_truncated,omitempty"`
 }
 
 // apmSchema adds the APM columns. Each has a default, so a process without this
@@ -110,6 +114,11 @@ const apmSchema = `ALTER TABLE heimdall.telemetry_records
 	ADD COLUMN IF NOT EXISTS exception_stacks Array(String),
 	ADD INDEX IF NOT EXISTS idx_ts ts TYPE minmax GRANULARITY 1,
 	ADD INDEX IF NOT EXISTS idx_body body TYPE set(100) GRANULARITY 4`
+
+const logSchema = `ALTER TABLE heimdall.telemetry_records
+	ADD COLUMN IF NOT EXISTS severity_text LowCardinality(String),
+	ADD COLUMN IF NOT EXISTS severity_number Int32,
+	ADD COLUMN IF NOT EXISTS body_truncated Bool`
 
 // Open constructs a ClickHouse telemetry store.
 func Open(cfg Config) (*Store, error) {
@@ -170,6 +179,9 @@ func (s *Store) EnsureSchema(ctx context.Context) error {
 	if _, err := s.query(ctx, infraSchema, nil); err != nil {
 		return err
 	}
+	if _, err := s.query(ctx, logSchema, nil); err != nil {
+		return err
+	}
 	_, err := s.query(ctx, `ALTER TABLE heimdall.telemetry_records MODIFY TTL `+ttl, nil)
 	return err
 }
@@ -225,6 +237,7 @@ func (s *Store) WriteBatch(ctx context.Context, recs []ports.Record) error {
 			TraceID: rec.TraceID, SpanID: rec.SpanID, Timestamp: rec.Timestamp.UTC().Format("2006-01-02 15:04:05.000000000"),
 			Attributes: rec.Attributes, Body: rec.Body, BatchID: rec.BatchID,
 			ServiceNamespace: rec.ServiceNamespace, Environment: rec.Environment, Sanitized: rec.Sanitized,
+			SeverityText: rec.SeverityText, SeverityNumber: rec.SeverityNumber, BodyTruncated: rec.BodyTruncated,
 		}
 		if m := rec.Metric; m != nil {
 			row.SeriesID, row.SourceID, row.MetricType = m.SeriesID, m.SourceID, m.Type
@@ -309,7 +322,7 @@ func (s *Store) ListSignals(ctx context.Context, ownerID, traceID string, limit 
 	if limit <= 0 {
 		limit = 1000
 	}
-	return s.selectRecords(ctx, `SELECT owner_id, signal, service_name, trace_id, span_id, ts, attributes, body, metric_value
+	return s.selectRecords(ctx, `SELECT owner_id, signal, service_name, trace_id, span_id, ts, attributes, body, metric_value, severity_text, severity_number, body_truncated
 		FROM heimdall.telemetry_records
 		WHERE owner_id = {owner:String} AND trace_id = {trace:String} AND signal != 'span'
 		ORDER BY ts
@@ -376,6 +389,7 @@ func (s *Store) selectRecords(ctx context.Context, query string, params map[stri
 		rec := ports.Record{
 			OwnerID: row.OwnerID, Signal: row.Signal, ServiceName: row.ServiceName,
 			TraceID: row.TraceID, SpanID: row.SpanID, Timestamp: ts, Attributes: row.Attributes, Body: row.Body,
+			SeverityText: row.SeverityText, SeverityNumber: row.SeverityNumber, BodyTruncated: row.BodyTruncated,
 		}
 		if row.MetricValue != nil {
 			rec.MetricValue = *row.MetricValue

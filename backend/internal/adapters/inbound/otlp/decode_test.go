@@ -16,9 +16,11 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
 
+	collogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonv1 "go.opentelemetry.io/proto/otlp/common/v1"
+	logsv1 "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricsv1 "go.opentelemetry.io/proto/otlp/metrics/v1"
 	resourcev1 "go.opentelemetry.io/proto/otlp/resource/v1"
 	tracev1 "go.opentelemetry.io/proto/otlp/trace/v1"
@@ -429,5 +431,27 @@ func TestDecodeMetricsRefusalCostsLittleMoreThanParsing(t *testing.T) {
 				t.Fatalf("decoding allocated %d bytes, parsing %d", decoded, parsed)
 			}
 		})
+	}
+}
+
+func TestDecodeLogsCopiesSeverity(t *testing.T) {
+	jsonBody := []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"1766750400000000000","severityText":"ERROR","severityNumber":17,"body":{"stringValue":"failed"}}]}]}]}`)
+	got, err := decodeLogs("application/json", jsonBody, defaultDecodeLimits())
+	if err != nil || len(got) != 1 || got[0].SeverityText != "ERROR" || got[0].SeverityNumber != 17 {
+		t.Fatalf("json logs=%#v err=%v", got, err)
+	}
+	req := &collogs.ExportLogsServiceRequest{ResourceLogs: []*logsv1.ResourceLogs{{
+		Resource: &resourcev1.Resource{Attributes: []*commonv1.KeyValue{stringKV("service.name", "checkout")}},
+		ScopeLogs: []*logsv1.ScopeLogs{{LogRecords: []*logsv1.LogRecord{{
+			TimeUnixNano: 1766750400000000000, SeverityText: "WARN", SeverityNumber: logsv1.SeverityNumber_SEVERITY_NUMBER_WARN, Body: &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: "slow"}},
+		}}}},
+	}}}
+	raw, err := proto.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = decodeLogs("application/x-protobuf", raw, defaultDecodeLimits())
+	if err != nil || len(got) != 1 || got[0].SeverityText != "WARN" || got[0].SeverityNumber != 13 {
+		t.Fatalf("protobuf logs=%#v err=%v", got, err)
 	}
 }

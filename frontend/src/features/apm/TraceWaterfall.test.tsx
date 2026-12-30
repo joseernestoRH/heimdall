@@ -44,5 +44,7 @@ describe("TraceWaterfall", () => {
     await user.click(screen.getByRole("button", { name: "GET /ok" }));
     expect(screen.getByText("The parent span is not stored. No parent was inferred.")).toBeInTheDocument();
     expect(screen.getByText("This span starts before its parent. Durations stay those of each span.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Logs of this trace" })).toHaveAttribute("href", "/logs?window=1h&traceId=trace-2");
+    expect(screen.getByRole("link", { name: "Logs of this span" })).toHaveAttribute("href", "/logs?window=1h&traceId=trace-2&spanId=s9");
   });
 });

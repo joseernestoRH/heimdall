@@ -1,6 +1,9 @@
 package telemetry
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRedactRemovesSensitiveAttributes(t *testing.T) {
 	in := map[string]string{
@@ -28,5 +31,18 @@ func TestRedactIsCaseInsensitive(t *testing.T) {
 	out := Redact(map[string]string{"Authorization": "secret", "SET-COOKIE": "a=b"})
 	if len(out) != 0 {
 		t.Fatalf("out=%v", out)
+	}
+}
+
+func TestRedactPackageRemovesLogSecretFixtures(t *testing.T) {
+	in := `login password=hunter2 token: abc123 Authorization: Bearer secret-token cookie=sid=abc api-key=xyz`
+	out := RedactLogText(in)
+	for _, secret := range []string{"hunter2", "abc123", "secret-token", "sid=abc", "xyz"} {
+		if strings.Contains(out, secret) {
+			t.Fatalf("secret %q still present: %q", secret, out)
+		}
+	}
+	if !strings.Contains(out, "[redacted]") {
+		t.Fatalf("missing redaction mark: %q", out)
 	}
 }

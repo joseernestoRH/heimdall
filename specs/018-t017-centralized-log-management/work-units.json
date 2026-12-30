@@ -1,0 +1,444 @@
+{
+  "work_units": [
+    {
+      "id": "WU-001",
+      "title": "Ingest, redaction and storage",
+      "module": "backend",
+      "tasks": [
+        "T001",
+        "T002",
+        "T003",
+        "T004",
+        "T005",
+        "T006"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "FR-003",
+        "FR-009",
+        "NFR-006",
+        "NFR-007",
+        "NFR-008"
+      ],
+      "depends_on": [],
+      "files": [
+        {
+          "path": "backend/internal/domain/telemetry/log.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/log_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/redact.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/redact_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/ports/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/telemetry_ingest_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/decode_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/grpc_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Keep T013 ingest budgets, authentication and retention",
+        "Do not rewrite historical rows"
+      ],
+      "acceptance": [
+        "OTLP HTTP and gRPC logs store severity",
+        "A secret fixture is absent from the persisted body and attributes",
+        "Historical rows without severity stay readable",
+        "Retention still expires telemetry outside the configured window"
+      ],
+      "tests": [
+        "backend/internal/domain/telemetry/log_test.go",
+        "backend/internal/domain/telemetry/redact_test.go",
+        "backend/internal/application/usecases/telemetry_ingest_test.go",
+        "backend/internal/adapters/inbound/otlp/decode_test.go",
+        "backend/internal/adapters/inbound/otlp/http_test.go",
+        "backend/internal/adapters/inbound/otlp/grpc_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-002",
+      "title": "Queries, security and correlation",
+      "module": "backend",
+      "tasks": [
+        "T007",
+        "T008",
+        "T009",
+        "T010",
+        "T011",
+        "T012",
+        "T013",
+        "T014"
+      ],
+      "requirements": [
+        "FR-004",
+        "FR-005",
+        "FR-006",
+        "FR-007",
+        "FR-009",
+        "FR-011",
+        "NFR-001",
+        "NFR-002",
+        "NFR-003",
+        "NFR-004",
+        "NFR-005",
+        "NFR-006",
+        "NFR-009"
+      ],
+      "depends_on": [
+        "WU-001"
+      ],
+      "files": [
+        {
+          "path": "backend/internal/domain/telemetry/log.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/domain/telemetry/log_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/ports/telemetry.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/repocontract/log_store.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/log_store.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/memory/log_store_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/log_store.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/log_query.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/log_query_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/logs.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/logs_test.go",
+          "action": "create"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/http/server.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/adapters/inbound/otlp/http_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/cmd/heimdall/main.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/api/openapi.yaml",
+          "action": "modify"
+        },
+        {
+          "path": "docs/adr/0018-centralized-logs.md",
+          "action": "create"
+        },
+        {
+          "path": "docs/operations/t017-ac-evidence.md",
+          "action": "create"
+        }
+      ],
+      "subtasks": [
+        "Keep GET /telemetry/traces/{traceId}/signals unchanged",
+        "Share the 4-query in-flight slot with APM",
+        "Measure search; lower a limit if the 5 s deadline is missed"
+      ],
+      "acceptance": [
+        "A known log fixture filters and pages without duplicates under a fixed window",
+        "A foreign trace id returns the same 404 as a missing one",
+        "An ingest credential is refused on log query",
+        "A broad query is refused and says so"
+      ],
+      "tests": [
+        "backend/internal/domain/telemetry/log_test.go",
+        "backend/internal/application/usecases/log_query_test.go",
+        "backend/internal/adapters/inbound/http/logs_test.go",
+        "backend/internal/adapters/outbound/memory/log_store_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+        "backend/internal/adapters/inbound/otlp/http_test.go"
+      ],
+      "status": "done"
+    },
+    {
+      "id": "WU-003",
+      "title": "Frontend, laboratory and documentation",
+      "module": "frontend",
+      "tasks": [
+        "T015",
+        "T016",
+        "T017",
+        "T018",
+        "T019",
+        "T020",
+        "T021",
+        "T022"
+      ],
+      "requirements": [
+        "FR-006",
+        "FR-007",
+        "FR-008",
+        "FR-010",
+        "FR-011",
+        "FR-012",
+        "NFR-007"
+      ],
+      "depends_on": [
+        "WU-002"
+      ],
+      "files": [
+        {
+          "path": "frontend/src/api/schemas.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/client.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/api/queryKeys.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/logs/LogExplorer.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/logs/LogExplorer.test.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/features/logs/hooks.ts",
+          "action": "create"
+        },
+        {
+          "path": "frontend/app/(console)/logs/page.tsx",
+          "action": "create"
+        },
+        {
+          "path": "frontend/src/components/layout/AppShell.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/TraceWaterfall.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/src/features/apm/TraceWaterfall.test.tsx",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/logs.spec.ts",
+          "action": "create"
+        },
+        {
+          "path": "frontend/playwright.config.ts",
+          "action": "modify"
+        },
+        {
+          "path": "frontend/e2e/unified-lab.spec.ts",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-java/src/main/java/demo/apm/Application.java",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-go/main.go",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/telemetry/apm-go/main_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/demo/lab.py",
+          "action": "modify"
+        },
+        {
+          "path": "infrastructure/local/demo/lab_check.py",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/infraprofile/unified_lab_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/roadmap.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/governance/ordered-backlog.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/demo-lab.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/known-limitations.md",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t017-ac-evidence.md",
+          "action": "modify"
+        }
+      ],
+      "subtasks": [
+        "Render producer text as text",
+        "Do not claim that a log caused an incident",
+        "Reuse the Unified Demo Lab; do not publish ingest ports"
+      ],
+      "acceptance": [
+        "Malicious log HTML is rendered as text",
+        "A correlated log opens its T016 trace, and the trace can open its logs",
+        "The unified lab shows Java and Go logs of the Java-to-Go trace for owner-a only",
+        "Roadmap and backlog record T016 acceptance"
+      ],
+      "tests": [
+        "frontend/src/features/logs/LogExplorer.test.tsx",
+        "frontend/src/features/apm/TraceWaterfall.test.tsx",
+        "frontend/e2e/logs.spec.ts",
+        "frontend/e2e/unified-lab.spec.ts",
+        "backend/internal/infraprofile/unified_lab_test.go"
+      ],
+      "status": "done"
+    }
+  ],
+  "approval": {
+    "at": "2026-12-30T17:42:14+00:00",
+    "digest": "f890ec3560b1db61fc75cd40a50f4187378398659ae84c984e91b2581c2990c9",
+    "contract": "8219475d7566ab9ede26d364a828d564a3ec8a8b9248bf825d56f1588639be77",
+    "contract_version": 2,
+    "scenarios": [
+      "**Given** known structured logs, **When** the operator filters by time, service, environment, severity and text, **Then** only matching logs of that owner are returned.",
+      "**Given** a fixed window and more matching logs than one page, **When** the operator pages with the returned cursor, **Then** every matching log appears once and the order stays the same if the query is repeated.",
+      "**Given** two logs with the same timestamp, **When** they are listed, **Then** the order is timestamp, then the stable log identity.",
+      "**Given** a late log whose timestamp belongs to the window, **When** the operator repeats the same window without a cursor, **Then** that log appears. A page already issued does not rewrite its earlier items.",
+      "**Given** an invalid cursor, a cursor of another owner, or a cursor of another window, **When** the search runs, **Then** the query is refused and no page is returned.",
+      "**Given** a window that would scan more rows than the limit, **When** the search runs, **Then** the query is refused as too broad, or the page is returned with explicit truncation when the approved plan records that rule. The response never looks complete when it is not.",
+      "**Given** a viewer of the owner, **When** the viewer searches, **Then** the read succeeds. An ingest credential is refused.",
+      "**Given** a log body or attribute that contains a secret fixture covered by the approved redaction policy, **When** the log is ingested over OTLP HTTP or gRPC, **Then** the stored body and attributes do not contain that secret.",
+      "**Given** a sensitive attribute key such as `authorization`, `cookie`, `password`, `secret` or `token`, **When** the log is ingested, **Then** that attribute is absent from storage and from every later query.",
+      "**Given** a log stored before this policy, **When** it is queried, **Then** the historical row is not rewritten. Retention later removes it.",
+      "**Given** ingest logs of Heimdall itself, **When** a log is accepted or refused, **Then** those process logs record path and status only.",
+      "**Given** a stored log with a trace id of the same owner, **When** the operator opens the log, **Then** the console offers the T016 trace detail for that trace id.",
+      "**Given** a stored log with a trace id and a span id, **When** the operator opens the T016 trace, **Then** the console can list the logs of that trace, and of that span when the span id is present.",
+      "**Given** a log with no trace id, **When** it is listed, **Then** it remains searchable and offers no trace link.",
+      "**Given** a trace id that belongs to another owner, **When** the operator follows a log link or requests that trace, **Then** the response is the same 404 as a missing trace, and the other owner's logs are absent.",
+      "**Given** an incident that stores a monitor id and no trace id or log id, **When** a log of the same service is shown, **Then** the console does not claim that the log caused the incident. A labelled navigation to the incident list MAY remain.",
+      "**Given** a stored identifier that already ties a log or a trace to one incident of the same owner, **When** that evidence is present, **Then** the console MAY open that incident. Without that identifier, no incident correlation is shown.",
+      "**Given** a log body or attribute that contains HTML or script text, **When** the explorer renders it, **Then** the text is shown as text and is not executed.",
+      "**Given** the existing console, **When** the operator opens Logs, **Then** the explorer uses the same owner session, time window and navigation shell.",
+      "**Given** a 7-day window, **When** the explorer opens, **Then** it reports that logs cover at most 24 hours, matching the APM window rule unless the plan records a different measured limit.",
+      "**Given** a started unified lab, **When** owner-a searches logs, **Then** at least one Java log and one Go log share the stored Java-to-Go trace id.",
+      "**Given** that correlated log, **When** the console opens it, **Then** the operator can open the matching T016 trace.",
+      "**Given** owner-b, **When** owner-b searches logs or opens that trace id, **Then** owner-a's logs and trace are not returned.",
+      "**Given** the focused APM, telemetry and infrastructure demos, **When** their existing checks run, **Then** they still pass."
+    ],
+    "requirements": [
+      "FR-001",
+      "FR-002",
+      "FR-003",
+      "FR-004",
+      "FR-005",
+      "FR-006",
+      "FR-007",
+      "FR-008",
+      "FR-009",
+      "FR-010",
+      "FR-011",
+      "FR-012",
+      "NFR-001",
+      "NFR-002",
+      "NFR-003",
+      "NFR-004",
+      "NFR-005",
+      "NFR-006",
+      "NFR-007",
+      "NFR-008",
+      "NFR-009"
+    ],
+    "branch": "feat/t017-logs"
+  }
+}

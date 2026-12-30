@@ -1,0 +1,136 @@
+{
+  "changed": [
+    "backend/internal/adapters/inbound/otlp/decode.go",
+    "backend/internal/adapters/inbound/otlp/decode_test.go",
+    "backend/internal/adapters/inbound/otlp/grpc_test.go",
+    "backend/internal/adapters/inbound/otlp/http_test.go",
+    "backend/internal/adapters/outbound/memory/telemetry_repository.go",
+    "backend/internal/adapters/outbound/telemetry/store.go",
+    "backend/internal/adapters/outbound/telemetry/store_integration_test.go",
+    "backend/internal/application/ports/telemetry.go",
+    "backend/internal/application/usecases/telemetry_ingest.go",
+    "backend/internal/application/usecases/telemetry_ingest_test.go",
+    "backend/internal/domain/telemetry/redact.go",
+    "backend/internal/domain/telemetry/redact_test.go",
+    ".sindri/workflows/WF-007/change.json",
+    ".sindri/workflows/WF-008/change.json",
+    "backend/internal/domain/telemetry/log.go",
+    "backend/internal/domain/telemetry/log_test.go",
+    "specs/017-t016-distributed-tracing-service/convergence.md",
+    "specs/018-t017-centralized-log-management/contracts/log-api.md",
+    "specs/018-t017-centralized-log-management/data-model.md",
+    "specs/018-t017-centralized-log-management/evidence/WU-001.baseline.json",
+    "specs/018-t017-centralized-log-management/evidence/WU-001.json",
+    "specs/018-t017-centralized-log-management/plan.md",
+    "specs/018-t017-centralized-log-management/scenarios.json",
+    "specs/018-t017-centralized-log-management/spec.md",
+    "specs/018-t017-centralized-log-management/tasks.md",
+    "specs/018-t017-centralized-log-management/work-units.json"
+  ],
+  "state": {
+    "backend/internal/adapters/inbound/otlp/decode.go": {
+      "kind": "file",
+      "digest": "33908664126b73a065ea294f3edeec4986e77dbd5de058c07dadcf31d9740d65"
+    },
+    "backend/internal/adapters/inbound/otlp/decode_test.go": {
+      "kind": "file",
+      "digest": "2e52baec776f959d867dc893e6c2b7741ba63131581b705cd287befea627d777"
+    },
+    "backend/internal/adapters/inbound/otlp/grpc_test.go": {
+      "kind": "file",
+      "digest": "e2f105d9272c34219f8ebeb24948191ad6405b589ee19b973ede000ad9ddcc1e"
+    },
+    "backend/internal/adapters/inbound/otlp/http_test.go": {
+      "kind": "file",
+      "digest": "8cb8ebb72fcb78d6627038c07790d70c1485389d6592fa04468267be9424efb6"
+    },
+    "backend/internal/adapters/outbound/memory/telemetry_repository.go": {
+      "kind": "file",
+      "digest": "4db0e8f1f610c77a0d1b08f077cda12fee31e7ea2c905cffbae5633dbba6fd32"
+    },
+    "backend/internal/adapters/outbound/telemetry/store.go": {
+      "kind": "file",
+      "digest": "0b5238e9182f6ea0c6c9ca1fabd02db3a5a15c1aaa366b00d735880f32d40a31"
+    },
+    "backend/internal/adapters/outbound/telemetry/store_integration_test.go": {
+      "kind": "file",
+      "digest": "e20d95b574eba6caa94df01aaf356d4a5a7bee586bde59128fe3b8aec1953d9e"
+    },
+    "backend/internal/application/ports/telemetry.go": {
+      "kind": "file",
+      "digest": "66c2fbf78464f2d1a231e099cee5f3e70f28b4e3b15d0e19019ea60bf1e461aa"
+    },
+    "backend/internal/application/usecases/telemetry_ingest.go": {
+      "kind": "file",
+      "digest": "38af4ed13cb2cf8938982e6c32cc02ec8c6d533e998d82c9907535fb06e01a5d"
+    },
+    "backend/internal/application/usecases/telemetry_ingest_test.go": {
+      "kind": "file",
+      "digest": "0297c884c023d422cb36b88889d740f9069c110d29cdaaa87a390fa9ad8dba4f"
+    },
+    "backend/internal/domain/telemetry/redact.go": {
+      "kind": "file",
+      "digest": "222fd7487b981e1eda3ab3d02749db63af40613b06034862add72757c1e07592"
+    },
+    "backend/internal/domain/telemetry/redact_test.go": {
+      "kind": "file",
+      "digest": "2900d44afc8856073eb0c1945f96978ec2ad788180c30b0069b9a7a270a3b2d9"
+    },
+    ".sindri/workflows/WF-007/change.json": {
+      "kind": "file",
+      "digest": "58406287882d87a7f3a5315514fb8a7390d4a6f0cff40df0d26f6be83f162272"
+    },
+    ".sindri/workflows/WF-008/change.json": {
+      "kind": "file",
+      "digest": "3d3d8a1332b127105a61ed40f5db81b01253fbd2cb25a9e11a7244419adbb50d"
+    },
+    "backend/internal/domain/telemetry/log.go": {
+      "kind": "file",
+      "digest": "532352ed060a6c53331e889d1c3c99eca9542dcab7e87b383964c54c423728bf"
+    },
+    "backend/internal/domain/telemetry/log_test.go": {
+      "kind": "file",
+      "digest": "67cf7ea26ce4e77b663982df3074ab0b04306010be1fe22e43351a61f2f7bc7e"
+    },
+    "specs/017-t016-distributed-tracing-service/convergence.md": {
+      "kind": "file",
+      "digest": "592fdaabb283d6b9635d3a73357ff9a7003c70f37df0c5efe25ce027a5426d7b"
+    },
+    "specs/018-t017-centralized-log-management/contracts/log-api.md": {
+      "kind": "file",
+      "digest": "75446c45cae04b482aae7197c537d1c86bb062330da21ebabe3f978387f3096e"
+    },
+    "specs/018-t017-centralized-log-management/data-model.md": {
+      "kind": "file",
+      "digest": "e51ff06a312871505299a85c90c7ea5dbd22b259aa45a0a8d9df18bb4b8db92e"
+    },
+    "specs/018-t017-centralized-log-management/evidence/WU-001.baseline.json": {
+      "kind": "file",
+      "digest": "5e8061a59fc82216d4421122e58785ae1908a773a13f6aa3262b5573f05c8d18"
+    },
+    "specs/018-t017-centralized-log-management/evidence/WU-001.json": {
+      "kind": "file",
+      "digest": "491a5060a1180956f012979cdc22283bb7e6de35d202fe7cfa55183d0a540f62"
+    },
+    "specs/018-t017-centralized-log-management/plan.md": {
+      "kind": "file",
+      "digest": "ec7788366b45bd6f4862363a04a65593d110d779ebc5b64f506a6c3845544dcf"
+    },
+    "specs/018-t017-centralized-log-management/scenarios.json": {
+      "kind": "file",
+      "digest": "5c3b9b1439af7b5206a9ff1fe3cd42c097a587e998102cc8669ebc62588c40d1"
+    },
+    "specs/018-t017-centralized-log-management/spec.md": {
+      "kind": "file",
+      "digest": "776db5016203b64bb135af6f628d8655dab51dfb4011dbe09a38b9b6a217e26d"
+    },
+    "specs/018-t017-centralized-log-management/tasks.md": {
+      "kind": "file",
+      "digest": "bfd5ccac0116dc0f925a3948d5fe834232a394cdd925262e44be0a2a3fbc6d4c"
+    },
+    "specs/018-t017-centralized-log-management/work-units.json": {
+      "kind": "file",
+      "digest": "3981cb6ceff8acd9279e3a0b18818e3e1c87cbe9b4d14c4933dc3b42cc5b88a3"
+    }
+  }
+}

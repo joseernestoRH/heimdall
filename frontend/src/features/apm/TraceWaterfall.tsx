@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import type { ApmTrace } from "@/api/schemas";
+import { withWindow } from "@/lib/timeWindow";
 import { EmptyState, ErrorState, PanelSkeleton } from "@/components/states/States";
 import { formatUtc } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -96,6 +98,19 @@ export function TraceWaterfall({ traceId }: { traceId: string }) {
         Waterfall of trace <span className="font-mono">{traceId}</span>. Coverage is {coverage}.
         {incomplete && ` Incomplete: ${reasons.join(", ") || "partial evidence"}.`}
         {truncated && ` Only the first ${spans.length} spans are shown.`}
+      </p>
+      <p className="px-4 pb-2 text-sm">
+        <Link href={withWindow("/logs", "1h", { traceId })} className="underline-offset-4 hover:underline">
+          Logs of this trace
+        </Link>
+        {current.spanId && (
+          <>
+            {" · "}
+            <Link href={withWindow("/logs", "1h", { traceId, spanId: current.spanId })} className="underline-offset-4 hover:underline">
+              Logs of this span
+            </Link>
+          </>
+        )}
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">

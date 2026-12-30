@@ -458,6 +458,35 @@ func TestTelemetryIngestRedactsSensitiveAttributesBeforeStore(t *testing.T) {
 	}
 }
 
+func TestTelemetryIngestRedactsLogBodiesBeforeStore(t *testing.T) {
+	clk := &mutableClock{now: time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)}
+	creds := usecases.NewIngestCredentialService(memory.NewIngestCredentialRepository(), clk, &credIDs{})
+	store := memory.NewTelemetryRepository()
+	ingest := usecases.NewTelemetryIngest(creds, store)
+	issued, err := creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "java"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := ports.Record{
+		Signal: "log", ServiceName: "checkout", TraceID: "t-log-redact", SpanID: "s1", Timestamp: clk.Now(),
+		SeverityText: "ERROR", SeverityNumber: 17, Body: "password=hunter2",
+		Attributes: map[string]string{"service.name": "checkout", "password": "hunter2", "note": "token=abc123"},
+	}
+	if err := ingest.Ingest(context.Background(), issued.Token, "", []ports.Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.ListSignals(context.Background(), "owner-a", "t-log-redact", 10)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("signals=%#v err=%v", got, err)
+	}
+	if strings.Contains(got[0].Body, "hunter2") || strings.Contains(got[0].Attributes["note"], "abc123") {
+		t.Fatalf("secret stored: %#v", got[0])
+	}
+	if got[0].SeverityText != "ERROR" || got[0].SeverityNumber != 17 {
+		t.Fatalf("severity=%q/%d", got[0].SeverityText, got[0].SeverityNumber)
+	}
+}
+
 type flakyTelemetryStore struct {
 	inner *memory.TelemetryRepository
 	fails int

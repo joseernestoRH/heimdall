@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, Bot, Gauge, LayoutDashboard, Menu, Moon, RefreshCw, Server, Settings, Siren, Sun, UserRound } from "lucide-react";
+import { Activity, Bot, Gauge, LayoutDashboard, Menu, Moon, RefreshCw, ScrollText, Server, Settings, Siren, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -21,6 +21,7 @@ const NAV = [
   { href: "/", label: "Overview", icon: LayoutDashboard, end: true },
   { href: "/monitors", label: "Monitors", icon: Activity, end: false },
   { href: "/apm", label: "APM", icon: Gauge, end: false },
+  { href: "/logs", label: "Logs", icon: ScrollText, end: false },
   { href: "/infrastructure", label: "Infrastructure", icon: Server, end: false },
   { href: "/agents", label: "Agents", icon: Bot, end: false },
   { href: "/incidents", label: "Incidents", icon: Siren, end: false },
@@ -40,7 +41,7 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
               // APM and infrastructure open on 1 h; an explicit 7 d selection travels and is reported there as unsupported.
               href={withWindow(
                 item.href,
-                (item.href === "/apm" || item.href === "/infrastructure") && window !== "7d" && !pathname.startsWith(item.href) ? "1h" : window,
+                (item.href === "/apm" || item.href === "/logs" || item.href === "/infrastructure") && window !== "7d" && !pathname.startsWith(item.href) ? "1h" : window,
               )}
               onClick={onNavigate}
               className={cn(

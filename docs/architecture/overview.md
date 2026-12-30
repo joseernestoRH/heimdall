@@ -88,4 +88,6 @@ T013 ingest authenticates a revocable credential, derives `ownerId` on the serve
 
 T015 classifies infrastructure metrics during the same ingest. `domain/infra` computes usage from points read through `ports.InfraStore`. External OpenTelemetry collectors gather host and cluster data; the backend has no Kubernetes dependency ([ADR-0016](../adr/0016-infrastructure-monitoring.md)).
 
-Related ADRs: [0001](../adr/0001-modular-monolith.md), [0002](../adr/0002-dynamodb-primary-store.md), [0003](../adr/0003-aws-deployment.md), [0013](../adr/0013-telemetry-ingestion.md), [0014](../adr/0014-telemetry-storage.md).
+T017 keeps the T013 ingest path, stores log severity on additive columns, redacts approved secret fixtures before persistence, and searches one owner window on `GET /api/v1/logs`. Correlation uses a stored trace id of the same owner ([ADR-0018](../adr/0018-centralized-logs.md)). T017 is not accepted.
+
+Related ADRs: [0001](../adr/0001-modular-monolith.md), [0002](../adr/0002-dynamodb-primary-store.md), [0003](../adr/0003-aws-deployment.md), [0013](../adr/0013-telemetry-ingestion.md), [0014](../adr/0014-telemetry-storage.md), [0018](../adr/0018-centralized-logs.md).

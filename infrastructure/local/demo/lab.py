@@ -302,6 +302,42 @@ def trace_current(c, since):
     return bool(cross_service_trace(c, span) and java_to_go_edge(c, span))
 
 
+def run_window(since):
+    """Time that belongs to the producer run begun at `since`."""
+    t = now()
+    begin = since
+    end = max(t + datetime.timedelta(seconds=1), begin + datetime.timedelta(seconds=61))
+    exact = "%Y-%m-%dT%H:%M:%S.%fZ"
+    return "from=%s&to=%s" % (begin.strftime(exact), end.strftime(exact))
+
+
+def correlated_logs(c, span=None, run=None):
+    """Java and Go log bodies that share the Java-to-Go trace, plus one uncorrelated log."""
+    span = span or window()
+    # Uncorrelated logs are emitted once when each producer starts, so they can
+    # fall outside the 3-minute current window while correlated logs keep arriving.
+    run = run or window(60)
+    trace = cross_service_trace(c, span)
+    if not trace:
+        return None
+    java = c.get("/logs?" + span + "&traceId=" + trace + "&q=java%20pay%20completed")
+    go = c.get("/logs?" + span + "&traceId=" + trace + "&q=go%20ok%20served")
+    if not any(item.get("service") == "apm-java" and item.get("body") == "java pay completed" for item in java.get("items") or []):
+        return None
+    if not any(item.get("service") == "apm-go" and item.get("body") == "go ok served" for item in go.get("items") or []):
+        return None
+    plain = c.get("/logs?" + run + "&q=uncorrelated")
+    if not any(not item.get("traceId") for item in plain.get("items") or []):
+        return None
+    return trace
+
+
+def logs_current(c, since):
+    if since is None:
+        return False
+    return bool(correlated_logs(c, current_window(since), run_window(since)))
+
+
 def infra_current(c, since):
     if since is None:
         return False
@@ -509,7 +545,7 @@ def start():
     wait("an open incident", lambda: any(i["monitorId"] == have[FAILING]["id"] for i in incidents(c)), timeout=300, every=5)
     since = producers_since(containers())
     for what, current in (("APM data", apm_current), ("cross-service trace", trace_current),
-                          ("infrastructure data", infra_current)):
+                          ("correlated logs", logs_current), ("infrastructure data", infra_current)):
         # A stopped producer ends the wait at once.
         wait(what, lambda: producers_since(containers()) != since or current(c, since), timeout=240, every=5)
         if since is None or producers_since(containers()) != since:
@@ -536,6 +572,7 @@ def status():
             ("synthetic", SYNTHETIC in have and healthy(c, have[SYNTHETIC])),
             ("apm", apm_current(c, since)),
             ("trace", trace_current(c, since)),
+            ("logs", logs_current(c, since)),
             ("infrastructure", infra_current(c, since))]
     for name, good in rows:
         print("  %-22s %s" % (name, "ok" if good else "missing"))
