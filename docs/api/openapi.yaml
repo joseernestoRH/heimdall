@@ -544,6 +544,58 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /logs:
+    get:
+      summary: Search owner logs in a window
+      operationId: searchLogs
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: service, in: query, schema: {type: string, maxLength: 255}}
+        - {name: namespace, in: query, schema: {type: string, maxLength: 255}}
+        - {name: environment, in: query, schema: {type: string, maxLength: 255}}
+        - {name: severity, in: query, schema: {type: string, maxLength: 255}}
+        - {name: traceId, in: query, schema: {type: string, maxLength: 64}}
+        - {name: spanId, in: query, schema: {type: string, maxLength: 64}}
+        - {name: q, in: query, schema: {type: string, maxLength: 255}}
+        - {name: cursor, in: query, schema: {type: string, maxLength: 8192}}
+      responses:
+        '200':
+          description: At most 50 logs, newest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogSearch'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: Selection exceeds the scan limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests or queries in flight
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Store failure or 5 s deadline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /infra/resources:
     get:
       summary: List infrastructure resources with a usage summary
@@ -2462,6 +2514,34 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TelemetryRecord'
+    LogItem:
+      type: object
+      required: [id, timestamp, severity, severityNumber, service, namespace, environment, body, attributes, traceId, spanId, truncatedBody]
+      properties:
+        id: {type: string}
+        timestamp: {type: string, format: date-time}
+        severity: {type: string}
+        severityNumber: {type: integer}
+        service: {type: string}
+        namespace: {type: string}
+        environment: {type: string}
+        body: {type: string}
+        attributes:
+          type: object
+          additionalProperties: {type: string}
+        traceId: {type: string}
+        spanId: {type: string}
+        truncatedBody: {type: boolean}
+    LogSearch:
+      type: object
+      required: [items, coverage]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogItem'
+        nextCursor: {type: string}
+        coverage: {type: string, enum: [unknown]}
     Error:
       type: object
       required: [error]

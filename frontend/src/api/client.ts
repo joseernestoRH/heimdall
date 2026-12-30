@@ -20,6 +20,7 @@ import {
   incidentListSchema,
   infraDetailSchema,
   infraListSchema,
+  logSearchSchema,
   membershipSchema,
   monitorIncidentListSchema,
   monitorListSchema,
@@ -66,6 +67,17 @@ export interface InfraFilter {
   kind: string;
   scope: string;
   namespace: string;
+}
+
+export interface LogFilters {
+  service?: string;
+  namespace?: string;
+  environment?: string;
+  severity?: string;
+  traceId?: string;
+  spanId?: string;
+  q?: string;
+  cursor?: string;
 }
 
 const EXPECTED_OWNER_HEADER = "X-Heimdall-Expected-Owner";
@@ -218,6 +230,23 @@ export function createApiClient(ownerId: string, fetchImpl: typeof fetch = (...a
           ),
         ),
         `/infra/resources${query({ from: range.from, to: range.to, kind: filter.kind, scope: filter.scope, namespace: filter.namespace, cursor })}`,
+        { signal },
+      ),
+    searchLogs: (range: ApmRange, filters: LogFilters, signal?: AbortSignal) =>
+      request(
+        logSearchSchema,
+        `/logs${query({
+          from: range.from,
+          to: range.to,
+          service: filters.service,
+          namespace: filters.namespace,
+          environment: filters.environment,
+          severity: filters.severity,
+          traceId: filters.traceId,
+          spanId: filters.spanId,
+          q: filters.q,
+          cursor: filters.cursor,
+        })}`,
         { signal },
       ),
     getInfraResource: (id: string, range: ApmRange, signal?: AbortSignal) =>

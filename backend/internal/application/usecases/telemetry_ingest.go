@@ -232,6 +232,10 @@ func (uc *TelemetryIngest) IngestAdmitted(ctx context.Context, token, headerOwne
 		rec.OwnerID = owner
 		rec.Attributes = telemetry.DropProcessCommand(telemetry.Redact(rec.Attributes))
 		rec.Attributes, rec.Body = telemetry.SanitizeDatabase(rec.Attributes, rec.Signal == "span", rec.Body)
+		if rec.Signal == "log" {
+			rec.SeverityText, rec.SeverityNumber = telemetry.NormalizeSeverity(rec.SeverityText, rec.SeverityNumber)
+			rec.Body, rec.Attributes, rec.BodyTruncated = telemetry.PrepareLog(rec.Body, rec.Attributes)
+		}
 		rec.Sanitized = true
 		if rec.Span != nil && len(rec.Span.Exceptions) > 0 {
 			span := *rec.Span

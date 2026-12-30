@@ -15,6 +15,7 @@ import (
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/repocontract"
 	"github.com/joseernestoRH/heimdall/backend/internal/adapters/outbound/telemetry"
 	"github.com/joseernestoRH/heimdall/backend/internal/application/ports"
+	"github.com/joseernestoRH/heimdall/backend/internal/application/usecases"
 	"github.com/joseernestoRH/heimdall/backend/internal/domain/apm"
 )
 
@@ -173,6 +174,30 @@ func TestClickHouseWriteBatchStoresAllOrNothing(t *testing.T) {
 	}
 }
 
+func TestClickHouseStoresLogSeverityAndKeepsLegacyRowsReadable(t *testing.T) {
+	store := openStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	traceID := fmt.Sprintf("log-%d", now.UnixNano())
+	if err := store.Write(ctx, ports.Record{
+		OwnerID: "owner-a", Signal: "log", ServiceName: "checkout", TraceID: traceID, SpanID: "01",
+		Timestamp: now, Body: "password=[redacted]", SeverityText: "ERROR", SeverityNumber: 17,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	legacyTrace := fmt.Sprintf("legacy-%d", now.UnixNano())
+	clickHouseQuery(t, fmt.Sprintf(`INSERT INTO heimdall.telemetry_records (owner_id, signal, service_name, trace_id, span_id, ts, attributes, body) VALUES ('owner-a', 'log', 'checkout', '%s', '02', '%s', {}, 'legacy')`,
+		legacyTrace, now.Format("2006-01-02 15:04:05.000000000")))
+	got, err := store.ListSignals(ctx, "owner-a", traceID, 10)
+	if err != nil || len(got) != 1 || got[0].SeverityText != "ERROR" || got[0].SeverityNumber != 17 {
+		t.Fatalf("severity signals=%#v err=%v", got, err)
+	}
+	legacy, err := store.ListSignals(ctx, "owner-a", legacyTrace, 10)
+	if err != nil || len(legacy) != 1 || legacy[0].Body != "legacy" || legacy[0].SeverityText != "" {
+		t.Fatalf("legacy signals=%#v err=%v", legacy, err)
+	}
+}
+
 func TestClickHouseTTLMatchesConfiguredRetentionWindow(t *testing.T) {
 	store := openStoreWithRetention(t, 14)
 	ctx := context.Background()
@@ -227,6 +252,71 @@ func TestClickHouseExpireRemovesOldRecordsAndKeepsInWindow(t *testing.T) {
 
 func TestClickHouseAPMStoreContract(t *testing.T) {
 	repocontract.RunAPMStore(t, openStore(t))
+}
+
+func TestClickHouseLogStoreContract(t *testing.T) {
+	repocontract.RunLogStore(t, openStore(t))
+}
+
+func TestClickHouseScanLogsStopsWhenCancelled(t *testing.T) {
+	store := openStore(t)
+	now := time.Now().UTC()
+	owner := fmt.Sprintf("log-cancel-%d", now.UnixNano())
+	if err := store.Write(context.Background(), ports.Record{
+		OwnerID: owner, Signal: "log", ServiceName: "checkout", Timestamp: now,
+		Body: strings.Repeat("a", 8<<10), Attributes: map[string]string{"blob": strings.Repeat("b", 1024)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := store.ScanLogs(ctx, owner, now.Add(-time.Minute), now.Add(time.Minute), func(ports.Record) error {
+		t.Fatal("cancelled scan visited a log")
+		return nil
+	}); err == nil {
+		t.Fatal("cancelled scan succeeded")
+	}
+}
+
+func TestClickHouseLogSearchMeasurement(t *testing.T) {
+	if os.Getenv("HEIMDALL_LOG_MEASURE") != "1" {
+		t.Skip("set HEIMDALL_LOG_MEASURE=1 to measure ClickHouse log search")
+	}
+	store := openStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	owner := fmt.Sprintf("log-measure-%d", now.UnixNano())
+	const rows = 500_000
+	batch := make([]ports.Record, 0, 1000)
+	for i := 0; i < rows; i++ {
+		batch = append(batch, ports.Record{
+			OwnerID: owner, Signal: "log", ServiceName: "checkout", ServiceNamespace: "shop", Environment: "prod",
+			Timestamp: now.Add(-time.Duration(i%3600) * time.Second), Body: fmt.Sprintf("line-%d", i), SeverityText: "INFO",
+		})
+		if len(batch) == cap(batch) {
+			if err := store.WriteBatch(ctx, batch); err != nil {
+				t.Fatal(err)
+			}
+			batch = batch[:0]
+		}
+	}
+	if len(batch) > 0 {
+		if err := store.WriteBatch(ctx, batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started := time.Now()
+	page, err := usecases.NewLogQuery(store).Search(ctx, owner, usecases.LogSearchRequest{
+		Range: usecases.LogRange{From: now.Add(-time.Hour), To: now},
+	})
+	elapsed := time.Since(started)
+	if err != nil || len(page.Items) != 50 {
+		t.Fatalf("page=%d err=%v elapsed=%s", len(page.Items), err, elapsed)
+	}
+	t.Logf("search of %d rows returned %d logs in %s", rows, len(page.Items), elapsed)
+	if elapsed > 5*time.Second {
+		t.Fatalf("search missed the 5 s deadline: %s", elapsed)
+	}
 }
 
 // US1.9 and NFR-008: a process with the previous column set keeps working on the

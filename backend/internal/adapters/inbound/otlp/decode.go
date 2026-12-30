@@ -272,6 +272,7 @@ func recordsFromLogs(resources []*logsv1.ResourceLogs, limits decodeLimits) ([]p
 					SpanID: hex.EncodeToString(rec.GetSpanId()), Timestamp: unixNano(rec.GetTimeUnixNano()),
 					Attributes: merged, Body: anyString(rec.GetBody()),
 					ServiceNamespace: attrs["service.namespace"], Environment: attrs["deployment.environment.name"],
+					SeverityText: rec.GetSeverityText(), SeverityNumber: int32(rec.GetSeverityNumber()),
 				}
 				if err := budget.add(item); err != nil {
 					return nil, err
@@ -771,6 +772,7 @@ func decodeLogJSON(body []byte, limits decodeLimits) ([]ports.Record, error) {
 					Signal: "log", ServiceName: attrs["service.name"], TraceID: str(rec["traceId"]), SpanID: str(rec["spanId"]),
 					Timestamp: jsonTime(rec["timeUnixNano"]), Attributes: merged, Body: jsonAny(rec["body"]),
 					ServiceNamespace: attrs["service.namespace"], Environment: attrs["deployment.environment.name"],
+					SeverityText: str(rec["severityText"]), SeverityNumber: jsonSeverity(rec["severityNumber"]),
 				}
 				if err := budget.add(item); err != nil {
 					return nil, err
@@ -846,4 +848,17 @@ func str(v any) string {
 func jsonTime(v any) time.Time {
 	n, _ := strconv.ParseInt(str(v), 10, 64)
 	return unixNano(uint64(n))
+}
+
+func jsonSeverity(v any) int32 {
+	switch n := v.(type) {
+	case float64:
+		return int32(n)
+	case string:
+		parsed, _ := strconv.ParseInt(n, 10, 32)
+		return int32(parsed)
+	default:
+		parsed, _ := strconv.ParseInt(str(v), 10, 32)
+		return int32(parsed)
+	}
 }

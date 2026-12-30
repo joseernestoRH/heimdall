@@ -90,6 +90,13 @@ test("one sign-in shows data in every module", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Service map", level: 1 })).toBeVisible();
   await expect(page.getByRole("list", { name: "Service map edges" })).toContainText("apm-java");
   await expect(page.getByRole("list", { name: "Service map edges" })).toContainText("apm-go");
+  await open(page, "Logs", "/logs");
+  await page.getByRole("button", { name: "Search logs" }).click();
+  const logs = page.getByRole("list", { name: "Log search results" });
+  await expect(logs).toContainText("java pay completed");
+  await expect(logs).toContainText("go ok served");
+  await logs.getByRole("button", { name: /Open trace / }).first().click();
+  await expect(page.getByRole("table", { name: /Spans of trace/ })).toBeVisible();
   await page.goto(`${ORIGIN}/apm?window=1h`);
   await row(page, "apm-go").getByRole("link", { name: "apm-go" }).click();
   await expect(page.getByRole("heading", { name: "apm-go", level: 1 })).toBeVisible();
@@ -126,6 +133,11 @@ test("another owner sees none of the lab data", async ({ browser, page }) => {
   await expect(page.getByText("No agents yet")).toBeVisible();
   await open(page, "APM", "/apm");
   await expect(page.getByText("No services", { exact: true })).toBeVisible();
+  await open(page, "Logs", "/logs");
+  await page.getByRole("button", { name: "Search logs" }).click();
+  await expect(page.getByText("No logs")).toBeVisible();
+  await expect(page.getByText("java pay completed")).toHaveCount(0);
+  await open(page, "APM", "/apm");
   await page.getByRole("button", { name: "Search traces" }).click();
   await expect(page.getByText("No traces")).toBeVisible();
   await page.goto(`${ORIGIN}/apm/map?window=1h`);

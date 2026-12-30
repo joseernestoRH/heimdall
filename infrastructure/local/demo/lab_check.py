@@ -131,6 +131,7 @@ class Data(unittest.TestCase):
         detail = self.c.get("/apm/traces/%s?%s" % (trace, lab.window()))
         self.assertEqual({span["service"] for span in detail["spans"]} & {"apm-java", "apm-go"}, {"apm-java", "apm-go"})
         self.assertTrue(lab.java_to_go_edge(self.c), "the map has no Java-to-Go edge")
+        self.assertTrue(lab.correlated_logs(self.c), "no Java and Go logs share the Java-to-Go trace")
         seen = lab.resources(self.c)
         for key in (("host", lab.HOST), ("workload", lab.WORKLOAD)):
             self.assertEqual(seen[key]["freshness"], "fresh")
@@ -139,7 +140,7 @@ class Data(unittest.TestCase):
 
     def test_status_reports_every_module(self):
         out = launcher("status")
-        for module in ("monitors", "incident", "agent", "synthetic", "apm", "trace", "infrastructure"):
+        for module in ("monitors", "incident", "agent", "synthetic", "apm", "trace", "logs", "infrastructure"):
             self.assertRegex(out, module + r"\s+ok")
 
     def test_service_that_stays_unhealthy_fails_the_start(self):
@@ -181,6 +182,9 @@ class Isolation(unittest.TestCase):
         linked = lab.cross_service_trace(self.c)
         self.assertTrue(linked)
         self.assertEqual(bob.call("GET", "/apm/traces/%s?%s" % (linked, lab.window()))[0], 404)
+        self.assertEqual(bob.call("GET", "/logs?%s&traceId=%s" % (lab.window(), linked))[0], 404)
+        self.assertFalse(any(item.get("body") in ("java pay completed", "go ok served")
+                             for item in (bob.get("/logs?" + lab.window()).get("items") or [])))
         self.assertFalse(lab.java_to_go_edge(bob))
         self.assertEqual(bob.get("/apm/service-map?" + lab.window()).get("edges") or [], [])
         for path in ("/monitors", "/apm/services?" + lab.window()):

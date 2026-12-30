@@ -13,9 +13,11 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	collogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonv1 "go.opentelemetry.io/proto/otlp/common/v1"
+	logsv1 "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricsv1 "go.opentelemetry.io/proto/otlp/metrics/v1"
 	resourcev1 "go.opentelemetry.io/proto/otlp/resource/v1"
 	tracev1 "go.opentelemetry.io/proto/otlp/trace/v1"
@@ -35,6 +37,7 @@ type grpcIngestLab struct {
 	ingest  *usecases.TelemetryIngest
 	client  coltrace.TraceServiceClient
 	metrics colmetrics.MetricsServiceClient
+	conn    *grpc.ClientConn
 }
 
 func startGRPCIngest(t *testing.T, limits usecases.IngestLimits, maxRecv int) *grpcIngestLab {
@@ -63,7 +66,7 @@ func startGRPCIngest(t *testing.T, limits usecases.IngestLimits, maxRecv int) *g
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return &grpcIngestLab{creds: creds, store: store, ingest: ingest, client: coltrace.NewTraceServiceClient(conn), metrics: colmetrics.NewMetricsServiceClient(conn)}
+	return &grpcIngestLab{creds: creds, store: store, ingest: ingest, client: coltrace.NewTraceServiceClient(conn), metrics: colmetrics.NewMetricsServiceClient(conn), conn: conn}
 }
 
 func checkoutTrace(spanCount int, name string) *coltrace.ExportTraceServiceRequest {
@@ -467,5 +470,75 @@ func TestOTLPGRPCKeepsTypedMetricFields(t *testing.T) {
 	}, func(p apm.Point) error { points = append(points, p); return nil })
 	if err != nil || len(points) != 1 || points[0].Count != 2 || points[0].Temporality != apm.Delta || len(points[0].Counts) != 2 {
 		t.Fatalf("points=%#v err=%v", points, err)
+	}
+}
+
+func TestOTLPGRPCRedactsLogSecretsAndStoresSeverity(t *testing.T) {
+	lab := startGRPCIngest(t, defaultLabLimits(), 0)
+	issued, err := lab.creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "sdk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := func(v string) *commonv1.AnyValue {
+		return &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: v}}
+	}
+	client := collogs.NewLogsServiceClient(lab.conn)
+	ctx := metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+issued.Token)
+	_, err = client.Export(ctx, &collogs.ExportLogsServiceRequest{ResourceLogs: []*logsv1.ResourceLogs{{
+		Resource: &resourcev1.Resource{Attributes: []*commonv1.KeyValue{{Key: "service.name", Value: text("checkout")}}},
+		ScopeLogs: []*logsv1.ScopeLogs{{LogRecords: []*logsv1.LogRecord{{
+			TimeUnixNano: uint64(time.Now().UnixNano()), TraceId: bytes16(0xaa), SpanId: bytes8(0xbb),
+			SeverityText: "ERROR", SeverityNumber: logsv1.SeverityNumber_SEVERITY_NUMBER_ERROR,
+			Body:       text("password=hunter2"),
+			Attributes: []*commonv1.KeyValue{{Key: "password", Value: text("hunter2")}, {Key: "note", Value: text("token=abc123")}},
+		}}}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := lab.store.ListSignals(context.Background(), "owner-a", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 10)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("signals=%#v err=%v", got, err)
+	}
+	if got[0].SeverityText != "ERROR" || got[0].SeverityNumber != 17 {
+		t.Fatalf("severity=%q/%d", got[0].SeverityText, got[0].SeverityNumber)
+	}
+	if strings.Contains(got[0].Body, "hunter2") || strings.Contains(got[0].Attributes["note"], "abc123") {
+		t.Fatalf("secret stored: %#v", got[0])
+	}
+}
+
+func TestOTLPGRPCRedactsStructuredLogSecretsAndCredentialHeaders(t *testing.T) {
+	lab := startGRPCIngest(t, defaultLabLimits(), 0)
+	issued, err := lab.creds.Create(context.Background(), usecases.CreateIngestCredentialInput{OwnerID: "owner-a", Name: "sdk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := func(v string) *commonv1.AnyValue {
+		return &commonv1.AnyValue{Value: &commonv1.AnyValue_StringValue{StringValue: v}}
+	}
+	client := collogs.NewLogsServiceClient(lab.conn)
+	ctx := metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+issued.Token)
+	_, err = client.Export(ctx, &collogs.ExportLogsServiceRequest{ResourceLogs: []*logsv1.ResourceLogs{{
+		Resource: &resourcev1.Resource{Attributes: []*commonv1.KeyValue{{Key: "service.name", Value: text("checkout")}}},
+		ScopeLogs: []*logsv1.ScopeLogs{{LogRecords: []*logsv1.LogRecord{{
+			TimeUnixNano: uint64(time.Now().UnixNano()), TraceId: bytes16(0xaa), SpanId: bytes8(0xbb),
+			SeverityText: "ERROR", SeverityNumber: logsv1.SeverityNumber_SEVERITY_NUMBER_ERROR,
+			Body:       text(`{"password":"hunter2"} Authorization: Basic dXNlcjpwYXNz Cookie: sid=abc; theme=dark`),
+			Attributes: []*commonv1.KeyValue{{Key: "payload", Value: text(`{"token":"abc123"}`)}},
+		}}}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := lab.store.ListSignals(context.Background(), "owner-a", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 10)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("signals=%#v err=%v", got, err)
+	}
+	blob := got[0].Body + got[0].Attributes["payload"]
+	for _, secret := range []string{"hunter2", "dXNlcjpwYXNz", "sid=abc", "theme=dark", "abc123"} {
+		if strings.Contains(blob, secret) {
+			t.Fatalf("secret %q stored: %#v", secret, got[0])
+		}
 	}
 }

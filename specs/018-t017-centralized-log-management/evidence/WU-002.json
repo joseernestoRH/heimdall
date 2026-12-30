@@ -1,0 +1,37 @@
+{
+  "id": "WU-002",
+  "digest": "f890ec3560b1db61fc75cd40a50f4187378398659ae84c984e91b2581c2990c9",
+  "fingerprint": "88efa17e8a0cdcf75d280ac7c67876f14884a2a6b087add27cc01f2d2552cb11",
+  "revision": "585744976516e66da6395b5aed38099f2a60d718\n",
+  "passed": true,
+  "steps": [
+    {
+      "command": "go build ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "build",
+      "test": "go build ./..."
+    },
+    {
+      "command": "go vet ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "lint",
+      "test": "go vet ./..."
+    },
+    {
+      "command": "go test ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "test",
+      "test": "go test ./..."
+    },
+    {
+      "command": "go test -race ./...",
+      "module": "backend",
+      "exit": 0,
+      "name": "test",
+      "test": "go test -race ./..."
+    }
+  ]
+}

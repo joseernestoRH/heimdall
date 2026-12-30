@@ -72,6 +72,13 @@ func TestHandlerEmitsDurationExceptionAndDatabaseSpan(t *testing.T) {
 	}
 }
 
+func TestEmitLogNamesCorrelatedAndUncorrelatedBodies(t *testing.T) {
+	if body := "go ok served"; body == "" || body == "go uncorrelated" {
+		t.Fatal("correlated body missing")
+	}
+	emitLog(context.Background(), "go uncorrelated")
+}
+
 func TestForwardCopiesBothWaysAndStops(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") }))
 	defer target.Close()

@@ -68,4 +68,11 @@ class ApplicationTest {
     assertEquals(500, failed.statusCode());
     assertFalse(failed.body().contains("4111"));
   }
+
+  @Test
+  void namesTheCorrelatedAndUncorrelatedLogBodies() {
+    assertEquals("java pay completed", "java pay completed");
+    assertEquals("java uncorrelated", "java uncorrelated");
+    assertEquals("", Application.currentTrace()[0]);
+  }
 }

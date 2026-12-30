@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -77,6 +79,7 @@ func serve(ctx context.Context) error {
 	if err := runtime.Start(runtime.WithMeterProvider(meters)); err != nil {
 		return err
 	}
+	emitLog(context.Background(), "go uncorrelated")
 
 	server := &http.Server{
 		Addr: listenAddr, Handler: newHandler(tracers, meters),
@@ -97,7 +100,10 @@ func serve(ctx context.Context) error {
 func newHandler(tracers trace.TracerProvider, meters metric.MeterProvider) http.Handler {
 	tracer := tracers.Tracer("apm-go")
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /ok", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
+	mux.HandleFunc("GET /ok", func(w http.ResponseWriter, r *http.Request) {
+		emitLog(r.Context(), "go ok served")
+		fmt.Fprintln(w, "ok")
+	})
 	mux.HandleFunc("GET /pay", func(w http.ResponseWriter, r *http.Request) {
 		slowQuery(r.Context(), tracer)
 		fmt.Fprintln(w, "paid")
@@ -122,6 +128,42 @@ func slowQuery(ctx context.Context, tracer trace.Tracer) {
 	case <-time.After(queryTime):
 	case <-ctx.Done():
 	}
+}
+
+func emitLog(ctx context.Context, body string) {
+	endpoint := strings.TrimRight(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), "/")
+	if endpoint == "" {
+		endpoint = "http://127.0.0.1:4318"
+	}
+	token := ""
+	for _, part := range strings.Split(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"), ",") {
+		key, value, ok := strings.Cut(part, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(key), "Authorization") {
+			token = strings.ReplaceAll(strings.TrimSpace(value), "%20", " ")
+		}
+	}
+	if token == "" {
+		return
+	}
+	span := trace.SpanFromContext(ctx).SpanContext()
+	ids := ""
+	if span.HasTraceID() {
+		ids = `,"traceId":"` + span.TraceID().String() + `","spanId":"` + span.SpanID().String() + `"`
+	}
+	payload := `{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"apm-go"}},{"key":"service.namespace","value":{"stringValue":"demo"}},{"key":"deployment.environment.name","value":{"stringValue":"local"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"` +
+		strconv.FormatInt(time.Now().UnixNano(), 10) + `","severityText":"INFO","severityNumber":9,"body":{"stringValue":"` + body + `"}` + ids + `}]}]}]}`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/v1/logs", strings.NewReader(payload))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", token)
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	_ = resp.Body.Close()
 }
 
 func forward(ctx context.Context, listen, target string) error {

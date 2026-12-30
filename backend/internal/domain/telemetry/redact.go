@@ -1,6 +1,9 @@
 package telemetry
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 var sensitiveKeys = []string{
 	"authorization",
@@ -14,6 +17,14 @@ var sensitiveKeys = []string{
 	"x-api-key",
 	"http.request.header.authorization",
 }
+
+var (
+	bearerPattern       = regexp.MustCompile(`(?i)bearer\s+\S+`)
+	basicPattern        = regexp.MustCompile(`(?i)\bbasic\s+[A-Za-z0-9+/_-]+=*`)
+	cookieHeaderPattern = regexp.MustCompile(`(?i)\b((?:set-)?cookie)\s*:\s*([^\r\n]+)`)
+	jsonSecretPattern   = regexp.MustCompile(`(?i)("(?:password|secret|token|authorization|api-key|apikey|cookie|set-cookie)"\s*:\s*)("[^"]*"|'[^']*'|[^,}\]\s]+)`)
+	assignPattern       = regexp.MustCompile(`(?i)\b(password|secret|token|authorization|api-key|apikey|cookie)\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;]+)`)
+)
 
 // Redact returns a copy without configured sensitive attributes.
 func Redact(attrs map[string]string) map[string]string {
@@ -36,4 +47,13 @@ func sensitiveKey(key string) bool {
 		}
 	}
 	return strings.Contains(normalized, "authorization") || strings.Contains(normalized, "cookie")
+}
+
+// RedactLogText replaces approved secret fixtures in free text.
+func RedactLogText(value string) string {
+	out := bearerPattern.ReplaceAllString(value, "Bearer [redacted]")
+	out = basicPattern.ReplaceAllString(out, "Basic [redacted]")
+	out = cookieHeaderPattern.ReplaceAllString(out, `${1}: [redacted]`)
+	out = jsonSecretPattern.ReplaceAllString(out, `${1}"[redacted]"`)
+	return assignPattern.ReplaceAllString(out, `${1}${2}[redacted]`)
 }

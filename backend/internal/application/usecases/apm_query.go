@@ -56,20 +56,66 @@ type APMLimits struct {
 	Edges       int
 }
 
-// APMQuery computes owner-scoped RED values.
-type APMQuery struct {
-	store    ports.APMStore
-	limits   APMLimits
+// QueryGate bounds concurrent telemetry queries per owner.
+type QueryGate struct {
 	mu       sync.Mutex
 	inflight map[string]int
+	limit    int
+}
+
+// NewQueryGate constructs a gate with the local in-flight limit.
+func NewQueryGate() *QueryGate {
+	return &QueryGate{inflight: map[string]int{}, limit: 4}
+}
+
+func (g *QueryGate) setLimit(n int) {
+	if g == nil || n <= 0 {
+		return
+	}
+	g.mu.Lock()
+	g.limit = n
+	g.mu.Unlock()
+}
+
+func (g *QueryGate) acquire(ownerID string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.inflight[ownerID] >= g.limit {
+		return false
+	}
+	g.inflight[ownerID]++
+	return true
+}
+
+func (g *QueryGate) release(ownerID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.inflight[ownerID]--; g.inflight[ownerID] <= 0 {
+		delete(g.inflight, ownerID)
+	}
+}
+
+// APMQuery computes owner-scoped RED values.
+type APMQuery struct {
+	store  ports.APMStore
+	limits APMLimits
+	gate   *QueryGate
 }
 
 // NewAPMQuery constructs the query use case with the local limits.
 func NewAPMQuery(store ports.APMStore) *APMQuery {
-	return &APMQuery{store: store, inflight: map[string]int{}, limits: APMLimits{
+	return &APMQuery{store: store, gate: NewQueryGate(), limits: APMLimits{
 		Timeout: 5 * time.Second, InFlight: 4, MaxPoints: 500_000, MaxSeries: 20_000, ServicePage: 100, Endpoints: 100,
 		Samples: 20, Spans: 1000, Search: 50, Groups: 50, Runtime: 100, Nodes: 200, Edges: 500,
 	}}
+}
+
+// Gate returns the in-flight slot shared with other telemetry queries.
+func (uc *APMQuery) Gate() *QueryGate {
+	if uc == nil {
+		return NewQueryGate()
+	}
+	return uc.gate
 }
 
 // WithLimits overrides the positive fields.
@@ -82,6 +128,16 @@ func (uc *APMQuery) WithLimits(l APMLimits) *APMQuery {
 		value  int
 	}{
 		{&uc.limits.InFlight, l.InFlight}, {&uc.limits.MaxPoints, l.MaxPoints}, {&uc.limits.MaxSeries, l.MaxSeries},
+	} {
+		if field.value > 0 {
+			*field.target = field.value
+		}
+	}
+	uc.gate.setLimit(uc.limits.InFlight)
+	for _, field := range []struct {
+		target *int
+		value  int
+	}{
 		{&uc.limits.ServicePage, l.ServicePage}, {&uc.limits.Endpoints, l.Endpoints},
 		{&uc.limits.Samples, l.Samples}, {&uc.limits.Spans, l.Spans}, {&uc.limits.Search, l.Search},
 		{&uc.limits.Groups, l.Groups}, {&uc.limits.Runtime, l.Runtime},
@@ -780,20 +836,13 @@ func decodeCursorValue(ownerID, cursor string) (decodedCursor, error) {
 
 // begin takes a query slot and applies the deadline.
 func (uc *APMQuery) begin(ctx context.Context, ownerID string) (context.Context, func(), error) {
-	uc.mu.Lock()
-	defer uc.mu.Unlock()
-	if uc.inflight[ownerID] >= uc.limits.InFlight {
+	if !uc.gate.acquire(ownerID) {
 		return nil, nil, ErrAPMBusy
 	}
-	uc.inflight[ownerID]++
 	ctx, cancel := context.WithTimeout(ctx, uc.limits.Timeout)
 	return ctx, func() {
 		cancel()
-		uc.mu.Lock()
-		defer uc.mu.Unlock()
-		if uc.inflight[ownerID]--; uc.inflight[ownerID] <= 0 {
-			delete(uc.inflight, ownerID)
-		}
+		uc.gate.release(ownerID)
 	}, nil
 }
 

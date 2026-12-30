@@ -50,6 +50,9 @@ func (r *TelemetryRepository) WriteBatch(ctx context.Context, recs []ports.Recor
 		item.MetricValue = rec.MetricValue
 		item.HasMetricValue = rec.HasMetricValue
 		item.BatchID = rec.BatchID
+		item.SeverityText = rec.SeverityText
+		item.SeverityNumber = rec.SeverityNumber
+		item.BodyTruncated = rec.BodyTruncated
 		if rec.Metric != nil {
 			metric := *rec.Metric
 			metric.Bounds = append([]float64(nil), rec.Metric.Bounds...)

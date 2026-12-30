@@ -725,3 +725,26 @@ export const infraDetailSchema = z.object({
   eventsTruncated: z.boolean(),
 });
 export type InfraDetail = z.infer<typeof infraDetailSchema>;
+
+export const logItemSchema = z.object({
+  id: z.string().min(1),
+  timestamp: timestamp,
+  severity: z.string(),
+  severityNumber: z.number().int(),
+  service: z.string(),
+  namespace: z.string(),
+  environment: z.string(),
+  body: z.string(),
+  attributes: z.record(z.string(), z.string()),
+  traceId: z.string(),
+  spanId: z.string(),
+  truncatedBody: z.boolean(),
+});
+export type LogItem = z.infer<typeof logItemSchema>;
+
+export const logSearchSchema = z.object({
+  items: z.array(logItemSchema),
+  nextCursor: z.string().optional(),
+  coverage: z.literal("unknown"),
+});
+export type LogSearch = z.infer<typeof logSearchSchema>;

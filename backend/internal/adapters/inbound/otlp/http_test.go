@@ -112,6 +112,97 @@ func TestOTLPHTTPAcceptsAuthenticatedMetricsAndLogs(t *testing.T) {
 	}
 }
 
+func TestOTLPHTTPCorrelatedAndUncorrelatedLogsAreSearchable(t *testing.T) {
+	srv, store, token := newOTLPHTTP(t)
+	now := time.Now().UTC()
+	correlated := []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeLogs":[{"logRecords":[{"traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"bbbbbbbbbbbbbbbb","timeUnixNano":"` + fmt.Sprintf("%d", now.Add(-time.Minute).UnixNano()) + `","severityText":"ERROR","body":{"stringValue":"correlated"}}]}]}]}`)
+	plain := []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeLogs":[{"logRecords":[{"timeUnixNano":"` + fmt.Sprintf("%d", now.Add(-30*time.Second).UnixNano()) + `","severityText":"INFO","body":{"stringValue":"plain"}}]}]}]}`)
+	for _, body := range [][]byte{correlated, plain} {
+		req := httptest.NewRequest(http.MethodPost, "/v1/logs", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("logs status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	page, err := usecases.NewLogQuery(store).Search(context.Background(), "owner-a", usecases.LogSearchRequest{
+		Range: usecases.LogRange{From: now.Add(-time.Hour), To: now.Add(time.Minute)},
+	})
+	if err != nil || len(page.Items) != 2 {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+	var sawCorrelated, sawPlain bool
+	for _, item := range page.Items {
+		if item.Body == "correlated" && item.TraceID == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+			sawCorrelated = true
+		}
+		if item.Body == "plain" && item.TraceID == "" {
+			sawPlain = true
+		}
+	}
+	if !sawCorrelated || !sawPlain {
+		t.Fatalf("items=%+v", page.Items)
+	}
+	if _, err := usecases.NewLogQuery(store).Search(context.Background(), "owner-b", usecases.LogSearchRequest{
+		Range: usecases.LogRange{From: now.Add(-time.Hour), To: now.Add(time.Minute)}, TraceID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}); err == nil {
+		t.Fatal("foreign owner searched the trace")
+	}
+}
+
+func TestOTLPHTTPRedactsLogSecretsAndStoresSeverity(t *testing.T) {
+	srv, store, token := newOTLPHTTP(t)
+	logBody := []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeLogs":[{"logRecords":[{"traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"bbbbbbbbbbbbbbbb","timeUnixNano":"1766750400000000000","severityText":"ERROR","severityNumber":17,"body":{"stringValue":"password=hunter2"},"attributes":[{"key":"password","value":{"stringValue":"hunter2"}},{"key":"note","value":{"stringValue":"token=abc123"}}]}]}]}]}`)
+	req := httptest.NewRequest(http.MethodPost, "/v1/logs", bytes.NewReader(logBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("logs status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	signals, err := store.ListSignals(req.Context(), "owner-a", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 10)
+	if err != nil || len(signals) != 1 {
+		t.Fatalf("signals=%#v err=%v", signals, err)
+	}
+	got := signals[0]
+	if got.SeverityText != "ERROR" || got.SeverityNumber != 17 {
+		t.Fatalf("severity=%q/%d", got.SeverityText, got.SeverityNumber)
+	}
+	if strings.Contains(got.Body, "hunter2") || strings.Contains(fmt.Sprintf("%#v", got.Attributes), "hunter2") || strings.Contains(fmt.Sprintf("%#v", got.Attributes), "abc123") {
+		t.Fatalf("secret stored: %#v", got)
+	}
+	if _, ok := got.Attributes["password"]; ok {
+		t.Fatalf("password key stored: %#v", got.Attributes)
+	}
+}
+
+func TestOTLPHTTPRedactsStructuredLogSecretsAndCredentialHeaders(t *testing.T) {
+	srv, store, token := newOTLPHTTP(t)
+	logBody := []byte(`{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeLogs":[{"logRecords":[{"traceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","spanId":"bbbbbbbbbbbbbbbb","timeUnixNano":"1766750400000000000","severityText":"ERROR","severityNumber":17,"body":{"stringValue":"{\"password\":\"hunter2\"} Authorization: Basic dXNlcjpwYXNz Cookie: sid=abc; theme=dark"},"attributes":[{"key":"payload","value":{"stringValue":"{\"token\":\"abc123\"}"}}]}]}]}]}`)
+	req := httptest.NewRequest(http.MethodPost, "/v1/logs", bytes.NewReader(logBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("logs status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	signals, err := store.ListSignals(req.Context(), "owner-a", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 10)
+	if err != nil || len(signals) != 1 {
+		t.Fatalf("signals=%#v err=%v", signals, err)
+	}
+	got := signals[0]
+	blob := got.Body + fmt.Sprintf("%#v", got.Attributes)
+	for _, secret := range []string{"hunter2", "dXNlcjpwYXNz", "sid=abc", "theme=dark", "abc123"} {
+		if strings.Contains(blob, secret) {
+			t.Fatalf("secret %q stored: %#v", secret, got)
+		}
+	}
+}
+
 func TestOTLPHTTPCorrelatesMetricExemplarToTrace(t *testing.T) {
 	srv, store, token := newOTLPHTTP(t)
 	metric := []byte(`{"resourceMetrics":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeMetrics":[{"metrics":[{"name":"http.server.duration","sum":{"dataPoints":[{"asInt":"1","exemplars":[{"traceId":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","spanId":"cccccccccccccccc"}]}]}}]}]}]}`)

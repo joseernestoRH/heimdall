@@ -106,6 +106,12 @@ func TestUnifiedLabOverlay(t *testing.T) {
 	if !strings.Contains(goService, "propagation.TraceContext{}") {
 		t.Fatal("Go producer does not extract W3C trace context")
 	}
+	if !strings.Contains(java, "java pay completed") || !strings.Contains(java, "java uncorrelated") {
+		t.Fatal("Java producer does not emit correlated and uncorrelated logs")
+	}
+	if !strings.Contains(goService, "go ok served") || !strings.Contains(goService, "go uncorrelated") {
+		t.Fatal("Go producer does not emit correlated and uncorrelated logs")
+	}
 	for name, breakIt := range map[string]func(s obj){
 		"privileged": func(s obj) { sub(s, "lab-agent")["privileged"] = true },
 		"published":  func(s obj) { sub(s, labAPI)["ports"] = []any{"127.0.0.1:4318:4318"} },

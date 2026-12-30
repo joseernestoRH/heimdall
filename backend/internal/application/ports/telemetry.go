@@ -30,6 +30,9 @@ type Record struct {
 	MetricValue    float64
 	HasMetricValue bool
 	BatchID        string
+	SeverityText   string
+	SeverityNumber int32
+	BodyTruncated  bool
 
 	// ServiceNamespace and Environment come from resource attributes only.
 	ServiceNamespace string
@@ -101,6 +104,13 @@ type TelemetryStore interface {
 	GetTrace(ctx context.Context, ownerID, traceID string, spanLimit int) (Trace, error)
 	ListSignals(ctx context.Context, ownerID, traceID string, limit int) ([]Record, error)
 	Expire(ctx context.Context, ownerID string, cutoff time.Time) (int, error)
+}
+
+// LogStore lists owner logs and reports whether a trace id is stored for that owner.
+type LogStore interface {
+	CountLogs(ctx context.Context, ownerID string, from, to time.Time) (int, error)
+	ScanLogs(ctx context.Context, ownerID string, from, to time.Time, visit func(Record) error) error
+	HasTrace(ctx context.Context, ownerID, traceID string) (bool, error)
 }
 
 // OverloadSnapshot counts ingest outcomes.

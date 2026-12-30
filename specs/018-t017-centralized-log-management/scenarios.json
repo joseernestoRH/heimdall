@@ -1,0 +1,343 @@
+{
+  "scenarios": [
+    {
+      "text": "**Given** known structured logs, **When** the operator filters by time, service, environment, severity and text, **Then** only matching logs of that owner are returned.",
+      "requirement": "FR-004",
+      "tests": [
+        "backend/internal/application/usecases/log_query_test.go",
+        "backend/internal/adapters/inbound/http/logs_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a fixed window and more matching logs than one page, **When** the operator pages with the returned cursor, **Then** every matching log appears once and the order stays the same if the query is repeated.",
+      "requirement": "FR-004",
+      "tests": [
+        "backend/internal/domain/telemetry/log_test.go",
+        "backend/internal/adapters/outbound/memory/log_store_test.go",
+        "backend/internal/application/usecases/log_query_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** two logs with the same timestamp, **When** they are listed, **Then** the order is timestamp, then the stable log identity.",
+      "requirement": "FR-004",
+      "tests": [
+        "backend/internal/domain/telemetry/log_test.go",
+        "backend/internal/application/usecases/log_query_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a late log whose timestamp belongs to the window, **When** the operator repeats the same window without a cursor, **Then** that log appears. A page already issued does not rewrite its earlier items.",
+      "requirement": "FR-004",
+      "tests": [
+        "backend/internal/application/usecases/log_query_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** an invalid cursor, a cursor of another owner, or a cursor of another window, **When** the search runs, **Then** the query is refused and no page is returned.",
+      "requirement": "FR-004",
+      "tests": [
+        "backend/internal/application/usecases/log_query_test.go",
+        "backend/internal/adapters/inbound/http/logs_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a window that would scan more rows than the limit, **When** the search runs, **Then** the query is refused as too broad, or the page is returned with explicit truncation when the approved plan records that rule. The response never looks complete when it is not.",
+      "requirement": "FR-004",
+      "tests": [
+        "backend/internal/application/usecases/log_query_test.go",
+        "backend/internal/adapters/inbound/http/logs_test.go",
+        "backend/internal/adapters/outbound/memory/log_store_test.go",
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a viewer of the owner, **When** the viewer searches, **Then** the read succeeds. An ingest credential is refused.",
+      "requirement": "FR-005",
+      "tests": [
+        "backend/internal/adapters/inbound/http/logs_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a log body or attribute that contains a secret fixture covered by the approved redaction policy, **When** the log is ingested over OTLP HTTP or gRPC, **Then** the stored body and attributes do not contain that secret.",
+      "requirement": "FR-003",
+      "tests": [
+        "backend/internal/domain/telemetry/log_test.go",
+        "backend/internal/domain/telemetry/redact_test.go",
+        "backend/internal/adapters/inbound/otlp/http_test.go",
+        "backend/internal/adapters/inbound/otlp/grpc_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a sensitive attribute key such as `authorization`, `cookie`, `password`, `secret` or `token`, **When** the log is ingested, **Then** that attribute is absent from storage and from every later query.",
+      "requirement": "FR-003",
+      "tests": [
+        "backend/internal/domain/telemetry/redact_test.go",
+        "backend/internal/application/usecases/telemetry_ingest_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a log stored before this policy, **When** it is queried, **Then** the historical row is not rewritten. Retention later removes it.",
+      "requirement": "FR-003",
+      "tests": [
+        "backend/internal/adapters/outbound/telemetry/store_integration_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** ingest logs of Heimdall itself, **When** a log is accepted or refused, **Then** those process logs record path and status only.",
+      "requirement": "FR-003",
+      "tests": [
+        "backend/internal/adapters/inbound/otlp/http_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a stored log with a trace id of the same owner, **When** the operator opens the log, **Then** the console offers the T016 trace detail for that trace id.",
+      "requirement": "FR-008",
+      "tests": [
+        "frontend/src/features/logs/LogExplorer.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a stored log with a trace id and a span id, **When** the operator opens the T016 trace, **Then** the console can list the logs of that trace, and of that span when the span id is present.",
+      "requirement": "FR-008",
+      "tests": [
+        "frontend/src/features/apm/TraceWaterfall.test.tsx",
+        "frontend/src/features/logs/LogExplorer.test.tsx",
+        "frontend/e2e/logs.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a log with no trace id, **When** it is listed, **Then** it remains searchable and offers no trace link.",
+      "requirement": "FR-006",
+      "tests": [
+        "backend/internal/application/usecases/log_query_test.go",
+        "frontend/src/features/logs/LogExplorer.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "manual",
+      "manual": {
+        "verified": true,
+        "note": "On 2026-12-30, log_query_test.go kept a log without a trace id searchable, LogExplorer.test.tsx offered no trace link, and logs.spec.ts showed No stored trace id."
+      },
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a trace id that belongs to another owner, **When** the operator follows a log link or requests that trace, **Then** the response is the same 404 as a missing trace, and the other owner's logs are absent.",
+      "requirement": "FR-006",
+      "tests": [
+        "backend/internal/adapters/inbound/http/logs_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-002",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** an incident that stores a monitor id and no trace id or log id, **When** a log of the same service is shown, **Then** the console does not claim that the log caused the incident. A labelled navigation to the incident list MAY remain.",
+      "requirement": "FR-007",
+      "tests": [
+        "frontend/src/features/logs/LogExplorer.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a stored identifier that already ties a log or a trace to one incident of the same owner, **When** that evidence is present, **Then** the console MAY open that incident. Without that identifier, no incident correlation is shown.",
+      "requirement": "FR-007",
+      "tests": [
+        "frontend/src/features/logs/LogExplorer.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a log body or attribute that contains HTML or script text, **When** the explorer renders it, **Then** the text is shown as text and is not executed.",
+      "requirement": "FR-008",
+      "tests": [
+        "frontend/src/features/logs/LogExplorer.test.tsx",
+        "frontend/e2e/logs.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** the existing console, **When** the operator opens Logs, **Then** the explorer uses the same owner session, time window and navigation shell.",
+      "requirement": "FR-008",
+      "tests": [
+        "frontend/src/features/logs/LogExplorer.test.tsx",
+        "frontend/e2e/logs.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a 7-day window, **When** the explorer opens, **Then** it reports that logs cover at most 24 hours, matching the APM window rule unless the plan records a different measured limit.",
+      "requirement": "FR-008",
+      "tests": [
+        "frontend/src/features/logs/LogExplorer.test.tsx",
+        "frontend/e2e/logs.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a started unified lab, **When** owner-a searches logs, **Then** at least one Java log and one Go log share the stored Java-to-Go trace id.",
+      "requirement": "FR-010",
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go",
+        "frontend/e2e/unified-lab.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** that correlated log, **When** the console opens it, **Then** the operator can open the matching T016 trace.",
+      "requirement": "FR-010",
+      "tests": [
+        "frontend/e2e/unified-lab.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** owner-b, **When** owner-b searches logs or opens that trace id, **Then** owner-a's logs and trace are not returned.",
+      "requirement": "FR-010",
+      "tests": [
+        "frontend/e2e/unified-lab.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** the focused APM, telemetry and infrastructure demos, **When** their existing checks run, **Then** they still pass.",
+      "requirement": "FR-011",
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "manual",
+      "manual": {
+        "verified": true,
+        "note": "On 2026-12-30, apm-demo.sh and infra-demo.sh passed. Telemetry ingest and ClickHouse checks ran in WU-001 and WU-002 with HEIMDALL_REQUIRE_TELEMETRY_STORE=1 against loopback 18199. There is no separate focused telemetry demo script."
+      },
+      "evidence": {
+        "wu": "WU-003",
+        "status": "passed"
+      }
+    }
+  ]
+}
