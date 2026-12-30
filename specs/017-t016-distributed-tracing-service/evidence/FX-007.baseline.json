@@ -1,16 +1,21 @@
 {
   "changed": [
     "specs/017-t016-distributed-tracing-service/repairs.json",
-    "infrastructure/local/demo/__pycache__/lab.cpython-315.pyc"
+    "infrastructure/local/demo/__pycache__/lab.cpython-315.pyc",
+    "specs/017-t016-distributed-tracing-service/convergence.md"
   ],
   "state": {
     "specs/017-t016-distributed-tracing-service/repairs.json": {
       "kind": "file",
-      "digest": "5ac5c8d9d6c7782da8813aad01b245a96ecd58cebf8733bf0480813a9557025c"
+      "digest": "03421ba4563ffeca4f469680d4fffeaffc7ef8171bfcd6c88f080b5a1cb09776"
     },
     "infrastructure/local/demo/__pycache__/lab.cpython-315.pyc": {
       "kind": "file",
       "digest": "372b7ab5b1d5af9d5ac850a8951ad1f86c96f88b927aa4745f9e08f99de46424"
+    },
+    "specs/017-t016-distributed-tracing-service/convergence.md": {
+      "kind": "file",
+      "digest": "1c4ae3ff3e2425847c62a0536d47b965e4e603275514162e8db1a2e84561008e"
     }
   }
 }

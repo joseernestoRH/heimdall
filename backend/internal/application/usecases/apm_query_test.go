@@ -426,6 +426,17 @@ func TestAPMQuerySearchHonorsCancellationAfterRead(t *testing.T) {
 	}
 }
 
+func TestAPMQuerySearchHonorsCancellationWhenEmpty(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	uc := NewAPMQuery(ignoreCancelAPMStore{store})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	hits, err := uc.Search(ctx, "owner-a", APMTraceSearch{Range: apmRange()})
+	if err == nil || len(hits.Items) != 0 {
+		t.Fatalf("empty cancelled hits=%+v err=%v", hits, err)
+	}
+}
+
 func TestAPMQueryTraceBoundsRoots(t *testing.T) {
 	store := memory.NewTelemetryRepository()
 	for _, id := range []string{"1", "2", "3"} {
@@ -553,6 +564,17 @@ func TestAPMQueryMapHonorsCancellationAfterRead(t *testing.T) {
 	got, err := uc.Map(ctx, "owner-a", APMMapRequest{Range: apmRange()})
 	if err == nil || len(got.Nodes) != 0 || len(got.Edges) != 0 {
 		t.Fatalf("cancelled map=%+v err=%v", got, err)
+	}
+}
+
+func TestAPMQueryMapHonorsCancellationWhenEmpty(t *testing.T) {
+	store := memory.NewTelemetryRepository()
+	uc := NewAPMQuery(ignoreCancelAPMStore{store})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := uc.Map(ctx, "owner-a", APMMapRequest{Range: apmRange()})
+	if err == nil || len(got.Nodes) != 0 || len(got.Edges) != 0 {
+		t.Fatalf("empty cancelled map=%+v err=%v", got, err)
 	}
 }
 

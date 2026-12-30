@@ -15,7 +15,14 @@ import { UnsupportedWindow } from "./ApmValue";
 import { useApmWindow } from "./hooks";
 
 function identity(service: ApmService): string {
-  return `${service.namespace}/${service.name}/${service.environment}`;
+  return JSON.stringify([service.namespace, service.name, service.environment]);
+}
+
+function edgeIdentity(from: ApmService, to: ApmService): string {
+  return JSON.stringify([
+    [from.namespace, from.name, from.environment],
+    [to.namespace, to.name, to.environment],
+  ]);
 }
 
 function label(service: ApmService): string {
@@ -38,7 +45,7 @@ function graph(data: ApmServiceMap): { nodes: Node[]; edges: Edge[] } {
       data: { label: label(node) },
     })),
     edges: data.edges.map((edge) => ({
-      id: `${identity(edge.from)}->${identity(edge.to)}`,
+      id: edgeIdentity(edge.from, edge.to),
       source: identity(edge.from),
       target: identity(edge.to),
       label: String(edge.observations),
@@ -107,7 +114,7 @@ export default function ServiceMap() {
             ) : (
               <ul className="divide-y" aria-label="Service map edges">
                 {query.data.edges.map((edge) => (
-                  <li key={`${identity(edge.from)}->${identity(edge.to)}`} className="px-4 py-2 text-sm">
+                  <li key={edgeIdentity(edge.from, edge.to)} className="px-4 py-2 text-sm">
                     {label(edge.from)} → {label(edge.to)} · {edge.observations} observation{edge.observations === 1 ? "" : "s"}
                   </li>
                 ))}

@@ -113,11 +113,57 @@ describe("ServiceMap", () => {
     expect(screen.getByRole("list", { name: "Service map edges" })).toHaveTextContent("demo/pay · prod → demo/ledger · prod · 2 observations");
     const nodeIds = screen.getByRole("list", { name: "Graph node ids" }).textContent ?? "";
     const edgeIds = screen.getByRole("list", { name: "Graph edge ids" }).textContent ?? "";
-    expect(nodeIds).toContain("demo/pay/dev");
-    expect(nodeIds).toContain("demo/pay/prod");
-    expect(edgeIds).toContain("demo/pay/dev->demo/ledger/dev");
-    expect(edgeIds).toContain("demo/pay/prod->demo/ledger/prod");
+    expect(nodeIds).toContain(JSON.stringify(["demo", "pay", "dev"]));
+    expect(nodeIds).toContain(JSON.stringify(["demo", "pay", "prod"]));
+    expect(edgeIds).toContain(JSON.stringify([["demo", "pay", "dev"], ["demo", "ledger", "dev"]]));
+    expect(edgeIds).toContain(JSON.stringify([["demo", "pay", "prod"], ["demo", "ledger", "prod"]]));
     expect(screen.getByRole("list", { name: "Graph node labels" })).toHaveTextContent("demo/pay · dev");
     expect(screen.getByRole("list", { name: "Graph node labels" })).toHaveTextContent("demo/pay · prod");
+  });
+
+  it("keeps slash-bearing names and namespaces as distinct graph identities", async () => {
+    server.use(
+      http.get(`${API}/apm/service-map`, () =>
+        HttpResponse.json({
+          from: apmRangeFixture.from,
+          to: apmRangeFixture.to,
+          coverage: "unknown",
+          nodes: [
+            { namespace: "a/b", name: "c", environment: "prod" },
+            { namespace: "a", name: "b/c", environment: "prod" },
+            { namespace: "a/b", name: "d", environment: "prod" },
+            { namespace: "a", name: "b/d", environment: "prod" },
+          ],
+          edges: [
+            {
+              from: { namespace: "a/b", name: "c", environment: "prod" },
+              to: { namespace: "a/b", name: "d", environment: "prod" },
+              observations: 1,
+            },
+            {
+              from: { namespace: "a", name: "b/c", environment: "prod" },
+              to: { namespace: "a", name: "b/d", environment: "prod" },
+              observations: 2,
+            },
+          ],
+          truncated: false,
+          incomplete: false,
+        }),
+      ),
+    );
+    renderWithProviders(<ServiceMap />, { route: "/apm/map?window=1h" });
+    expect(await screen.findByRole("list", { name: "Service map nodes" })).toBeInTheDocument();
+    const nodeIds = [...screen.getByRole("list", { name: "Graph node ids" }).querySelectorAll("li")].map(
+      (item) => item.textContent,
+    );
+    const edgeIds = [...screen.getByRole("list", { name: "Graph edge ids" }).querySelectorAll("li")].map(
+      (item) => item.textContent,
+    );
+    expect(new Set(nodeIds).size).toBe(4);
+    expect(new Set(edgeIds).size).toBe(2);
+    expect(nodeIds).toContain(JSON.stringify(["a/b", "c", "prod"]));
+    expect(nodeIds).toContain(JSON.stringify(["a", "b/c", "prod"]));
+    expect(edgeIds).toContain(JSON.stringify([["a/b", "c", "prod"], ["a/b", "d", "prod"]]));
+    expect(edgeIds).toContain(JSON.stringify([["a", "b/c", "prod"], ["a", "b/d", "prod"]]));
   });
 });

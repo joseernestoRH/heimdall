@@ -51,6 +51,16 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
         }
       ]
     },
@@ -73,7 +83,7 @@
       ],
       "id": "FX-002",
       "status": "done",
-      "cycles": 1,
+      "cycles": 2,
       "history": [
         {
           "event": "recorded",
@@ -94,6 +104,20 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "failed",
+          "cycles": 2
         },
         {
           "event": "resumed",
@@ -147,6 +171,16 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
         }
       ]
     },
@@ -180,6 +214,16 @@
         {
           "event": "failed",
           "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
         },
         {
           "event": "started"
@@ -241,7 +285,7 @@
       "wu": "WU-002",
       "requirement": "FR-008",
       "acceptance": "Coverage is unknown and truncation is explicit",
-      "summary": "Service map node and edge ids omit environment",
+      "summary": "Service map ids collide when names contain slashes, and empty cancelled searches still return success",
       "files": [
         {
           "path": "frontend/src/features/apm/ServiceMap.tsx",
@@ -250,11 +294,23 @@
         {
           "path": "frontend/src/features/apm/ServiceMap.test.tsx",
           "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query.go",
+          "action": "modify"
+        },
+        {
+          "path": "backend/internal/application/usecases/apm_query_test.go",
+          "action": "modify"
+        },
+        {
+          "path": "docs/operations/t016-ac-evidence.md",
+          "action": "modify"
         }
       ],
       "id": "FX-007",
       "status": "done",
-      "cycles": 1,
+      "cycles": 2,
       "history": [
         {
           "event": "recorded",
@@ -264,6 +320,21 @@
           "event": "recurred",
           "class": "in_scope",
           "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "recurred",
+          "class": "in_scope",
+          "cycles": 2
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved resume to close remaining F-007 identity and cancellation defects"
         },
         {
           "event": "started"
@@ -371,6 +442,16 @@
         },
         {
           "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
         }
       ]
     },
@@ -412,6 +493,16 @@
         {
           "event": "failed",
           "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
         },
         {
           "event": "started"
@@ -467,6 +558,16 @@
         {
           "event": "failed",
           "cycles": 1
+        },
+        {
+          "event": "started"
+        },
+        {
+          "event": "done"
+        },
+        {
+          "event": "resumed",
+          "reason": "user approved evidence refresh without another fail cycle"
         },
         {
           "event": "started"

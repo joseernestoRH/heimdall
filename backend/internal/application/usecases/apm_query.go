@@ -512,6 +512,9 @@ func (uc *APMQuery) Search(ctx context.Context, ownerID string, req APMTraceSear
 	if err != nil {
 		return APMTraceHits{}, fmt.Errorf("scan traces: %w", err)
 	}
+	if err := ctx.Err(); err != nil {
+		return APMTraceHits{}, err
+	}
 	hits := make([]apm.TraceSummary, 0, len(grouped))
 	for _, spans := range grouped {
 		if err := ctx.Err(); err != nil {
@@ -543,6 +546,9 @@ func (uc *APMQuery) Search(ctx context.Context, ownerID string, req APMTraceSear
 		last := out.Items[uc.limits.Search-1]
 		out.Items = out.Items[:uc.limits.Search]
 		out.NextCursor = encodeTraceCursor(ownerID, last.StartedAt, last.TraceID)
+	}
+	if err := ctx.Err(); err != nil {
+		return APMTraceHits{}, err
 	}
 	return out, nil
 }
@@ -600,6 +606,9 @@ func (uc *APMQuery) Trace(ctx context.Context, ownerID, traceID, cursor string) 
 		page.Incomplete = true
 		page.Reasons = appendReason(page.Reasons, apm.ReasonTruncated)
 	}
+	if err := ctx.Err(); err != nil {
+		return APMTracePage{}, err
+	}
 	return page, nil
 }
 
@@ -649,7 +658,14 @@ func (uc *APMQuery) Map(ctx context.Context, ownerID string, req APMMapRequest) 
 	if err := ctx.Err(); err != nil {
 		return apm.ServiceMap{}, err
 	}
-	return apm.BuildServiceMapContext(ctx, spans, uc.limits.Nodes, uc.limits.Edges)
+	out, err := apm.BuildServiceMapContext(ctx, spans, uc.limits.Nodes, uc.limits.Edges)
+	if err != nil {
+		return apm.ServiceMap{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return apm.ServiceMap{}, err
+	}
+	return out, nil
 }
 
 func traceMatches(ctx context.Context, spans []apm.Span, req APMTraceSearch) (bool, error) {

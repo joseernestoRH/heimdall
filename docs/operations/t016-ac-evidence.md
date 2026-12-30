@@ -135,3 +135,14 @@ cd frontend && npm test -- src/features/apm/ServiceMap.test.tsx
 
 Those packages passed. `TestBuildTraceDeepChainStaysLinear` reconstructs an 8,000-span chain in under 1 s. `TestBuildTraceHonorsCancellation`, `TestAPMQueryTraceHonorsCancellationAfterRead`, `TestAPMQuerySearchHonorsCancellationAfterRead` and `TestAPMQueryMapHonorsCancellationAfterRead` return no partial result when the query context is already cancelled and the store ignores that cancellation. `TestAPMQueryTraceBoundsRoots` keeps the roots list inside the span page limit. `TestBuildTraceDedupIgnoresArrivalOrderOnCompleteTies` keeps the same duplicate when timestamps and name tie. `TestBuildTraceSeparatesCycleMembersFromDescendants` labels only the cycle members as `cycle`. `TestBuildServiceMapKeepsEnvironmentsDistinct` and `ServiceMap.test.tsx` keep `dev` and `prod` nodes and edges distinct, including the drawn environment labels.
 
+## Repair evidence after the remaining F-007 review
+
+Run on 2026-12-30 on the uncommitted working tree.
+
+```text
+cd backend && go test ./internal/application/usecases -count=1 -run 'TestAPMQuerySearchHonorsCancellationWhenEmpty|TestAPMQueryTraceHonorsCancellationAfterRead|TestAPMQueryMapHonorsCancellationWhenEmpty'
+cd frontend && npm test -- src/features/apm/ServiceMap.test.tsx
+```
+
+Those commands passed: Vitest reported `3 passed`, and the named Go cancellation tests passed. `ServiceMap.test.tsx` now identifies nodes as `JSON.stringify([namespace, name, environment])` and edges as the serialized pair of those tuples. The slash regression uses namespaces and names that contain `/` and asserts four distinct node ids and two distinct edge ids. `TestAPMQuerySearchHonorsCancellationWhenEmpty` returns an error for a cancelled empty search when the store ignores cancellation. Search, detail and map also check `ctx.Err()` before returning a successful result.
+

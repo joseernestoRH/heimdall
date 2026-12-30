@@ -7,7 +7,7 @@
 
 ## Summary
 
-Independent review of the uncommitted T016 repair on `feat/t016-tracing` after the independent review of PR #45 at `95bb597`. Hierarchy reconstruction is linear, duplicate keep is a total order, cycle members are distinct from their descendants, and the console map identifies nodes and edges with namespace, service and environment. Search, detail and map honour cancellation after the store read. Roots stay inside the span page limit.
+Independent review of the uncommitted T016 repair on `feat/t016-tracing` after PR #45 at `e13332a`. Service map node ids are the JSON serialization of `[namespace, name, environment]`, and edge ids are the JSON serialization of the pair of those tuples. Names and namespaces that contain `/` stay distinct. Search, detail and map check `ctx.Err()` after the store read and again before returning a successful result, including a cancelled empty search.
 
 No critical or major finding remains. Deferred minor findings F-005, F-006, F-008 and F-009 stay recorded. This assessment does not replace the human review, and T016 is not accepted.
 
@@ -19,14 +19,14 @@ No open critical or major finding.
 
 | ID | Severity | Class | File and line | Finding and evidence | Required change |
 |---|---|---|---|---|---|
-| F-001 | major | in_scope | `backend/internal/application/usecases/apm_query_test.go:472` | `TestAPMQuerySearchFiltersAndPages` asserts service identity, `minDuration`, `traceId` and a missing service. | Closed by FX-001. |
+| F-001 | major | in_scope | `backend/internal/application/usecases/apm_query_test.go` | Search filter tests assert service identity, duration and trace id. | Closed by FX-001. |
 | F-002 | major | in_scope | `backend/internal/adapters/inbound/http/apm_test.go` | An OIDC viewer can search and open a trace. An ingest credential is refused on search, detail and map. | Closed by FX-002. |
-| F-003 | major | in_scope | `frontend/e2e/apm.spec.ts` | `npx playwright test --project=e2e e2e/apm.spec.ts` reported `3 passed (14.6s)` in this review. | Closed by FX-003. |
-| F-004 | major | in_scope | `backend/internal/application/usecases/apm_query_test.go:531` | `TestAPMQuerySearchScanLimit` asserts `MaxPoints: 1` returns `ErrAPMTooBroad`. | Closed by FX-004. |
-| F-007 | minor | in_scope | `frontend/src/features/apm/ServiceMap.tsx:17` | Node ids, edge ids and list keys are `namespace/name/environment`. Labels include ` · environment`. `ServiceMap.test.tsx` and a local `/apm/map` check kept `demo/pay · dev` and `demo/pay · prod` distinct, with edges `demo/pay/dev->demo/ledger/dev` and `demo/pay/prod->demo/ledger/prod`. | Closed by FX-007. |
-| F-010 | major | in_scope | `backend/internal/domain/apm/trace.go:69`; `backend/internal/application/usecases/apm_query.go:515` | `BuildTraceContext` classifies cycles and depths with memoized walks. `TestBuildTraceDeepChainStaysLinear` rebuilt an 8,000-span chain in 0.02 s. Search, detail and map check the query context after the store read and return no partial result. `TestAPMQueryTraceBoundsRoots` keeps `roots` inside the span page. | Closed by FX-010. |
-| F-011 | major | in_scope | `backend/internal/domain/apm/trace.go:207`; `backend/internal/domain/apm/trace.go:263` | Duplicate keep compares start, later end, name, parent, kind, status, service identity and the remaining span fields. `TestBuildTraceDedupIgnoresArrivalOrderOnCompleteTies` keeps the same row in both arrival orders. `TestBuildTraceSeparatesCycleMembersFromDescendants` labels only `a` and `b` as `cycle`; descendant `c` stays `resolved` at depth 1. | Closed by FX-011. |
-| F-012 | major | in_scope | `backend/internal/domain/apm/topology.go:40`; `backend/internal/application/usecases/apm_query.go:649` | `BuildServiceMapContext` rebuilds each trace under the query context. `TestBuildServiceMapHonorsCancellation` and `TestAPMQueryMapHonorsCancellationAfterRead` return an empty map when the context is already cancelled and the store ignores that cancellation. `TestBuildServiceMapKeepsEnvironmentsDistinct` keeps `dev` and `prod` nodes and edges apart. | Closed by FX-012. |
+| F-003 | major | in_scope | `frontend/e2e/apm.spec.ts` | `npx playwright test --project=e2e e2e/apm.spec.ts` reported `3 passed (13.5s)` in this review. | Closed by FX-003. |
+| F-004 | major | in_scope | `backend/internal/application/usecases/apm_query_test.go` | Search refuses a scan over the point limit. | Closed by FX-004. |
+| F-007 | minor | in_scope | `frontend/src/features/apm/ServiceMap.tsx:17`; `backend/internal/application/usecases/apm_query.go:515` | Node ids are `JSON.stringify([namespace, name, environment])`. Edge ids serialize the pair of those tuples. `ServiceMap.test.tsx` kept `["a/b","c","prod"]` distinct from `["a","b/c","prod"]`. A local `/apm/map` check rendered four nodes and two edges for those slash-bearing identities, and the first node link opened `/apm/service?service=b%2Fc&namespace=a&environment=prod`. Search, detail and map return `ctx.Err()` before a successful result. `TestAPMQuerySearchHonorsCancellationWhenEmpty` fails a cancelled empty search when the store ignores cancellation. | Closed by FX-007. |
+| F-010 | major | in_scope | `backend/internal/domain/apm/trace.go` | Hierarchy reconstruction stays linear and honours cancellation after the store read. | Closed by FX-010. |
+| F-011 | major | in_scope | `backend/internal/domain/apm/trace.go` | Duplicate keep is a total order. Only cycle members are labelled `cycle`. | Closed by FX-011. |
+| F-012 | major | in_scope | `backend/internal/domain/apm/topology.go`; `backend/internal/application/usecases/apm_query.go` | Map reconstruction honours cancellation after the store read. | Closed by FX-012. |
 
 ## Deferred findings
 
@@ -40,25 +40,23 @@ No open critical or major finding.
 
 | ID | Severity | Class | File and line | Finding and evidence | Required change |
 |---|---|---|---|---|---|
-| F-009 | minor | non_blocking | `docs/operations/t016-ac-evidence.md` | GitHub CI, `lab_check.py --lifecycle` and `lab_check.py --reset` remain unrun on this uncommitted repair. Exact-head CI remains a delivery gate. | Confirm green exact-head CI before merge. |
+| F-009 | minor | non_blocking | `docs/operations/t016-ac-evidence.md` | Exact-head CI for this uncommitted repair remains a delivery gate. | Confirm green exact-head CI before merge. |
 
 ## Checks
 
-- [x] Requirements: deep traces, cancellation after the store read, duplicate ties, cycle descendants and multi-environment map identities are now asserted
-- [x] Architecture: hierarchy and edges stay in `domain/apm`; stores stay behind `ports.APMStore`
+- [x] Requirements: slash-bearing map identities stay distinct, and cancelled search, detail and map return no successful result
+- [x] Architecture: hierarchy and edges stay in `domain/apm`; stores stay behind `ports.APMStore`; the console still renders producer text as text
 - [x] Constitution: no new store or column; coverage stays `unknown`
-- [x] Security: owner comes from authentication; reads filter by owner; console renders producer text as text
-- [x] Quality: named regression tests, `sindri validate`, focused Playwright and a local map check were re-run in this review
-- [x] Scope: changed product files stay inside the T016 Work Units and the recorded repairs; no T017 work and no storage change
+- [x] Security: owner comes from authentication; reads filter by owner
+- [x] Quality: named regressions, `sindri validate`, focused Playwright and a local map check were re-run in this review
+- [x] Scope: changed product files stay inside WU-002 and the recorded FX-007 files; no T017 work and no storage change
 
 ## Notes
 
-- Compared the uncommitted repair with published PR head `95bb597`. Product files: `trace.go`, `trace_test.go`, `topology.go`, `topology_test.go`, `apm_query.go`, `apm_query_test.go`, `ServiceMap.tsx`, `ServiceMap.test.tsx` and `docs/operations/t016-ac-evidence.md`.
-- Read: issue #29, `spec.md`, `plan.md`, `data-model.md`, contracts, constitution, architecture overview, ordered backlog, ADR-0017, the repaired domain and query tests, and the console map.
-- Re-run on 2026-12-30 with ClickHouse on `127.0.0.1:18199` and `HEIMDALL_REQUIRE_TELEMETRY_STORE=1`: `sindri validate` PASSED (backend build/vet/test/race, frontend build/lint/typecheck, 212 Vitest tests); named regression tests for the three findings; `npx playwright test --project=e2e e2e/apm.spec.ts` (`3 passed`); local console `/apm/map?window=1h` and `24h` showed `demo/pay · dev` and `demo/pay · prod` as separate nodes and edges. `/apm/map?window=7d` still refuses the 7-day window.
-- `cycleMembers` and `depthOf` walk each parent chain once and reuse stored state. Cancellation is checked at the start of reconstruction, during grouping, every 64 labelled spans, and between map traces.
-- Duplicate keep follows the documented earliest start, then latest end, then lowest name. Remaining equal fields keep a stable total order, so arrival order no longer decides a complete tie.
-- The data model still describes a cycle as a span that reaches itself. A descendant of a cycle keeps a resolved parent and is not labelled `cycle`.
+- Compared the uncommitted repair with published PR head `e13332a`. Product files: `ServiceMap.tsx`, `ServiceMap.test.tsx`, `apm_query.go`, `apm_query_test.go` and `docs/operations/t016-ac-evidence.md`.
+- Read: issue #29, `spec.md`, `plan.md`, contracts, constitution, architecture overview, ordered backlog, ADR-0017, the repaired map and query tests.
+- Re-run on 2026-12-30 with ClickHouse on `127.0.0.1:18199` and `HEIMDALL_REQUIRE_TELEMETRY_STORE=1`: `sindri validate` PASSED (backend build/vet/test/race, frontend build/lint/typecheck, 213 Vitest tests); `ServiceMap.test.tsx` (`3 passed`); named cancellation tests; `npx playwright test --project=e2e e2e/apm.spec.ts` (`3 passed`); local console `/apm/map?window=1h` showed four slash-bearing nodes. `/apm/map?window=7d` still refuses the 7-day window.
+- Display labels still join namespace and name with `/`, so two slash-bearing identities can share the same visible label. The graph ids, list keys and service links remain distinct. This review does not open a new finding for that label text.
 - Focused Playwright printed hydration warnings from `AppShell.tsx` theme state. The three APM tests passed.
 - The IDE CLI had no session, so file reads used the editor tools.
 - No ClickHouse migration, no T017 work, and no deployment are in the difference.
