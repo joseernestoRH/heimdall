@@ -6,6 +6,23 @@
 
 Heimdall is an open-source, infrastructure-agnostic monitoring and observability platform named after the guardian of the Bifröst in Norse mythology. Its first release will check HTTP(S) endpoints, track latency and availability, detect incidents, and deliver webhook notifications.
 
+## Unified local Demo Lab
+
+One command runs every module delivered through T015 (monitors, incidents, private agents, synthetic checks, APM and infrastructure) in one console, with Keycloak sign-in, DynamoDB Local and ClickHouse.
+
+Prerequisites: Docker with Compose v2 and cgroup v2, `python3` 3.9 or later, and free loopback ports 3000, 8000, 8080, 8081, 18123, 19000, 19090 and 19091.
+
+```bash
+./infrastructure/local/demo/lab.sh start        # safe to repeat
+./infrastructure/local/demo/lab.sh status
+./infrastructure/local/demo/lab.sh stop         # keeps stored data
+./infrastructure/local/demo/lab.sh reset --yes  # deletes stored lab data
+```
+
+Open http://localhost:3000. Local fixture users: `alice` / `alice-demo-pass` (owner-a admin), `carol` / `carol-demo-pass` (owner-a viewer) and `bob` / `bob-demo-pass` (owner-b admin).
+
+Probes, the agent, the host and the `burner` workload produce measured local data. APM traffic and the Kubernetes cluster are synthetic and travel through the real producers and collector. The [lab guide](docs/operations/demo-lab.md#unified-lab) details each source and [how T016 and later modules attach](docs/operations/demo-lab.md#extending-the-lab-with-t016-and-later).
+
 ## Architectural decisions
 
 - **Hexagonal architecture (Ports & Adapters)**: domain logic and use cases stay independent of HTTP, AWS SDKs, NoSQL driver details, and orchestration platforms.

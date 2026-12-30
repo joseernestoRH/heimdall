@@ -10,7 +10,9 @@
 
 **T013 accepted (2026-12-28):** OpenTelemetry ingest and query were merged via [PR #40](https://github.com/joseernestoRH/heimdall/pull/40) with green exact-head CI, and [issue #26](https://github.com/joseernestoRH/heimdall/issues/26) is closed as completed. The acceptance record is in [epic #18](https://github.com/joseernestoRH/heimdall/issues/18). No AWS deploy.
 
-**T014 accepted (2026-12-29):** Application performance monitoring was technically approved and merged via [PR #41](https://github.com/joseernestoRH/heimdall/pull/41) (`50837bc`) with green exact-head CI, and [issue #27](https://github.com/joseernestoRH/heimdall/issues/27) is closed as completed. [T015](https://github.com/joseernestoRH/heimdall/issues/28) is implemented on `feat/t015-infra`, awaits review and is not accepted. No deployment.
+**T014 accepted (2026-12-29):** Application performance monitoring was technically approved and merged via [PR #41](https://github.com/joseernestoRH/heimdall/pull/41) (`50837bc`) with green exact-head CI, and [issue #27](https://github.com/joseernestoRH/heimdall/issues/27) is closed as completed. No deployment.
+
+**T015 accepted (2026-12-29):** Infrastructure and Kubernetes monitoring was merged via [PR #42](https://github.com/joseernestoRH/heimdall/pull/42) (`e2685ca`) with green exact-head CI, and [issue #28](https://github.com/joseernestoRH/heimdall/issues/28) is closed as completed. The [unified local Demo Lab](../operations/demo-lab.md#unified-lab) ([issue #43](https://github.com/joseernestoRH/heimdall/issues/43)) is a cross-cutting task without a T-number. No deployment.
 
 ## MVP — T001–T010
 
@@ -29,7 +31,7 @@
 
 ## Post-MVP — T011–T021
 
-[Epic #18](https://github.com/joseernestoRH/heimdall/issues/18) tracks delivery of this backlog and the [roadmap](../roadmap.md). Local MVP acceptance is complete. T011–T014 have been accepted. T015 is implemented on `feat/t015-infra`, awaits review and is not accepted.
+[Epic #18](https://github.com/joseernestoRH/heimdall/issues/18) tracks delivery of this backlog and the [roadmap](../roadmap.md). Local MVP acceptance is complete. T011–T015 have been accepted.
 
 | Task order | Priority | GitHub issue | Dependencies from the issue |
 | --- | --- | --- | --- |
@@ -37,7 +39,7 @@
 | **T012** | P0 | [#25 Advanced Synthetic Monitoring](https://github.com/joseernestoRH/heimdall/issues/25) — accepted 2026-12-26, [PR #37 merged](https://github.com/joseernestoRH/heimdall/pull/37) | T011 |
 | **T013** | P0 | [#26 OpenTelemetry Ingestion Platform](https://github.com/joseernestoRH/heimdall/issues/26) — accepted 2026-12-28, [PR #40 merged](https://github.com/joseernestoRH/heimdall/pull/40) | T010; T012 accepted in sequence |
 | **T014** | P0 | [#27 Application Performance Monitoring](https://github.com/joseernestoRH/heimdall/issues/27) — accepted 2026-12-29, [PR #41 merged](https://github.com/joseernestoRH/heimdall/pull/41) | T013 |
-| **T015** | P1 | [#28 Infrastructure & Kubernetes Monitoring](https://github.com/joseernestoRH/heimdall/issues/28) — implemented on `feat/t015-infra`, awaiting review, not accepted | T013; T014 accepted in sequence |
+| **T015** | P1 | [#28 Infrastructure & Kubernetes Monitoring](https://github.com/joseernestoRH/heimdall/issues/28) — accepted 2026-12-29, [PR #42 merged](https://github.com/joseernestoRH/heimdall/pull/42) | T013; T014 accepted in sequence |
 | **T016** | P1 | [#29 Distributed Tracing & Service Maps](https://github.com/joseernestoRH/heimdall/issues/29) | T013, T014 |
 | **T017** | P1 | [#30 Centralized Log Management](https://github.com/joseernestoRH/heimdall/issues/30) | T013, T016 |
 | **T018** | P1 | [#31 SLO, SLA & Error Budgets](https://github.com/joseernestoRH/heimdall/issues/31) | T012, T014, T017 |

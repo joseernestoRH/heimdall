@@ -1,0 +1,11 @@
+{
+  "changed": [
+    "specs/016-unified-demo-lab-issue/repairs.json"
+  ],
+  "state": {
+    "specs/016-unified-demo-lab-issue/repairs.json": {
+      "kind": "file",
+      "digest": "694f98c72941df1145b28ef511d8af6bff816431120ae90b0b67626e93a4c5b9"
+    }
+  }
+}

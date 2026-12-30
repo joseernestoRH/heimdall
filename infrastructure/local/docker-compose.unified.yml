@@ -1,0 +1,188 @@
+# Unified local Demo Lab (issue #43). Overlay for docker-compose.yml; run it
+# with ./demo/lab.sh.
+#
+# The overlay adds no published port. Producers and the collector share the
+# network namespace of the demo API, so OTLP ingest stays on loopback. The
+# launcher passes generated credentials through the environment for one run.
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-producer: &producer
+  <<: *hardening
+  profiles: ["unified-producers"]
+  network_mode: service:heimdall-api-demo
+  depends_on: [heimdall-api-demo]
+  init: true
+
+x-otel: &otel
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://127.0.0.1:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  # "%20" is a space.
+  OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer%20${HEIMDALL_LAB_INGEST_TOKEN:-}
+  OTEL_METRIC_EXPORT_INTERVAL: "10000"
+  OTEL_BSP_SCHEDULE_DELAY: "2000"
+  OTEL_RESOURCE_ATTRIBUTES: service.namespace=demo,deployment.environment.name=local
+
+services:
+  # Only ClickHouse is taken from the telemetry profile.
+  telemetry-clickhouse:
+    profiles: ["unified"]
+    networks: [demo]
+
+  heimdall-api-demo:
+    environment:
+      HEIMDALL_CLICKHOUSE_ENDPOINT: http://telemetry-clickhouse:8123
+      HEIMDALL_CLICKHOUSE_DATABASE: heimdall
+      HEIMDALL_CLICKHOUSE_USER: heimdall
+      # Local fixture value of the telemetry-clickhouse service.
+      HEIMDALL_CLICKHOUSE_PASSWORD: local-compare
+      HEIMDALL_OTLP_HTTP_ADDR: 127.0.0.1:4318
+      HEIMDALL_OTLP_GRPC_ADDR: 127.0.0.1:4317
+      HEIMDALL_AGENT_GRPC_ADDR: ":9443"
+      HEIMDALL_AGENT_CA_FILE: /var/lib/heimdall-lab/pki/ca.crt
+      HEIMDALL_AGENT_CA_KEY_FILE: /var/lib/heimdall-lab/pki/ca.key
+      HEIMDALL_AGENT_SERVER_CERT_FILE: /var/lib/heimdall-lab/pki/server.crt
+      HEIMDALL_AGENT_SERVER_KEY_FILE: /var/lib/heimdall-lab/pki/server.key
+      # Survives restarts, unlike the tmpfs path of the base profile.
+      HEIMDALL_SECRET_SEAL_KEY_FILE: /var/lib/heimdall-lab/seal.key
+    volumes:
+      - lab-keys:/var/lib/heimdall-lab
+    depends_on:
+      telemetry-clickhouse:
+        condition: service_healthy
+
+  # Prepares volume ownership. The launcher also uses it to inspect public
+  # certificates and to clear expired key material.
+  lab-init:
+    image: busybox:1.36
+    profiles: ["unified-tools"]
+    user: "0:0"
+    security_opt: ["no-new-privileges:true"]
+    command: ["sh", "-c", "chown 65532:65532 /keys /trust /identity && chmod 700 /keys /trust /identity"]
+    volumes:
+      - lab-keys:/keys
+      - lab-trust:/trust
+      - lab-agent-identity:/identity
+    networks: [demo]
+
+  lab-ca:
+    <<: *hardening
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile.agent
+      target: lab-ca
+    image: heimdall-lab-ca:local
+    profiles: ["unified-tools"]
+    read_only: true
+    command: ["--dir", "/keys/pki"]
+    volumes:
+      - lab-keys:/keys
+    networks: [demo]
+
+  lab-private-fixture:
+    <<: *hardening
+    image: hashicorp/http-echo:1.0
+    profiles: ["unified"]
+    user: "65532:65532"
+    read_only: true
+    command: ["-listen=:8080", "-text=private-ok"]
+    networks:
+      demo:
+        ipv4_address: 172.28.0.90
+
+  lab-agent:
+    <<: *hardening
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile.agent
+      target: agent
+    image: heimdall-agent:local
+    profiles: ["unified-agent"]
+    user: "65532:65532"
+    read_only: true
+    environment:
+      HEIMDALL_AGENT_SERVER: "api:9443"
+      HEIMDALL_AGENT_STATE_DIR: "/var/lib/heimdall-agent"
+      HEIMDALL_AGENT_POLICY_FILE: "/etc/heimdall/config/policy.json"
+      HEIMDALL_AGENT_CA_FILE: "/etc/heimdall/tls/ca.crt"
+      HEIMDALL_AGENT_ENROLLMENT_TOKEN: "${HEIMDALL_LAB_ENROLLMENT_TOKEN:-}"
+    volumes:
+      - ./agent/destinations.example.json:/etc/heimdall/config/policy.json:ro
+      - lab-trust:/etc/heimdall/tls:ro
+      - lab-agent-identity:/var/lib/heimdall-agent
+    depends_on: [heimdall-api-demo, lab-private-fixture]
+    networks: [demo]
+
+  lab-apm-java:
+    <<: *producer
+    build:
+      context: ./telemetry/apm-java
+    image: heimdall-apm-java:local
+    mem_limit: 768m
+    environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: apm-java
+      # Log bodies are stored as received (T017), so the lab sends none.
+      OTEL_LOGS_EXPORTER: none
+
+  lab-apm-go:
+    <<: *producer
+    build:
+      context: ./telemetry/apm-go
+    image: heimdall-apm-go:local
+    read_only: true
+    mem_limit: 128m
+    environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: apm-go
+
+  # Six sequential requests, then a 6 s pause: at most one request per second.
+  lab-traffic:
+    <<: *producer
+    image: curlimages/curl:8.11.1
+    read_only: true
+    mem_limit: 64m
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        while true; do
+        curl -s -o /dev/null -m 5
+        http://127.0.0.1:8181/ok http://127.0.0.1:8181/pay http://127.0.0.1:8181/fail
+        http://127.0.0.1:8182/ok http://127.0.0.1:8182/pay http://127.0.0.1:8182/fail
+        >/dev/null 2>/dev/null;
+        sleep 6;
+        done
+
+  # Constrained workload: it burns CPU and reports its own cgroup v2 usage.
+  lab-infra-fixture:
+    <<: *producer
+    build:
+      context: ./telemetry/infra-fixture
+    image: heimdall-infra-fixture:local
+    read_only: true
+    cpus: 0.5
+    mem_limit: 128m
+    memswap_limit: 128m
+
+  lab-infra-collector:
+    <<: *producer
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    read_only: true
+    mem_limit: 256m
+    command: ["--config", "/etc/collector.yaml"]
+    volumes:
+      - ./telemetry/collector-infra-demo.yaml:/etc/collector.yaml:ro
+    environment:
+      HEIMDALL_INGEST_TOKEN: ${HEIMDALL_LAB_INGEST_TOKEN:-}
+      HEIMDALL_HOST_ID: demo-host-1
+      HEIMDALL_HOST_NAME: demo-host
+      HEIMDALL_ENVIRONMENT: local
+      HEIMDALL_CLUSTER_NAME: demo
+      HEIMDALL_NAMESPACES: shop
+
+volumes:
+  lab-keys:
+  lab-trust:
+  lab-agent-identity:

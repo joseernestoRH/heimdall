@@ -1,0 +1,331 @@
+{
+  "schema_version": 1,
+  "id": "WF-005",
+  "strategy": "sdd",
+  "state": "approved",
+  "preset": {
+    "id": "structured",
+    "version": 1,
+    "description": "The existing Spec-Driven flow, from specification to delivery.",
+    "strategy": "sdd",
+    "request_types": [
+      "bugfix",
+      "feature",
+      "refactor",
+      "docs",
+      "test",
+      "dependency",
+      "chore",
+      "migration",
+      "greenfield",
+      "unknown"
+    ],
+    "stages": [
+      "intake",
+      "clarify",
+      "specify",
+      "plan",
+      "tasks",
+      "implement",
+      "validate",
+      "review",
+      "deliver"
+    ],
+    "artifacts": [
+      "spec.md",
+      "plan.md",
+      "tasks.md",
+      "work-units.json",
+      "review.md",
+      "delivery.md"
+    ],
+    "approvals": [
+      "work_units"
+    ],
+    "gates": [
+      "approval",
+      "tests",
+      "code_review",
+      "security"
+    ],
+    "hash": "88926308b606bdd2b203929b231fc1810e0bcd7144d8c2131e74870a2f96b48a",
+    "source": "builtin"
+  },
+  "stage": "plan",
+  "objective": "Unified Demo Lab (issue #43) on chore/unified-demo-lab: extend the existing local Demo Lab with a Compose overlay and one start/status/stop command so monitors, incidents, private agents, synthetics, APM and infrastructure monitoring share one console, one API, Keycloak, DynamoDB Local and ClickHouse, reusing existing fixtures, producers and collectors, with integration, Playwright and tenant isolation tests. One PR. No T016+ features and no changes to production modules.",
+  "acceptance": [],
+  "paths": [
+    ".github/workflows/unified-lab.yml",
+    "README.md",
+    "backend/internal/infraprofile/unified_lab_test.go",
+    "docs/governance/ordered-backlog.md",
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+    "docs/operations/demo-lab.md",
+    "docs/operations/known-limitations.md",
+    "docs/operations/unified-lab-ac-evidence.md",
+    "docs/roadmap.md",
+    "frontend/e2e/unified-lab.spec.ts",
+    "frontend/package.json",
+    "frontend/playwright.config.ts",
+    "infrastructure/local/demo/lab.py",
+    "infrastructure/local/demo/lab.sh",
+    "infrastructure/local/demo/lab_check.py",
+    "infrastructure/local/docker-compose.unified.yml",
+    "specs"
+  ],
+  "modules": [
+    "backend",
+    "frontend"
+  ],
+  "assessment": {
+    "request": "Unified Demo Lab (issue #43) on chore/unified-demo-lab: extend the existing local Demo Lab with a Compose overlay and one start/status/stop command so monitors, incidents, private agents, synthetics, APM and infrastructure monitoring share one console, one API, Keycloak, DynamoDB Local and ClickHouse, reusing existing fixtures, producers and collectors, with integration, Playwright and tenant isolation tests. One PR. No T016+ features and no changes to production modules.",
+    "type": "chore",
+    "complexity": "medium",
+    "scope": "cross_module",
+    "ambiguity": "low",
+    "paths": [
+      ".github/workflows/unified-lab.yml",
+      "README.md",
+      "backend/internal/infraprofile/unified_lab_test.go",
+      "docs/governance/ordered-backlog.md",
+      "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+      "docs/operations/demo-lab.md",
+      "docs/operations/known-limitations.md",
+      "docs/operations/unified-lab-ac-evidence.md",
+      "docs/roadmap.md",
+      "frontend/e2e/unified-lab.spec.ts",
+      "frontend/package.json",
+      "frontend/playwright.config.ts",
+      "infrastructure/local/demo/lab.py",
+      "infrastructure/local/demo/lab.sh",
+      "infrastructure/local/demo/lab_check.py",
+      "infrastructure/local/docker-compose.unified.yml",
+      "specs"
+    ],
+    "modules": [
+      "backend",
+      "frontend"
+    ],
+    "risks": {
+      "authentication": "no",
+      "authorization": "no",
+      "secrets": "yes",
+      "payments": "no",
+      "critical_data": "no",
+      "migrations": "no",
+      "public_contract": "no",
+      "infrastructure": "yes"
+    },
+    "evidence": [
+      {
+        "source": "code",
+        "detail": "backend/cmd/heimdall/main.go already wires OIDC, DynamoDB ingest credentials and agents, ClickHouse, APM, infrastructure queries and loopback OTLP in one process, so configuration is enough."
+      },
+      {
+        "source": "code",
+        "detail": "backend/internal/adapters/outbound/synthprobe honors the existing exact demo allowlist, so a synthetic check needs no new SSRF exception."
+      },
+      {
+        "source": "code",
+        "detail": "backend/internal/platform/config/config.go rejects non-loopback OTLP binds; docker-compose.apm.yml and docker-compose.infra.yml reach it through a shared network namespace with in-memory stores and the development owner header."
+      },
+      {
+        "source": "code",
+        "detail": "frontend/src/components/layout/AppShell.tsx already links monitors, APM, infrastructure, agents and incidents."
+      },
+      {
+        "source": "code",
+        "detail": "infrastructure/local/agent/setup-lab.sh leaves agent enrollment manual; backend/Dockerfile.agent has a lab-ca target."
+      },
+      {
+        "source": "code",
+        "detail": "infrastructure/local/docker-compose.yml runs the demo API with Keycloak and DynamoDB Local; ClickHouse is only in the telemetry profile on the default network, and the demo API has no HEIMDALL_CLICKHOUSE_ENDPOINT."
+      },
+      {
+        "source": "docs",
+        "detail": "docs/governance/ordered-backlog.md and docs/roadmap.md still describe T015 as awaiting review."
+      },
+      {
+        "source": "tests",
+        "detail": "frontend/e2e/agent-lifecycle.spec.ts recreates and revokes heimdall-agent-a and demo-lab.spec.ts restarts the API, so the unified journey needs its own Playwright project and stack."
+      },
+      {
+        "source": "user",
+        "detail": "Issue #43 asks to issue a local ingest credential through the existing API and keep OTLP loopback-only."
+      }
+    ]
+  },
+  "decision": {
+    "schema_version": 1,
+    "policy_version": 1,
+    "executed": false,
+    "strategy": "sdd",
+    "recommended": "sdd",
+    "override": null,
+    "needs_clarification": false,
+    "confidence": "medium",
+    "reasons": [
+      {
+        "code": "sensitive_secrets",
+        "message": "Affects secrets: stated in the assessment."
+      },
+      {
+        "code": "sensitive_infrastructure",
+        "message": "Affects infrastructure: stated in the assessment."
+      },
+      {
+        "code": "sensitive_project",
+        "message": ".github/workflows/unified-lab.yml is covered by adaptive.sensitive_paths."
+      },
+      {
+        "code": "sensitive_project",
+        "message": "infrastructure/local/demo/lab.py is covered by adaptive.sensitive_paths."
+      },
+      {
+        "code": "sensitive_project",
+        "message": "infrastructure/local/demo/lab.sh is covered by adaptive.sensitive_paths."
+      },
+      {
+        "code": "sensitive_project",
+        "message": "infrastructure/local/demo/lab_check.py is covered by adaptive.sensitive_paths."
+      },
+      {
+        "code": "sensitive_project",
+        "message": "infrastructure/local/docker-compose.unified.yml is covered by adaptive.sensitive_paths."
+      },
+      {
+        "code": "unbounded_scope",
+        "message": "The scope is cross_module."
+      },
+      {
+        "code": "unknown_paths",
+        "message": "specs: a directory does not say which files change."
+      }
+    ],
+    "evidence": [
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/cmd/heimdall/main.go already wires OIDC, DynamoDB ingest credentials and agents, ClickHouse, APM, infrastructure queries and loopback OTLP in one process, so configuration is enough."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/adapters/outbound/synthprobe honors the existing exact demo allowlist, so a synthetic check needs no new SSRF exception."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "backend/internal/platform/config/config.go rejects non-loopback OTLP binds; docker-compose.apm.yml and docker-compose.infra.yml reach it through a shared network namespace with in-memory stores and the development owner header."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "frontend/src/components/layout/AppShell.tsx already links monitors, APM, infrastructure, agents and incidents."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "infrastructure/local/agent/setup-lab.sh leaves agent enrollment manual; backend/Dockerfile.agent has a lab-ca target."
+      },
+      {
+        "origin": "stated",
+        "source": "code",
+        "detail": "infrastructure/local/docker-compose.yml runs the demo API with Keycloak and DynamoDB Local; ClickHouse is only in the telemetry profile on the default network, and the demo API has no HEIMDALL_CLICKHOUSE_ENDPOINT."
+      },
+      {
+        "origin": "stated",
+        "source": "docs",
+        "detail": "docs/governance/ordered-backlog.md and docs/roadmap.md still describe T015 as awaiting review."
+      },
+      {
+        "origin": "stated",
+        "source": "tests",
+        "detail": "frontend/e2e/agent-lifecycle.spec.ts recreates and revokes heimdall-agent-a and demo-lab.spec.ts restarts the API, so the unified journey needs its own Playwright project and stack."
+      },
+      {
+        "origin": "stated",
+        "source": "user",
+        "detail": "Issue #43 asks to issue a local ingest credential through the existing API and keep OTLP loopback-only."
+      },
+      {
+        "origin": "observed",
+        "source": "repository",
+        "detail": "9 of 17 affected paths exist."
+      },
+      {
+        "origin": "observed",
+        "source": "configuration",
+        "detail": "Modules involved: backend, frontend."
+      }
+    ],
+    "uncertainty": [
+      {
+        "field": "paths",
+        "message": "Do not exist yet: .github/workflows/unified-lab.yml, backend/internal/infraprofile/unified_lab_test.go, docs/operations/unified-lab-ac-evidence.md, frontend/e2e/unified-lab.spec.ts, infrastructure/local/demo/lab.py, infrastructure/local/demo/lab.sh, infrastructure/local/demo/lab_check.py, infrastructure/local/docker-compose.unified.yml."
+      },
+      {
+        "field": "paths",
+        "message": "Are directories: specs."
+      }
+    ],
+    "required_controls": [
+      {
+        "code": "specification",
+        "message": "Write the specification and the plan."
+      },
+      {
+        "code": "acceptance_criteria",
+        "message": "Every requirement has acceptance criteria."
+      },
+      {
+        "code": "work_unit_approval",
+        "message": "A person approves the Work Units."
+      },
+      {
+        "code": "traceability",
+        "message": "`sindri check` passes."
+      },
+      {
+        "code": "tests",
+        "message": "The project's checks run and pass."
+      },
+      {
+        "code": "code_review",
+        "message": "The change has an approved review."
+      },
+      {
+        "code": "security_review",
+        "message": "Review the change against the project's security rules."
+      },
+      {
+        "code": "rollback_plan",
+        "message": "Write and review how to undo the change without losing data."
+      }
+    ],
+    "next_step": "Use /sindri.specify.",
+    "input_hash": "aed2ae0187355cf74693e5eaa882a5774fd2628b3b6738daeeb861af79b57e57",
+    "settings": {
+      "preference": "auto",
+      "sensitive_paths": [
+        ".github/workflows",
+        "docs/api/openapi.yaml",
+        "infrastructure"
+      ]
+    },
+    "decision_hash": "3d2a245802b0dc4a636f4d5083645725c0bcbdb6b9f144266ebe18b2d2e764e7"
+  },
+  "approval": {
+    "at": "2026-12-30T00:13:33+00:00",
+    "digest": "1da491ec5c51d056a4c37b3b4f2d553251d456e657244d2362611cf73e887dda"
+  },
+  "baseline": null,
+  "tests_waived": null,
+  "validation": null,
+  "review": null,
+  "delivery": null,
+  "failures": 0,
+  "pause": null,
+  "escalation": null,
+  "feature": "016-unified-demo-lab-issue"
+}

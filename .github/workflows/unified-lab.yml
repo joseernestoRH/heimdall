@@ -1,0 +1,90 @@
+name: Unified Lab
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unified-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unified-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space for the image builds
+        run: |
+          if [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -lt 25 ]; then
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          fi
+          df -h /
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Chromium
+        working-directory: frontend
+        run: |
+          # Same fallback as demo-lab.yml for failing runner apt mirrors.
+          npx playwright install --with-deps chromium \
+            || npx playwright install chromium
+
+      - name: Start the unified lab
+        run: ./infrastructure/local/demo/lab.sh start
+
+      - name: Playwright journey
+        working-directory: frontend
+        run: npm run e2e:unified
+
+      - name: Integration, lifecycle and reset checks
+        run: python3 -B infrastructure/local/demo/lab_check.py --reset
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unified-lab-playwright
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Producer logs are left out so that no ingest credential can be uploaded.
+      - name: Collect logs
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/unified-lab-logs"
+          docker ps -a --format '{{.Names}} {{.Status}}' > "$RUNNER_TEMP/unified-lab-logs/ps.txt" || true
+          for c in api web keycloak demo-seed telemetry-clickhouse; do
+            docker logs --tail 500 "heimdall-$c" > "$RUNNER_TEMP/unified-lab-logs/$c.txt" 2>&1 || true
+          done
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unified-lab-logs
+          path: ${{ runner.temp }}/unified-lab-logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Tear down
+        if: always()
+        run: ./infrastructure/local/demo/lab.sh reset --yes

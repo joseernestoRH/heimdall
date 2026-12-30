@@ -1,6 +1,6 @@
 # Heimdall Engineering Handbook
 
-Canonical tutorials for every implemented Heimdall module (T001–T015) live in this file. T013 and T014 are accepted. T015 is implemented on `feat/t015-infra`, awaits review and is not accepted. Planned T016–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
+Canonical tutorials for every implemented Heimdall module (T001–T015) live in this file. T013, T014 and T015 are accepted. Planned T016–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
 
 ## Index (T001–T015)
 
@@ -657,7 +657,7 @@ T014 was accepted and merged via [PR #41](https://github.com/joseernestoRH/heimd
 
 ## T015 — Infrastructure and Kubernetes Monitoring
 
-T015 is implemented on `feat/t015-infra`, awaits review and is not accepted. Decisions are in [ADR-0016](../adr/0016-infrastructure-monitoring.md), evidence in [t015-ac-evidence.md](../operations/t015-ac-evidence.md).
+T015 was accepted and merged via [PR #42](https://github.com/joseernestoRH/heimdall/pull/42) on 2026-12-29. Decisions are in [ADR-0016](../adr/0016-infrastructure-monitoring.md), evidence in [t015-ac-evidence.md](../operations/t015-ac-evidence.md).
 
 ### Module 1 — Identity and rates
 
@@ -680,6 +680,20 @@ T015 is implemented on `feat/t015-infra`, awaits review and is not accepted. Dec
 **Solved exercise.** Run `./infrastructure/local/demo/infra-demo.sh` and open `/infrastructure`. `burner` uses about 0.5 of its 0.5 cores, `cache` shows usage with an unknown limit, `db-0` has a restart marker and `legacy` is stale with its last value and age.
 
 **Interview.** EN: Why not interpolate across a gap in a chart? The line would claim measurements that were never received. ES: ¿Por qué no interpolar un hueco en una gráfica? La línea afirmaría mediciones que nunca se recibieron.
+
+## Unified local Demo Lab (cross-cutting)
+
+[Issue #43](https://github.com/joseernestoRH/heimdall/issues/43) has no T-number. Commands are in the [lab guide](../operations/demo-lab.md#unified-lab) and evidence in [unified-lab-ac-evidence.md](../operations/unified-lab-ac-evidence.md).
+
+**Problem.** Each module had its own demo, with its own API, sign-in and data. Faults in shared sign-in, startup order or persistence stayed hidden.
+
+**Decision.** One Compose overlay and one launcher add ClickHouse, an agent and the existing producers to the Demo Lab. The launcher waits for application readiness: a healthy API is not enough until the seed has finished and every module returns data. Producers use a revocable ingest credential and people use OIDC; the server binds both to an owner.
+
+**Java/Spring equivalent.** A Spring profile that composes existing beans. Testcontainers tests stay for components, and a shared stack covers integration.
+
+**Exercise.** Run `lab.sh reset --yes` and `lab.sh start`. Sign in as alice, set `payment` to `unavailable` with the fault injection command, and inspect APM and infrastructure. Sign in as bob and confirm that none of it is visible. Run `lab.sh stop` and `lab.sh start`: history is still there. `lab.sh reset --yes` removes it.
+
+**Interview.** EN: Why keep the focused demos? They start faster and isolate one component, while the shared lab finds integration faults. ES: ¿Por qué conservar las demos independientes? Arrancan más rápido y aíslan un componente, mientras que el laboratorio compartido encuentra fallos de integración.
 
 ## Planned topics (T016–T021) — not implemented
 

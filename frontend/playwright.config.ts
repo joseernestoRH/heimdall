@@ -44,6 +44,14 @@ export default defineConfig({
       retries: 0,
       use: { ...devices["Desktop Chrome"], baseURL: "http://localhost:3000" },
     },
+    {
+      // Requires the unified lab (infrastructure/local/demo/lab.sh start).
+      name: "unified-lab",
+      testMatch: /unified-lab\.spec\.ts/,
+      timeout: 180_000,
+      retries: 0,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, baseURL: "http://localhost:3000" },
+    },
   ],
   webServer: process.env.HEIMDALL_E2E_DEMO === "1" ? undefined : [
     {

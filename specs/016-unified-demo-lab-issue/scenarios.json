@@ -1,0 +1,214 @@
+{
+  "scenarios": [
+    {
+      "text": "**Given** a clean checkout with the documented prerequisites, **When** the developer runs the start command, **Then** one console and one backend serve every delivered module and the command reports the console address.",
+      "requirement": "FR-001",
+      "tests": [
+        "infrastructure/local/demo/lab_check.py",
+        "frontend/e2e/unified-lab.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a started lab, **When** owner-a queries the API, **Then** it returns monitors with recorded checks, an open incident, a healthy private check from an online agent and a healthy synthetic check.",
+      "requirement": "FR-002",
+      "tests": [
+        "infrastructure/local/demo/lab_check.py"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a started lab, **When** owner-a queries telemetry, **Then** the Java and Go services show requests and errors, and a host and a workload show measurements.",
+      "requirement": "FR-003",
+      "tests": [
+        "infrastructure/local/demo/lab_check.py"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a started lab, **When** a user signs in once in the browser and navigates to monitors, APM and infrastructure, **Then** each page shows the lab data of that owner without another sign-in.",
+      "requirement": "FR-001",
+      "tests": [
+        "frontend/e2e/unified-lab.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a required port in use or a service that does not become ready, **When** the developer starts the lab, **Then** the command fails with a message that names the problem.",
+      "requirement": "FR-001",
+      "tests": [
+        "infrastructure/local/demo/lab_check.py"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** lab data of owner-a, **When** owner-b queries monitors, incidents, agents, APM and infrastructure, **Then** none of owner-a's data is returned.",
+      "requirement": "NFR-001",
+      "tests": [
+        "infrastructure/local/demo/lab_check.py",
+        "frontend/e2e/unified-lab.spec.ts"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a viewer of owner-a, **When** the viewer reads lab data and then tries to create a monitor or an ingest credential, **Then** reads succeed and writes are refused.",
+      "requirement": "NFR-001",
+      "tests": [
+        "infrastructure/local/demo/lab_check.py"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** an ingest credential, **When** it is revoked and used again, **Then** ingest refuses it.",
+      "requirement": "NFR-001",
+      "tests": [
+        "infrastructure/local/demo/lab_check.py"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** the lab definition, **When** it is inspected, **Then** every published port is on loopback, no ingest port is published, no container is privileged, the probe allowlist is unchanged and generated credentials come only from the start command.",
+      "requirement": "NFR-002",
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a running lab, **When** the developer starts it again, **Then** no monitor, agent or active lab credential is duplicated.",
+      "requirement": "FR-004",
+      "tests": [
+        "infrastructure/local/demo/lab_check.py"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** a running lab, **When** the developer stops it, **Then** producers stop, ports are released, the lab credential is revoked and the stored data remains for the next start.",
+      "requirement": "FR-005",
+      "tests": [
+        "infrastructure/local/demo/lab_check.py"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** an enrolled agent whose identity is no longer usable, **When** the developer starts the lab, **Then** the lab enrolls an agent again and the private check recovers.",
+      "requirement": "FR-007",
+      "tests": [
+        "infrastructure/local/demo/lab_check.py"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** stored lab data, **When** the developer runs reset with explicit confirmation, **Then** only the lab's data is removed; without confirmation nothing is removed.",
+      "requirement": "FR-006",
+      "tests": [
+        "infrastructure/local/demo/lab_check.py"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** this change, **When** the focused APM and infrastructure demos and the existing Demo Lab run, **Then** they behave as before.",
+      "requirement": "FR-008",
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** the README and the lab guide, **When** a reader opens them, **Then** they give the commands, address, fixture users, prerequisites, the origin of each kind of data and how later modules attach.",
+      "requirement": "FR-009",
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    },
+    {
+      "text": "**Given** governance documents that call T015 unaccepted, **When** this change is delivered, **Then** they record its acceptance and keep every T-number.",
+      "requirement": "FR-009",
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": {
+        "wu": "WU-001",
+        "status": "passed"
+      }
+    }
+  ]
+}
