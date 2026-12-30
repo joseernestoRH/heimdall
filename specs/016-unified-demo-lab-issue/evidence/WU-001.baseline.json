@@ -1,0 +1,41 @@
+{
+  "changed": [
+    ".sindri/workflows/WF-005/change.json",
+    "specs/016-unified-demo-lab-issue/checklist.md",
+    "specs/016-unified-demo-lab-issue/plan.md",
+    "specs/016-unified-demo-lab-issue/scenarios.json",
+    "specs/016-unified-demo-lab-issue/spec.md",
+    "specs/016-unified-demo-lab-issue/tasks.md",
+    "specs/016-unified-demo-lab-issue/work-units.json"
+  ],
+  "state": {
+    ".sindri/workflows/WF-005/change.json": {
+      "kind": "file",
+      "digest": "0276e29de4094896a5a87449ab61d49224088d5d229ce0ec8767135e45c66e20"
+    },
+    "specs/016-unified-demo-lab-issue/checklist.md": {
+      "kind": "file",
+      "digest": "774bba9155c8cab808e9ec2bc43e30921604aa1dfe7754e3bb4054a3d7e3386e"
+    },
+    "specs/016-unified-demo-lab-issue/plan.md": {
+      "kind": "file",
+      "digest": "1dfd4d0cea19acd6b965c1cf80d63bfe054152b3b25d47e7f1d971bffe5f6de5"
+    },
+    "specs/016-unified-demo-lab-issue/scenarios.json": {
+      "kind": "file",
+      "digest": "8cfe66c485efe2bbf0fe144718271f23c1c40ef3ec54851e326f2cf928b0135b"
+    },
+    "specs/016-unified-demo-lab-issue/spec.md": {
+      "kind": "file",
+      "digest": "31d1bfe3eaea7ab3537637488887c356a8d6cbb7848f2c9551001a660bc60b46"
+    },
+    "specs/016-unified-demo-lab-issue/tasks.md": {
+      "kind": "file",
+      "digest": "55773ed1518384cb2fca46175ef475c82647306580d50014ba78228dc529b042"
+    },
+    "specs/016-unified-demo-lab-issue/work-units.json": {
+      "kind": "file",
+      "digest": "ee487ce3731444f3445c7c1eccb3d028bf429b289e5b936aa55692bef4a17b81"
+    }
+  }
+}

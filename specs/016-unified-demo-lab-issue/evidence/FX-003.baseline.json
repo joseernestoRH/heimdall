@@ -1,0 +1,171 @@
+{
+  "changed": [
+    "README.md",
+    "docs/governance/ordered-backlog.md",
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md",
+    "docs/operations/demo-lab.md",
+    "docs/operations/known-limitations.md",
+    "docs/roadmap.md",
+    "frontend/package.json",
+    "frontend/playwright.config.ts",
+    ".github/workflows/unified-lab.yml",
+    ".sindri/workflows/WF-005/change.json",
+    "backend/internal/infraprofile/unified_lab_test.go",
+    "docs/operations/unified-lab-ac-evidence.md",
+    "frontend/e2e/unified-lab.spec.ts",
+    "infrastructure/local/demo/lab.py",
+    "infrastructure/local/demo/lab.sh",
+    "infrastructure/local/demo/lab_check.py",
+    "infrastructure/local/docker-compose.unified.yml",
+    "specs/016-unified-demo-lab-issue/acceptance.json",
+    "specs/016-unified-demo-lab-issue/checklist.md",
+    "specs/016-unified-demo-lab-issue/evidence/FX-001.baseline.json",
+    "specs/016-unified-demo-lab-issue/evidence/FX-001.json",
+    "specs/016-unified-demo-lab-issue/evidence/FX-002.baseline.json",
+    "specs/016-unified-demo-lab-issue/evidence/FX-002.json",
+    "specs/016-unified-demo-lab-issue/evidence/WU-001.baseline.json",
+    "specs/016-unified-demo-lab-issue/evidence/WU-001.json",
+    "specs/016-unified-demo-lab-issue/plan.md",
+    "specs/016-unified-demo-lab-issue/repairs.json",
+    "specs/016-unified-demo-lab-issue/review.md",
+    "specs/016-unified-demo-lab-issue/scenarios.json",
+    "specs/016-unified-demo-lab-issue/spec.md",
+    "specs/016-unified-demo-lab-issue/tasks.md",
+    "specs/016-unified-demo-lab-issue/validation.md",
+    "specs/016-unified-demo-lab-issue/work-units.json"
+  ],
+  "state": {
+    "README.md": {
+      "kind": "file",
+      "digest": "e8dcb7bb19da6e862374f0da798b55b7328bfd355e6d4eea823048bbc2301244"
+    },
+    "docs/governance/ordered-backlog.md": {
+      "kind": "file",
+      "digest": "ee5f29d3065f40dd9e039a5dbc5cc1f872291b3ef2a856f23437bc76b8cc9457"
+    },
+    "docs/learning/HEIMDALL_ENGINEERING_HANDBOOK.md": {
+      "kind": "file",
+      "digest": "878041ef4573b85171da779b3019c98b0d16fd984487f1607fff44952666b18e"
+    },
+    "docs/operations/demo-lab.md": {
+      "kind": "file",
+      "digest": "810f31603adeb1eabc0f40abb534070f91fcf6272721d2a2d5b0996ee321843a"
+    },
+    "docs/operations/known-limitations.md": {
+      "kind": "file",
+      "digest": "d2ee2f85bc77892ac1ae43bf4e3635fdcb531c9c1343d53d5d4c88efeed5ba25"
+    },
+    "docs/roadmap.md": {
+      "kind": "file",
+      "digest": "827b942f43013033af26134076fd3c153062dc1546431440d88b77844b3c277b"
+    },
+    "frontend/package.json": {
+      "kind": "file",
+      "digest": "2ea57a42926a9565bd682703dcb7103b7ed216d9a7104542b2673015bb2cb362"
+    },
+    "frontend/playwright.config.ts": {
+      "kind": "file",
+      "digest": "8022a1d650b1e9320a678fd1083ebc42253dafc8d742b6ffa8b08c55f038aea6"
+    },
+    ".github/workflows/unified-lab.yml": {
+      "kind": "file",
+      "digest": "b6475e4ae0688b2efb56580d4100554d25826bf89a376cab93be356e24abc277"
+    },
+    ".sindri/workflows/WF-005/change.json": {
+      "kind": "file",
+      "digest": "0276e29de4094896a5a87449ab61d49224088d5d229ce0ec8767135e45c66e20"
+    },
+    "backend/internal/infraprofile/unified_lab_test.go": {
+      "kind": "file",
+      "digest": "282507755791875de1e63d393248e8b887141e65f4499fef10bfe5b48c3112d2"
+    },
+    "docs/operations/unified-lab-ac-evidence.md": {
+      "kind": "file",
+      "digest": "adfbf0cdf6cd037601ab246fadd97e5455f5bfd9d6f5f8bdfacc021e8e9c3d86"
+    },
+    "frontend/e2e/unified-lab.spec.ts": {
+      "kind": "file",
+      "digest": "acce8fc0dba2108bc6c8646d26f8992817b6a5e7a1d65cb5eca76c7f1412218a"
+    },
+    "infrastructure/local/demo/lab.py": {
+      "kind": "file",
+      "digest": "6cec49c25fcb92c1b42f3c5b6c115b98c01ea594aa15c48575a35f5782653720"
+    },
+    "infrastructure/local/demo/lab.sh": {
+      "kind": "file",
+      "digest": "3326f13b07c1c496bee4909c07f9b5c1729570af3009f23e5e22f970e453e978"
+    },
+    "infrastructure/local/demo/lab_check.py": {
+      "kind": "file",
+      "digest": "afd7cd82447363b181c965aa0025f3fdd81ff60daceeae8f849978186402c5ab"
+    },
+    "infrastructure/local/docker-compose.unified.yml": {
+      "kind": "file",
+      "digest": "1792d97a833e1198f9d19e3f2ccaa55b295caee11ccc5ed65d9e98d16a9b57ab"
+    },
+    "specs/016-unified-demo-lab-issue/acceptance.json": {
+      "kind": "file",
+      "digest": "6e65286aa5da46bd459c4334f5e75de4e17ba4e86c7e8c6f2a6e9a9577722054"
+    },
+    "specs/016-unified-demo-lab-issue/checklist.md": {
+      "kind": "file",
+      "digest": "774bba9155c8cab808e9ec2bc43e30921604aa1dfe7754e3bb4054a3d7e3386e"
+    },
+    "specs/016-unified-demo-lab-issue/evidence/FX-001.baseline.json": {
+      "kind": "file",
+      "digest": "93b1cbaa6d4ecca450dd5015d314629223aa5d70edf212a52803a5374b89bf75"
+    },
+    "specs/016-unified-demo-lab-issue/evidence/FX-001.json": {
+      "kind": "file",
+      "digest": "56843a33f051dd458241e65b20f514a36ceee3f0fa77a53842c8411e5643af88"
+    },
+    "specs/016-unified-demo-lab-issue/evidence/FX-002.baseline.json": {
+      "kind": "file",
+      "digest": "97518178f1c5e368b9e66fda92a7ece56f7a3dc01afb9081dc61a0a94c4b4d17"
+    },
+    "specs/016-unified-demo-lab-issue/evidence/FX-002.json": {
+      "kind": "file",
+      "digest": "fb84b3c1fb3b6467d94956b0158fd55adfe5bd7bc0602800708eda9d5ec93059"
+    },
+    "specs/016-unified-demo-lab-issue/evidence/WU-001.baseline.json": {
+      "kind": "file",
+      "digest": "99f900fa16d59f62ab02310b20302ec4a1a25820cc821779058303e6bf6aa139"
+    },
+    "specs/016-unified-demo-lab-issue/evidence/WU-001.json": {
+      "kind": "file",
+      "digest": "48045e9a0c900615d324191a694cd5ac3cdd2462ec85f51902ca4eec8dcb4d07"
+    },
+    "specs/016-unified-demo-lab-issue/plan.md": {
+      "kind": "file",
+      "digest": "1dfd4d0cea19acd6b965c1cf80d63bfe054152b3b25d47e7f1d971bffe5f6de5"
+    },
+    "specs/016-unified-demo-lab-issue/repairs.json": {
+      "kind": "file",
+      "digest": "99469769860bc66604222efda9f6df2295acdfa0f134eb7fdce747b1da66a794"
+    },
+    "specs/016-unified-demo-lab-issue/review.md": {
+      "kind": "file",
+      "digest": "89ed3bacb17aa75cd38bd0a11011d4ccda73220f0c5beb3becb661d684cd47b3"
+    },
+    "specs/016-unified-demo-lab-issue/scenarios.json": {
+      "kind": "file",
+      "digest": "ec1540fe1b01c28a11bd06a38e4e31c3e01bee529dbeead909f3c92eb9b7c3e9"
+    },
+    "specs/016-unified-demo-lab-issue/spec.md": {
+      "kind": "file",
+      "digest": "31d1bfe3eaea7ab3537637488887c356a8d6cbb7848f2c9551001a660bc60b46"
+    },
+    "specs/016-unified-demo-lab-issue/tasks.md": {
+      "kind": "file",
+      "digest": "0099daf61b8fe44b60ef9b19ed43fa18467a4c55cf8ed0c5cf08bf01c7f3e79f"
+    },
+    "specs/016-unified-demo-lab-issue/validation.md": {
+      "kind": "file",
+      "digest": "362e164caffecc47b1599a2db50793818dffe906d0d9347390d47807704289df"
+    },
+    "specs/016-unified-demo-lab-issue/work-units.json": {
+      "kind": "file",
+      "digest": "485dacdfd08565ecafef483eb0830d4edc8273b4c9103f8fb1965187fdf1ec3c"
+    }
+  }
+}

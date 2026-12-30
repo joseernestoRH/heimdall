@@ -1,0 +1,84 @@
+{
+  "id": "WU-001",
+  "digest": "c37cb1a169a842227c15697fde54cd086005c37077bde04f3217e7b93ff0a2a7",
+  "fingerprint": "736794220b00886a167253d3a1f2c5239f38e2f3a7f57a9c4aea5477bc105e4e",
+  "revision": "e2685ca79636528092551e0dd412bf372df3995f\n",
+  "steps": [
+    {
+      "command": "go build ./...",
+      "module": "backend",
+      "name": "build",
+      "test": "go build ./...",
+      "exit": 0,
+      "execution": 1,
+      "shared": true
+    },
+    {
+      "command": "npm run build",
+      "module": "frontend",
+      "name": "build",
+      "test": "npm run build",
+      "exit": 0,
+      "execution": 2,
+      "shared": true
+    },
+    {
+      "command": "go vet ./...",
+      "module": "backend",
+      "name": "lint",
+      "test": "go vet ./...",
+      "exit": 0,
+      "execution": 3,
+      "shared": true
+    },
+    {
+      "command": "npm run lint",
+      "module": "frontend",
+      "name": "lint",
+      "test": "npm run lint",
+      "exit": 0,
+      "execution": 4,
+      "shared": true
+    },
+    {
+      "command": "npm run typecheck",
+      "module": "frontend",
+      "name": "typecheck",
+      "test": "npm run typecheck",
+      "exit": 0,
+      "execution": 5,
+      "shared": true
+    },
+    {
+      "command": "go test ./...",
+      "module": "backend",
+      "name": "test",
+      "test": "go test ./...",
+      "exit": 0,
+      "execution": 6,
+      "shared": true
+    },
+    {
+      "command": "go test -race ./...",
+      "module": "backend",
+      "name": "test",
+      "test": "go test -race ./...",
+      "exit": 0,
+      "execution": 7,
+      "shared": true
+    },
+    {
+      "command": "npm test",
+      "module": "frontend",
+      "name": "test",
+      "test": "npm test",
+      "exit": 0,
+      "execution": 8,
+      "shared": true
+    }
+  ],
+  "refreshed": true,
+  "passed": true,
+  "batch": "50cfed4762ad",
+  "source": "FX-002"
+}

@@ -2,6 +2,82 @@
 
 Reproducible local laboratory with **real HTTP probes**, fault injection, webhook deliveries, Keycloak users, and the production scheduler/incident/outbox path. No fabricated check history.
 
+## Unified lab
+
+[Issue #43](https://github.com/joseernestoRH/heimdall/issues/43). One command starts every module delivered through T015 behind one console, one API and one Keycloak sign-in. `infrastructure/local/docker-compose.unified.yml` extends the Demo Lab described below with ClickHouse, an enrolled agent and the producers of the focused demos. The other sections of this guide still apply.
+
+### Prerequisites
+
+- Docker with Compose v2 and cgroup v2. The running lab used about 2.5 GiB on a Docker host with 8 GB, and its images take about 5 GB before build cache.
+- `python3` 3.9 or later. No Go, Node or Java toolchain is needed.
+- Network access for the first build, which downloads base images and Go, npm and Maven dependencies.
+- Free loopback ports 3000, 8000, 8080, 8081, 18123, 19000, 19090 and 19091.
+
+### Commands
+
+```bash
+./infrastructure/local/demo/lab.sh start        # build, start, seed and wait for data
+./infrastructure/local/demo/lab.sh status       # services and whether each module has data
+./infrastructure/local/demo/lab.sh stop         # stop everything and keep stored data
+./infrastructure/local/demo/lab.sh reset --yes  # stop and delete the stored lab data
+```
+
+Open http://localhost:3000 and sign in as `alice` / `alice-demo-pass` (admin of owner-a). `carol` / `carol-demo-pass` is a viewer of owner-a and `bob` / `bob-demo-pass` is the admin of owner-b. These are local fixtures; see [Local-only credentials](#local-only-credentials).
+
+`start` returns once every module has data, or fails naming the busy port, service or missing data. A failed start leaves its containers for inspection; run `start` again or `stop`.
+
+### Where the data comes from
+
+All examples belong to owner-a. owner-b keeps only `Demo: Owner-B Only`.
+
+| Area | Example | Origin |
+| --- | --- | --- |
+| Monitors | `Demo: Payment` and the other seeded monitors | Measured: the real scheduler probes the local fixture. |
+| Incidents | `Lab: Failing service` | Measured: the target path does not exist on the fixture, so real failed checks open an incident. The outbox delivers a webhook, which the receiver keeps in memory until it stops. |
+| Synthetic checks | `Lab: Synthetic inventory` | Measured: a real `http_assert` check on the fixture's JSON. |
+| Private agents | `lab-agent`, `Lab: Private service` | Measured: an enrolled agent probes a private echo service over the real mTLS channel. |
+| APM | `apm-java`, `apm-go` | Measured from synthetic traffic: the real Java and Go producers receive at most one request per second in total, and their failures are simulated. |
+| Infrastructure host | `demo-host` | Measured by the real collector on the Docker host. |
+| Infrastructure cluster | `web`, `db`, `cache`, `legacy` | Synthetic cluster data served by the fixture and collected by the real collector. |
+| Constrained workload | `burner` | Measured cgroup usage of the fixture container, limited to 0.5 CPU and 128 MiB. |
+
+### Restart, stop and reset
+
+- **Repeated start** on a running lab changes nothing, so stop the lab first to apply code changes. After a stop, `start` reuses the stored monitors, history, agent and certificates.
+- **Stop** removes the producers, revokes the ingest credential and removes the containers. Monitors, checks, incidents, agents and telemetry stay in their volumes. If the API cannot be reached, the credential is revoked by the next `start`.
+- **Recovery.** The agent certificate lasts 24 hours. When it has expired or no longer works, `start` enrolls the same agent again. When the agent was revoked, `start` creates a new one and moves the private monitor to it. The local certificate authority is replaced after 29 days.
+- **Reset** requires `--yes` and deletes only the volumes `demo-dynamodb-data`, `telemetry-clickhouse-data`, `lab-keys`, `lab-trust` and `lab-agent-identity` of the `heimdall` project. The next `start` begins empty.
+
+The unified lab and the original Demo Lab share ports and the DynamoDB volume, so run one at a time. If containers of another profile, such as `agents`, are still running, `start` refuses to continue; stop them with `docker compose -f infrastructure/local/docker-compose.yml --profile '*' down`. Reset also clears data created by the original lab. To go back, run `lab.sh stop` and then the original command. The focused APM and infrastructure demos are unchanged.
+
+### Security boundaries
+
+Every published port binds to `127.0.0.1`. Producers share the API network namespace, so OTLP stays on loopback and neither ingest nor the agent channel is published. The SSRF allowlist keeps its two entries. Each run gets a new ingest credential through the authorized API. It is passed in the environment and is never printed or written to a file, but anyone with access to the local Docker daemon can read it from the container environment. No container is privileged. `dynamodb-local` and the short-lived `lab-init` container run as root.
+
+### Tests
+
+```bash
+(cd backend && go test ./internal/infraprofile -run TestUnifiedLab)
+python3 -B infrastructure/local/demo/lab_check.py              # data and isolation
+python3 -B infrastructure/local/demo/lab_check.py --lifecycle  # also restarts the lab and replaces its agent
+python3 -B infrastructure/local/demo/lab_check.py --reset      # also deletes all lab data
+(cd frontend && npm run e2e:unified)
+```
+
+`.github/workflows/unified-lab.yml` runs these checks. Results are in [unified-lab-ac-evidence.md](unified-lab-ac-evidence.md).
+
+### Extending the lab with T016 and later
+
+Each later module adds its example to this same lab:
+
+1. Put any new backend setting on `heimdall-api-demo` in `docker-compose.unified.yml`. The console needs no change.
+2. Reuse the existing producers when they already emit the signal. Otherwise add a `lab-` service that uses the `x-producer` anchor, has a memory limit and reads `HEIMDALL_LAB_INGEST_TOKEN`, and list it in `PRODUCERS` in `lab.py` and in `labProducers` in `unified_lab_test.go`.
+3. Create configuration through the public API in `lab.py`, matched by name so that a repeated start is safe.
+4. Add a bounded wait in `start`, a row in `status`, a check in `lab_check.py` for owner-a and owner-b, and a step in `frontend/e2e/unified-lab.spec.ts`.
+5. Record the origin of the data in the table above.
+
+Likely attachment points: T016 can link the existing producers with propagated trace context; T017 can enable the log exporter, which is off today; T018 can seed objectives over the existing monitors and services; T019 needs the ingestion path that task approves, because OTLP stays private; T020 can build on the open incident; T021 can extend the owner-a and owner-b fixtures.
+
 ## Start
 
 Stop any local process already bound to ports `3000`/`8080`/`8081` (a host `heimdall` binary will otherwise shadow the Compose API).
