@@ -1,0 +1,244 @@
+{
+  "scenarios": [
+    {
+      "text": "**Given** a stored trace whose spans form one parent-child tree across two services, **When** the operator opens that trace, **Then** every returned span shows its parent, depth and duration, and the roots are the spans with no stored parent.",
+      "requirement": "FR-003",
+      "tests": [
+        "backend/internal/domain/apm/trace_test.go",
+        "backend/internal/adapters/inbound/otlp/http_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-001", "status": "passed" }
+    },
+    {
+      "text": "**Given** a span whose parent id is absent from the stored trace, **When** the trace is opened, **Then** that span is listed as an orphan, its duration is the span's own duration, and no parent is invented.",
+      "requirement": "FR-003",
+      "tests": [
+        "backend/internal/domain/apm/trace_test.go",
+        "frontend/src/features/apm/TraceWaterfall.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-001", "status": "passed" }
+    },
+    {
+      "text": "**Given** a child whose start is earlier than its parent's start, **When** the trace is opened, **Then** the child is labelled with clock skew, both durations stay non-negative, and neither timestamp is rewritten.",
+      "requirement": "FR-004",
+      "tests": [
+        "backend/internal/domain/apm/trace_test.go",
+        "frontend/src/features/apm/TraceWaterfall.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-001", "status": "passed" }
+    },
+    {
+      "text": "**Given** two stored rows with the same span id, **When** the trace is opened, **Then** one span is returned, the result is partial, and the kept row follows the documented duplicate rule.",
+      "requirement": "FR-003",
+      "tests": [
+        "backend/internal/domain/apm/trace_test.go",
+        "backend/internal/application/usecases/apm_query_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-001", "status": "passed" }
+    },
+    {
+      "text": "**Given** a self-parent or a cycle, **When** the trace is opened, **Then** every stored span remains listed, the cycle is labelled, and the walk does not loop.",
+      "requirement": "FR-003",
+      "tests": [
+        "backend/internal/domain/apm/trace_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-001", "status": "passed" }
+    },
+    {
+      "text": "**Given** more spans than the page limit, **When** the first page is read, **Then** the response says it is truncated and offers the next page; an existing client that ignores the new fields still receives the first page and `truncated`.",
+      "requirement": "FR-002",
+      "tests": [
+        "backend/internal/application/usecases/apm_query_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-001", "status": "passed" }
+    },
+    {
+      "text": "**Given** the same trace id stored for owner-a and owner-b, **When** owner-a opens it, **Then** only owner-a's spans are returned, and a foreign or missing trace is the same 404.",
+      "requirement": "NFR-005",
+      "tests": [
+        "backend/internal/adapters/inbound/http/apm_test.go",
+        "backend/internal/application/usecases/apm_query_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-001", "status": "passed" }
+    },
+    {
+      "text": "**Given** a search window, optional service, status and minimum duration, **When** the operator searches, **Then** at most one page of matching traces is returned in a stable order, with a cursor only when more remain.",
+      "requirement": "FR-001",
+      "tests": [
+        "backend/internal/application/usecases/apm_query_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-001", "status": "passed" }
+    },
+    {
+      "text": "**Given** a viewer of the owner, **When** the viewer searches or opens a trace, **Then** the read succeeds; an ingest credential is refused.",
+      "requirement": "FR-010",
+      "tests": [
+        "backend/internal/adapters/inbound/http/apm_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-001", "status": "passed" }
+    },
+    {
+      "text": "**Given** a client span of service A whose child is a server span of service B in the same trace, **When** the map is queried, **Then** the graph contains one directed edge A→B and the observation count is 1, not 2.",
+      "requirement": "FR-005",
+      "tests": [
+        "backend/internal/domain/apm/topology_test.go",
+        "backend/internal/application/usecases/apm_query_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-002", "status": "passed" }
+    },
+    {
+      "text": "**Given** a client span that names `peer.service` or `server.address` and has no matching child span of another observed service, **When** the map is queried, **Then** no edge and no extra node are created from those attributes.",
+      "requirement": "FR-006",
+      "tests": [
+        "backend/internal/domain/apm/topology_test.go",
+        "backend/internal/adapters/inbound/http/apm_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-002", "status": "passed" }
+    },
+    {
+      "text": "**Given** only spans of one service, **When** the map is queried, **Then** that service appears as a node and the edge list is empty.",
+      "requirement": "FR-005",
+      "tests": [
+        "backend/internal/domain/apm/topology_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-002", "status": "passed" }
+    },
+    {
+      "text": "**Given** sampled or incomplete traces, **When** the map is queried, **When** the producer sampling rate is unknown, **Then** coverage is `unknown` and the response does not claim that the graph is the full traffic.",
+      "requirement": "FR-007",
+      "tests": [
+        "backend/internal/domain/apm/topology_test.go",
+        "frontend/src/features/apm/ServiceMap.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-002", "status": "passed" }
+    },
+    {
+      "text": "**Given** more nodes or edges than the graph limit, **When** the map is queried, **Then** the response is truncated and says so; it does not silently drop the flag.",
+      "requirement": "NFR-001",
+      "tests": [
+        "backend/internal/domain/apm/topology_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-002", "status": "passed" }
+    },
+    {
+      "text": "**Given** the same service names for owner-a and owner-b, **When** owner-a queries the map, **Then** owner-b's edges are absent.",
+      "requirement": "NFR-005",
+      "tests": [
+        "backend/internal/application/usecases/apm_query_test.go",
+        "backend/internal/adapters/inbound/http/apm_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-002", "status": "passed" }
+    },
+    {
+      "text": "**Given** the console map, **When** the operator selects a service, **Then** the console opens that service's APM view. An incidents link is labelled as navigation; it does not claim that a trace caused an incident.",
+      "requirement": "FR-008",
+      "tests": [
+        "frontend/src/features/apm/ServiceMap.test.tsx"
+      ],
+      "relevance": "reviewed",
+      "status": "passed",
+      "evidence": { "wu": "WU-002", "status": "passed" }
+    },
+    {
+      "text": "**Given** a started unified lab, **When** owner-a searches traces, **Then** at least one trace contains spans of `apm-java` and `apm-go` with a shared trace id and a parent-child link.",
+      "requirement": "FR-009",
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go",
+        "infrastructure/local/telemetry/apm-java/src/test/java/demo/apm/ApplicationTest.java"
+      ],
+      "relevance": "reviewed",
+      "status": "manual",
+      "manual": {
+        "verified": true,
+        "note": "On 2026-12-30, python3 -B infrastructure/local/demo/lab_check.py passed test_apm_and_infrastructure against the started unified lab."
+      },
+      "evidence": { "wu": "WU-003", "status": "passed" }
+    },
+    {
+      "text": "**Given** that trace, **When** the console opens it, **Then** the waterfall shows both services.",
+      "requirement": "FR-008",
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "manual",
+      "manual": {
+        "verified": true,
+        "note": "WU-003 recorded cd frontend && npm run e2e:unified as 2 passed, including the waterfall of both services. This delivery pass did not re-run e2e:unified."
+      },
+      "evidence": { "wu": "WU-003", "status": "passed" }
+    },
+    {
+      "text": "**Given** the lab window, **When** owner-a queries the map, **Then** the edge from the Java service to the Go service is present.",
+      "requirement": "FR-009",
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "manual",
+      "manual": {
+        "verified": true,
+        "note": "On 2026-12-30, lab_check.py passed test_apm_and_infrastructure, which requires the Java-to-Go map edge."
+      },
+      "evidence": { "wu": "WU-003", "status": "passed" }
+    },
+    {
+      "text": "**Given** owner-b, **When** owner-b queries that trace id and the map, **Then** owner-a's spans and edge are not returned.",
+      "requirement": "NFR-005",
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "manual",
+      "manual": {
+        "verified": true,
+        "note": "On 2026-12-30, lab_check.py passed test_other_owner_sees_nothing, including the foreign trace 404 and an empty owner-b map."
+      },
+      "evidence": { "wu": "WU-003", "status": "passed" }
+    },
+    {
+      "text": "**Given** the focused APM and infrastructure demos, **When** their existing checks run, **Then** they still pass.",
+      "requirement": "FR-010",
+      "tests": [
+        "backend/internal/infraprofile/unified_lab_test.go"
+      ],
+      "relevance": "reviewed",
+      "status": "manual",
+      "manual": {
+        "verified": true,
+        "note": "WU-003 recorded ./infrastructure/local/demo/apm-demo.sh and ./infrastructure/local/demo/infra-demo.sh as passed. This delivery pass did not re-run those demos."
+      },
+      "evidence": { "wu": "WU-003", "status": "passed" }
+    }
+  ]
+}

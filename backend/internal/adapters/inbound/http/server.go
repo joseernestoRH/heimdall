@@ -134,6 +134,8 @@ func NewServer(addr string, logger *slog.Logger, monitors *MonitorAPI, auth Auth
 		mux.Handle("/api/v1/apm/exceptions", s.protect(s.handleAPMExceptions, identity.ActionRead, identity.ActionRead))
 		mux.Handle("/api/v1/apm/database", s.protect(s.handleAPMDatabase, identity.ActionRead, identity.ActionRead))
 		mux.Handle("/api/v1/apm/traces", s.protect(s.handleAPMTraces, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/apm/trace-search", s.protect(s.handleAPMTraceSearch, identity.ActionRead, identity.ActionRead))
+		mux.Handle("/api/v1/apm/service-map", s.protect(s.handleAPMServiceMap, identity.ActionRead, identity.ActionRead))
 		mux.Handle("/api/v1/apm/traces/{traceId}", s.protect(s.handleAPMTrace, identity.ActionRead, identity.ActionRead))
 	}
 

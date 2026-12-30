@@ -32,6 +32,16 @@ type RuntimeFilter struct {
 	To       time.Time
 }
 
+// TraceScanFilter selects span rows of one owner between From and To, inclusive.
+// An empty service name selects every service. TraceID, when set, selects one trace.
+type TraceScanFilter struct {
+	From       time.Time
+	To         time.Time
+	Service    apm.Service
+	AnyService bool
+	TraceID    string
+}
+
 // APMStore reads owner-scoped telemetry for application performance views.
 // Every method requires ownerID and never returns data of another owner.
 type APMStore interface {
@@ -59,6 +69,13 @@ type APMStore interface {
 	// ordered by start time and span id, without attributes. Among repeats of a
 	// span id the earliest start, then the latest end, then the lowest name wins.
 	TraceSpans(ctx context.Context, ownerID, traceID string, limit int) ([]apm.Span, error)
+	// TraceRows returns at most limit stored span rows of one trace, including
+	// producer retries, ordered by start time and span id. Attributes contain
+	// only the enrichment keys.
+	TraceRows(ctx context.Context, ownerID, traceID string, limit int) ([]apm.Span, error)
+	// ScanTraceSpans visits span rows of one owner in the window. Producer
+	// retries may repeat a span. Attributes contain only the enrichment keys.
+	ScanTraceSpans(ctx context.Context, ownerID string, filter TraceScanFilter, visit func(apm.Span) error) error
 	// ScanExceptionSpans visits the spans of any kind that recorded exceptions,
 	// without attributes. Producer retries may repeat a span.
 	ScanExceptionSpans(ctx context.Context, ownerID string, filter SpanFilter, visit func(apm.Span) error) error

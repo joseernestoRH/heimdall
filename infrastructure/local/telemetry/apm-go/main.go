@@ -20,11 +20,13 @@ import (
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
@@ -52,6 +54,9 @@ func main() {
 }
 
 func serve(ctx context.Context) error {
+	// Default OpenTelemetry Go propagation is a no-op, so inbound W3C context
+	// would be ignored and the Java-to-Go hop would start a new trace.
+	otel.SetTextMapPropagator(propagation.TraceContext{})
 	spans, err := otlptracehttp.New(ctx)
 	if err != nil {
 		return err

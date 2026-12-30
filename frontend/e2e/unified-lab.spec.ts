@@ -77,6 +77,20 @@ test("one sign-in shows data in every module", async ({ page }) => {
 
   await open(page, "APM", "/apm");
   for (const service of ["apm-go", "apm-java"]) await expect(row(page, service)).toContainText("%");
+  await page.getByRole("button", { name: "Search traces" }).click();
+  const results = page.getByRole("list", { name: "Trace search results" });
+  await expect(results.getByRole("button").filter({ hasText: /[2-9] services/ }).first()).toBeVisible();
+  await results.getByRole("button").filter({ hasText: /[2-9] services/ }).first().click();
+  const waterfall = page.getByRole("table", { name: /Spans of trace/ });
+  await expect(waterfall).toContainText("apm-java");
+  await expect(waterfall).toContainText("apm-go");
+  await row(page, "apm-java").getByRole("link", { name: "apm-java" }).click();
+  await expect(page.getByRole("heading", { name: "apm-java", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Service map" }).click();
+  await expect(page.getByRole("heading", { name: "Service map", level: 1 })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Service map edges" })).toContainText("apm-java");
+  await expect(page.getByRole("list", { name: "Service map edges" })).toContainText("apm-go");
+  await page.goto(`${ORIGIN}/apm?window=1h`);
   await row(page, "apm-go").getByRole("link", { name: "apm-go" }).click();
   await expect(page.getByRole("heading", { name: "apm-go", level: 1 })).toBeVisible();
   await expect(page.getByRole("list", { name: "Sample traces" }).getByRole("button").first()).toBeVisible();
@@ -112,6 +126,11 @@ test("another owner sees none of the lab data", async ({ browser, page }) => {
   await expect(page.getByText("No agents yet")).toBeVisible();
   await open(page, "APM", "/apm");
   await expect(page.getByText("No services", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Search traces" }).click();
+  await expect(page.getByText("No traces")).toBeVisible();
+  await page.goto(`${ORIGIN}/apm/map?window=1h`);
+  await expect(page.getByRole("heading", { name: "Service map", level: 1 })).toBeVisible();
+  await expect(page.getByText("No services")).toBeVisible();
   await open(page, "Infrastructure", "/infrastructure");
   await expect(page.getByText("No infrastructure resources")).toBeVisible();
 

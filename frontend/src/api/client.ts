@@ -11,7 +11,9 @@ import {
   apmRuntimeSchema,
   apmSamplesSchema,
   apmServicesSchema,
+  apmServiceMapSchema,
   apmTraceSchema,
+  apmTraceSearchSchema,
   checkListSchema,
   enrollmentSchema,
   incidentDetailSchema,
@@ -195,8 +197,16 @@ export function createApiClient(ownerId: string, fetchImpl: typeof fetch = (...a
       request(apmExceptionsSchema.refine(apmSelected(selection)), `/apm/exceptions${apmQuery(selection, range)}`, { signal }),
     getApmDatabase: (selection: ApmSelection, range: ApmRange, signal?: AbortSignal) =>
       request(apmDatabaseSchema.refine(apmSelected(selection)), `/apm/database${apmQuery(selection, range)}`, { signal }),
-    getApmTrace: (traceId: string, signal?: AbortSignal) =>
-      request(apmTraceSchema.refine((t) => t.traceId === traceId), `/apm/traces/${enc(traceId)}`, { signal }),
+    getApmTrace: (traceId: string, signal?: AbortSignal, cursor = "") =>
+      request(apmTraceSchema.refine((t) => t.traceId === traceId), `/apm/traces/${enc(traceId)}${query({ cursor })}`, { signal }),
+    searchApmTraces: (range: ApmRange, filters: { service?: string; status?: string; traceId?: string; cursor?: string }, signal?: AbortSignal) =>
+      request(
+        apmTraceSearchSchema,
+        `/apm/trace-search${query({ from: range.from, to: range.to, service: filters.service, status: filters.status, traceId: filters.traceId, cursor: filters.cursor })}`,
+        { signal },
+      ),
+    getApmServiceMap: (range: ApmRange, signal?: AbortSignal) =>
+      request(apmServiceMapSchema, `/apm/service-map${query({ from: range.from, to: range.to })}`, { signal }),
     getInfraResources: (filter: InfraFilter, range: ApmRange, cursor: string, signal?: AbortSignal) =>
       request(
         infraListSchema.refine((page) =>

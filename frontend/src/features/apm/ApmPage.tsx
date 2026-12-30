@@ -13,6 +13,7 @@ import { formatUtc } from "@/lib/format";
 import { WINDOW_LABELS, withWindow } from "@/lib/timeWindow";
 import { ApmValue, UnsupportedWindow } from "./ApmValue";
 import { useApmServices, useApmWindow } from "./hooks";
+import { TraceSearch } from "./TraceSearch";
 
 export function serviceHref(service: ApmServices["items"][number], window: TimeWindow): string {
   const params = new URLSearchParams({ service: service.name });
@@ -121,6 +122,11 @@ export default function ApmPage() {
           <ServiceInventory key={`${ownerId}:${window}`} window={window} />
         )}
       </Panel>
+      {window !== "7d" && (
+        <Panel title="Trace search" bodyClassName="p-0">
+          <TraceSearch key={`${ownerId}:${window}`} window={window} />
+        </Panel>
+      )}
     </div>
   );
 }

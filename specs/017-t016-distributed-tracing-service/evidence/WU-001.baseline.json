@@ -1,0 +1,51 @@
+{
+  "changed": [
+    ".sindri/workflows/WF-006/change.json",
+    "specs/017-t016-distributed-tracing-service/contracts/service-map.md",
+    "specs/017-t016-distributed-tracing-service/contracts/trace-api.md",
+    "specs/017-t016-distributed-tracing-service/data-model.md",
+    "specs/017-t016-distributed-tracing-service/plan.md",
+    "specs/017-t016-distributed-tracing-service/research.md",
+    "specs/017-t016-distributed-tracing-service/spec.md",
+    "specs/017-t016-distributed-tracing-service/tasks.md",
+    "specs/017-t016-distributed-tracing-service/work-units.json"
+  ],
+  "state": {
+    ".sindri/workflows/WF-006/change.json": {
+      "kind": "file",
+      "digest": "d757b1810c67bc323cf46ddbf837bed3ae266579633e95d5f88bd5775bd0b28b"
+    },
+    "specs/017-t016-distributed-tracing-service/contracts/service-map.md": {
+      "kind": "file",
+      "digest": "b9f7a7aa6caf6939187ba072d3faf1d76a283776271821f35d2d8cfcc613e3ad"
+    },
+    "specs/017-t016-distributed-tracing-service/contracts/trace-api.md": {
+      "kind": "file",
+      "digest": "68df3ee740357b5df944693011eb09a47cf0f495fa17eb6c08ab7f8ae21eb06a"
+    },
+    "specs/017-t016-distributed-tracing-service/data-model.md": {
+      "kind": "file",
+      "digest": "82d6fb72dc04e1d7b247f01caec2ed4546a578f817e0d0d5826c17253fa0761b"
+    },
+    "specs/017-t016-distributed-tracing-service/plan.md": {
+      "kind": "file",
+      "digest": "d5bb9c03eaeb2b53ee12119c474857fa0a258abd07e89abde2056e259b0f4377"
+    },
+    "specs/017-t016-distributed-tracing-service/research.md": {
+      "kind": "file",
+      "digest": "c55f9f29d1966334bc37bdb8f52cbd0623329c7afc7c3d9f8ebafb7aee03785b"
+    },
+    "specs/017-t016-distributed-tracing-service/spec.md": {
+      "kind": "file",
+      "digest": "1d6d1537da9110c9523debb01a28699f99be04e0f1dd73f6c2d8660887d4da83"
+    },
+    "specs/017-t016-distributed-tracing-service/tasks.md": {
+      "kind": "file",
+      "digest": "a733392b1d187c3bed3ed4a456757b63395cd8a46466d26070f74240e053492b"
+    },
+    "specs/017-t016-distributed-tracing-service/work-units.json": {
+      "kind": "file",
+      "digest": "7a6f42637338d87a30af0f4ec499d858fe99ab14093f40d73c266cba9fb37feb"
+    }
+  }
+}

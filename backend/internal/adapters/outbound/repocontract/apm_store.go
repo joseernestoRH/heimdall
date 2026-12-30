@@ -432,6 +432,40 @@ func RunAPMStore(t *testing.T, store APMBackend) {
 		}
 	})
 
+	t.Run("trace rows stay inside the owner", func(t *testing.T) {
+		who := owner + "-trace"
+		traceID := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		at := now.Add(-time.Minute)
+		write := func(ownerID, spanID, parent, service string) {
+			t.Helper()
+			if err := store.Write(ctx, ports.Record{
+				OwnerID: ownerID, Signal: "span", ServiceName: service, TraceID: traceID, SpanID: spanID,
+				Timestamp: at, Body: spanID, Sanitized: true,
+				Attributes: map[string]string{"peer.service": "payments", "db.query.text": "SELECT 1"},
+				Span:       &ports.SpanData{ParentID: parent, Kind: apm.KindServer, Status: apm.SpanOK, End: at.Add(time.Millisecond)},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(who, "01", "", "checkout")
+		write(who, "02", "01", "payments")
+		write(who+"-other", "01", "", "checkout")
+		rows, err := store.TraceRows(ctx, who, traceID, 10)
+		if err != nil || len(rows) != 2 || rows[1].ParentID != "01" || rows[0].Attributes["peer.service"] != "payments" || rows[0].Attributes["db.query.text"] != "" {
+			t.Fatalf("rows=%+v err=%v", rows, err)
+		}
+		var scanned int
+		if err := store.ScanTraceSpans(ctx, who, ports.TraceScanFilter{From: at.Add(-time.Second), To: at.Add(time.Second), AnyService: true}, func(apm.Span) error {
+			scanned++
+			return nil
+		}); err != nil || scanned != 2 {
+			t.Fatalf("scanned=%d err=%v", scanned, err)
+		}
+		if _, err := store.TraceRows(ctx, "", traceID, 10); err == nil {
+			t.Fatal("trace rows without owner succeeded")
+		}
+	})
+
 	t.Run("no services selected", func(t *testing.T) {
 		empty := filter
 		empty.Services = nil

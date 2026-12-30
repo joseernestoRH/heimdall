@@ -1,6 +1,7 @@
 package usecases
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -48,8 +49,11 @@ type APMLimits struct {
 	Endpoints   int
 	Samples     int
 	Spans       int
+	Search      int
 	Groups      int // exception or statement groups
 	Runtime     int // runtime series
+	Nodes       int
+	Edges       int
 }
 
 // APMQuery computes owner-scoped RED values.
@@ -64,7 +68,7 @@ type APMQuery struct {
 func NewAPMQuery(store ports.APMStore) *APMQuery {
 	return &APMQuery{store: store, inflight: map[string]int{}, limits: APMLimits{
 		Timeout: 5 * time.Second, InFlight: 4, MaxPoints: 500_000, MaxSeries: 20_000, ServicePage: 100, Endpoints: 100,
-		Samples: 20, Spans: 1000, Groups: 50, Runtime: 100,
+		Samples: 20, Spans: 1000, Search: 50, Groups: 50, Runtime: 100, Nodes: 200, Edges: 500,
 	}}
 }
 
@@ -79,8 +83,9 @@ func (uc *APMQuery) WithLimits(l APMLimits) *APMQuery {
 	}{
 		{&uc.limits.InFlight, l.InFlight}, {&uc.limits.MaxPoints, l.MaxPoints}, {&uc.limits.MaxSeries, l.MaxSeries},
 		{&uc.limits.ServicePage, l.ServicePage}, {&uc.limits.Endpoints, l.Endpoints},
-		{&uc.limits.Samples, l.Samples}, {&uc.limits.Spans, l.Spans},
+		{&uc.limits.Samples, l.Samples}, {&uc.limits.Spans, l.Spans}, {&uc.limits.Search, l.Search},
 		{&uc.limits.Groups, l.Groups}, {&uc.limits.Runtime, l.Runtime},
+		{&uc.limits.Nodes, l.Nodes}, {&uc.limits.Edges, l.Edges},
 	} {
 		if field.value > 0 {
 			*field.target = field.value
@@ -440,28 +445,292 @@ func keepSample(best []apm.Span, span apm.Span, limit int) []apm.Span {
 	return best[:min(len(best), limit)]
 }
 
-// Trace returns the spans of one owner trace and whether more were left out.
-func (uc *APMQuery) Trace(ctx context.Context, ownerID, traceID string) ([]apm.Span, bool, error) {
-	if strings.TrimSpace(ownerID) == "" || traceID == "" || len(traceID) > apmMaxID || !validText(traceID) {
-		return nil, false, ErrAPMInvalid
+// APMTraceSearch selects traces of one owner inside a window.
+type APMTraceSearch struct {
+	Range       APMRange
+	Service     apm.Service
+	Status      string
+	MinDuration *float64
+	TraceID     string
+	Cursor      string
+}
+
+// APMTracePage is one page of a hierarchical trace.
+type APMTracePage struct {
+	TraceID    string
+	Spans      []apm.LinkedSpan
+	Roots      []string
+	Incomplete bool
+	Reasons    []string
+	Truncated  bool
+	NextCursor string
+}
+
+// APMTraceHits is one page of trace search.
+type APMTraceHits struct {
+	Items      []apm.TraceSummary
+	NextCursor string
+}
+
+// Search returns one page of traces that match the filters.
+func (uc *APMQuery) Search(ctx context.Context, ownerID string, req APMTraceSearch) (APMTraceHits, error) {
+	if err := validateRange(ownerID, req.Range); err != nil {
+		return APMTraceHits{}, err
+	}
+	if req.Status != "" && req.Status != apm.SpanOK && req.Status != apm.SpanError && req.Status != apm.SpanUnset {
+		return APMTraceHits{}, ErrAPMInvalid
+	}
+	if req.MinDuration != nil && *req.MinDuration < 0 {
+		return APMTraceHits{}, ErrAPMInvalid
+	}
+	for _, text := range []string{req.Service.Name, req.Service.Namespace, req.Service.Environment, req.TraceID, req.Status} {
+		if !validText(text) || len(req.TraceID) > apmMaxID {
+			return APMTraceHits{}, ErrAPMInvalid
+		}
+	}
+	after, err := decodeTraceCursor(ownerID, req.Cursor)
+	if err != nil {
+		return APMTraceHits{}, err
 	}
 	ctx, done, err := uc.begin(ctx, ownerID)
 	if err != nil {
-		return nil, false, err
+		return APMTraceHits{}, err
 	}
 	defer done()
 
-	spans, err := uc.store.TraceSpans(ctx, ownerID, traceID, uc.limits.Spans+1)
+	grouped := map[string][]apm.Span{}
+	scanned := 0
+	err = uc.store.ScanTraceSpans(ctx, ownerID, ports.TraceScanFilter{
+		From: req.Range.From, To: req.Range.To, AnyService: true, TraceID: req.TraceID,
+	}, func(span apm.Span) error {
+		if scanned++; scanned > uc.limits.MaxPoints {
+			return ErrAPMTooBroad
+		}
+		grouped[span.TraceID] = append(grouped[span.TraceID], span)
+		return nil
+	})
 	if err != nil {
-		return nil, false, fmt.Errorf("read apm trace: %w", err)
+		return APMTraceHits{}, fmt.Errorf("scan traces: %w", err)
 	}
-	if len(spans) == 0 {
-		return nil, false, ports.ErrNotFound
+	hits := make([]apm.TraceSummary, 0, len(grouped))
+	for _, spans := range grouped {
+		if !traceMatches(spans, req) {
+			continue
+		}
+		hits = append(hits, apm.SummarizeTrace(spans))
 	}
-	if len(spans) > uc.limits.Spans {
-		return spans[:uc.limits.Spans], true, nil
+	slices.SortFunc(hits, func(a, b apm.TraceSummary) int {
+		return cmp.Or(b.StartedAt.Compare(a.StartedAt), strings.Compare(a.TraceID, b.TraceID))
+	})
+	if after.TraceID != "" {
+		hits = slices.DeleteFunc(hits, func(item apm.TraceSummary) bool {
+			return item.StartedAt.After(after.StartedAt) || (item.StartedAt.Equal(after.StartedAt) && item.TraceID <= after.TraceID)
+		})
 	}
-	return spans, false, nil
+	out := APMTraceHits{Items: hits}
+	if len(out.Items) > uc.limits.Search {
+		last := out.Items[uc.limits.Search-1]
+		out.Items = out.Items[:uc.limits.Search]
+		out.NextCursor = encodeTraceCursor(ownerID, last.StartedAt, last.TraceID)
+	}
+	return out, nil
+}
+
+// Trace returns one page of a hierarchical owner trace.
+func (uc *APMQuery) Trace(ctx context.Context, ownerID, traceID, cursor string) (APMTracePage, error) {
+	if strings.TrimSpace(ownerID) == "" || traceID == "" || len(traceID) > apmMaxID || !validText(traceID) {
+		return APMTracePage{}, ErrAPMInvalid
+	}
+	after, err := decodeSpanCursor(ownerID, traceID, cursor)
+	if err != nil {
+		return APMTracePage{}, err
+	}
+	ctx, done, err := uc.begin(ctx, ownerID)
+	if err != nil {
+		return APMTracePage{}, err
+	}
+	defer done()
+
+	rows, err := uc.store.TraceRows(ctx, ownerID, traceID, uc.limits.MaxPoints+1)
+	if err != nil {
+		return APMTracePage{}, fmt.Errorf("read apm trace: %w", err)
+	}
+	if len(rows) == 0 {
+		return APMTracePage{}, ports.ErrNotFound
+	}
+	if len(rows) > uc.limits.MaxPoints {
+		return APMTracePage{}, ErrAPMTooBroad
+	}
+	view := apm.BuildTrace(rows)
+	spans := view.Spans
+	if after.SpanID != "" {
+		spans = slices.DeleteFunc(slices.Clone(spans), func(item apm.LinkedSpan) bool {
+			return item.Start.Before(after.StartedAt) || (item.Start.Equal(after.StartedAt) && item.SpanID <= after.SpanID)
+		})
+	}
+	page := APMTracePage{TraceID: traceID, Spans: spans, Roots: view.Roots, Incomplete: view.Incomplete, Reasons: view.Reasons}
+	if len(page.Spans) > uc.limits.Spans {
+		last := page.Spans[uc.limits.Spans-1]
+		page.Spans = page.Spans[:uc.limits.Spans]
+		page.Truncated = true
+		page.Incomplete = true
+		page.Reasons = appendReason(page.Reasons, apm.ReasonTruncated)
+		page.NextCursor = encodeSpanCursor(ownerID, traceID, last.Start, last.SpanID)
+	}
+	return page, nil
+}
+
+// APMMapRequest selects the observed service map of one owner window.
+type APMMapRequest struct {
+	Range       APMRange
+	Namespace   string
+	Environment string
+}
+
+// Map returns the observed service map of one owner.
+func (uc *APMQuery) Map(ctx context.Context, ownerID string, req APMMapRequest) (apm.ServiceMap, error) {
+	if err := validateRange(ownerID, req.Range); err != nil {
+		return apm.ServiceMap{}, err
+	}
+	for _, text := range []string{req.Namespace, req.Environment} {
+		if !validText(text) {
+			return apm.ServiceMap{}, ErrAPMInvalid
+		}
+	}
+	ctx, done, err := uc.begin(ctx, ownerID)
+	if err != nil {
+		return apm.ServiceMap{}, err
+	}
+	defer done()
+
+	var spans []apm.Span
+	scanned := 0
+	err = uc.store.ScanTraceSpans(ctx, ownerID, ports.TraceScanFilter{
+		From: req.Range.From, To: req.Range.To, AnyService: true,
+	}, func(span apm.Span) error {
+		if scanned++; scanned > uc.limits.MaxPoints {
+			return ErrAPMTooBroad
+		}
+		if req.Namespace != "" && span.Service.Namespace != req.Namespace {
+			return nil
+		}
+		if req.Environment != "" && span.Service.Environment != req.Environment {
+			return nil
+		}
+		spans = append(spans, span)
+		return nil
+	})
+	if err != nil {
+		return apm.ServiceMap{}, fmt.Errorf("scan service map: %w", err)
+	}
+	return apm.BuildServiceMap(spans, uc.limits.Nodes, uc.limits.Edges), nil
+}
+
+func traceMatches(spans []apm.Span, req APMTraceSearch) bool {
+	if req.Service.Name != "" || req.Service.Namespace != "" || req.Service.Environment != "" {
+		matched := false
+		for _, span := range spans {
+			if (req.Service.Name == "" || span.Service.Name == req.Service.Name) &&
+				(req.Service.Namespace == "" || span.Service.Namespace == req.Service.Namespace) &&
+				(req.Service.Environment == "" || span.Service.Environment == req.Service.Environment) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	summary := apm.SummarizeTrace(spans)
+	if req.Status != "" && summary.Status != req.Status {
+		return false
+	}
+	if req.MinDuration != nil && (summary.Duration.Value == nil || *summary.Duration.Value < *req.MinDuration) {
+		return false
+	}
+	return true
+}
+
+func appendReason(reasons []string, reason string) []string {
+	if slices.Contains(reasons, reason) {
+		return reasons
+	}
+	reasons = append(reasons, reason)
+	slices.Sort(reasons)
+	return reasons
+}
+
+type traceCursor struct {
+	Owner string `json:"o"`
+	At    string `json:"t"`
+	ID    string `json:"i"`
+	Span  string `json:"s,omitempty"`
+}
+
+type decodedCursor struct {
+	StartedAt time.Time
+	TraceID   string
+	SpanID    string
+}
+
+func encodeTraceCursor(ownerID string, at time.Time, traceID string) string {
+	return encodeCursorValue(traceCursor{Owner: ownerTag(ownerID), At: at.UTC().Format(time.RFC3339Nano), ID: traceID})
+}
+
+func encodeSpanCursor(ownerID, traceID string, at time.Time, spanID string) string {
+	return encodeCursorValue(traceCursor{Owner: ownerTag(ownerID), At: at.UTC().Format(time.RFC3339Nano), ID: traceID, Span: spanID})
+}
+
+func encodeCursorValue(cursor traceCursor) string {
+	raw, err := json.Marshal(cursor)
+	if err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func decodeTraceCursor(ownerID, cursor string) (decodedCursor, error) {
+	got, err := decodeCursorValue(ownerID, cursor)
+	if err != nil {
+		return decodedCursor{}, err
+	}
+	if cursor != "" && got.SpanID != "" {
+		return decodedCursor{}, ErrAPMInvalid
+	}
+	return got, nil
+}
+
+func decodeSpanCursor(ownerID, traceID, cursor string) (decodedCursor, error) {
+	got, err := decodeCursorValue(ownerID, cursor)
+	if err != nil {
+		return decodedCursor{}, err
+	}
+	if cursor != "" && (got.TraceID != traceID || got.SpanID == "") {
+		return decodedCursor{}, ErrAPMInvalid
+	}
+	return got, nil
+}
+
+func decodeCursorValue(ownerID, cursor string) (decodedCursor, error) {
+	if cursor == "" {
+		return decodedCursor{}, nil
+	}
+	if len(cursor) > apmMaxCursor {
+		return decodedCursor{}, ErrAPMInvalid
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return decodedCursor{}, ErrAPMInvalid
+	}
+	var c traceCursor
+	if err := json.Unmarshal(raw, &c); err != nil || c.Owner != ownerTag(ownerID) || c.ID == "" {
+		return decodedCursor{}, ErrAPMInvalid
+	}
+	at, err := time.Parse(time.RFC3339Nano, c.At)
+	if err != nil {
+		return decodedCursor{}, ErrAPMInvalid
+	}
+	return decodedCursor{StartedAt: at, TraceID: c.ID, SpanID: c.Span}, nil
 }
 
 // begin takes a query slot and applies the deadline.

@@ -1,8 +1,8 @@
 # Heimdall Engineering Handbook
 
-Canonical tutorials for every implemented Heimdall module (T001–T015) live in this file. T013, T014 and T015 are accepted. Planned T016–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
+Canonical tutorials for every implemented Heimdall module (T001–T016) live in this file. T013, T014 and T015 are accepted. T016 is implemented on `feat/t016-tracing` and is not accepted. Planned T017–T021 stay unimplemented. No customer/cloud deployment content. Do not create separate tutorial files for new modules.
 
-## Index (T001–T015)
+## Index (T001–T016)
 
 | Task | Theme | Primary material |
 | --- | --- | --- |
@@ -21,6 +21,7 @@ Canonical tutorials for every implemented Heimdall module (T001–T015) live in 
 | T013 | OpenTelemetry ingestion | This handbook, T013 modules; ADR-0013; ADR-0014 |
 | T014 | Application performance monitoring | This handbook, T014 modules; ADR-0015 |
 | T015 | Infrastructure monitoring | This handbook, T015 modules; ADR-0016 |
+| T016 | Distributed tracing and service maps | This handbook, T016 modules; ADR-0017 |
 
 ## T001 — Hexagonal Go foundation
 
@@ -681,6 +682,30 @@ T015 was accepted and merged via [PR #42](https://github.com/joseernestoRH/heimd
 
 **Interview.** EN: Why not interpolate across a gap in a chart? The line would claim measurements that were never received. ES: ¿Por qué no interpolar un hueco en una gráfica? La línea afirmaría mediciones que nunca se recibieron.
 
+## T016 — Distributed tracing and service maps
+
+T016 is implemented on `feat/t016-tracing` and is **not accepted**. Decisions are in [ADR-0017](../adr/0017-distributed-tracing.md). Evidence is in [t016-ac-evidence.md](../operations/t016-ac-evidence.md).
+
+### Module 1 — Hierarchy from stored parents
+
+**Problem.** A trace is a set of spans. Drawing every span at depth 0, or inventing a parent from a name, hides missing data and clock skew.
+
+**Decision.** Parents resolve only inside the same owner and trace id. Missing parents, duplicate ids, cycles, several roots and clock skew are labelled. Duration stays the span's own end minus start and is never negative. Search lists at most 50 traces. Detail keeps the existing first 1,000 spans and adds hierarchy fields.
+
+**Java/Spring equivalent.** `traceparent` on an outbound `HttpClient` call, then rebuilding the tree from stored `parentSpanId` values rather than from log lines.
+
+**Solved exercise.** Start the unified lab. Search traces, open one result that lists two services, and confirm the waterfall names both `apm-java` and `apm-go` with a parent-child link. The Go producer registers the W3C propagator; without it the inbound `traceparent` is ignored.
+
+**Interview.** EN: Why not invent a parent from `peer.service`? That name can be absent or wrong, and a missing parent is evidence. ES: ¿Por qué no inventar un padre a partir de `peer.service`? Ese nombre puede faltar o ser incorrecto, y un padre ausente es evidencia.
+
+### Module 2 — Map from observed calls
+
+**Problem.** A service map drawn from hostnames or peer attributes shows dependencies that no stored span recorded.
+
+**Decision.** A node is an observed service identity. An edge exists only when a stored child names a stored parent of another service in the same trace. A paired client and server span counts once. Coverage stays `unknown`. The console map is at `/apm/map`. An incidents link is labelled as navigation.
+
+**Interview.** EN: Why can a paired client and server span count as one edge? Both spans describe the same call. ES: ¿Por qué un span cliente y uno servidor emparejados cuentan como una sola arista? Ambos describen la misma llamada.
+
 ## Unified local Demo Lab (cross-cutting)
 
 [Issue #43](https://github.com/joseernestoRH/heimdall/issues/43) has no T-number. Commands are in the [lab guide](../operations/demo-lab.md#unified-lab) and evidence in [unified-lab-ac-evidence.md](../operations/unified-lab-ac-evidence.md).
@@ -695,18 +720,17 @@ T015 was accepted and merged via [PR #42](https://github.com/joseernestoRH/heimd
 
 **Interview.** EN: Why keep the focused demos? They start faster and isolate one component, while the shared lab finds integration faults. ES: ¿Por qué conservar las demos independientes? Arrancan más rápido y aíslan un componente, mientras que el laboratorio compartido encuentra fallos de integración.
 
-## Planned topics (T016–T021) — not implemented
+## Planned topics (T017–T021) — not implemented
 
 | Task | Planned theme (mark as planned until authorized) |
 | --- | --- |
-| T016 | Distributed tracing / service maps — **planned** |
 | T017 | Centralized log management — **planned** |
 | T018 | SLO / SLA / error budgets — **planned** |
 | T019 | Browser / RUM — **planned** |
 | T020 | (see roadmap) — **planned** |
 | T021 | (see roadmap) — **planned** |
 
-See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement later tasks in a T015 branch.
+See [`docs/roadmap.md`](../roadmap.md) and [`docs/governance/ordered-backlog.md`](../governance/ordered-backlog.md). Do not implement later tasks in a T016 branch.
 
 ## Code examples (T011)
 

@@ -270,6 +270,38 @@ def apm_current(c, since):
     return all(n in found and red_ready(found[n]) for n in SERVICES)
 
 
+def cross_service_trace(c, span=None):
+    """Trace id of one stored Java-to-Go parent-child path, or None."""
+    span = span or window()
+    page = c.get("/apm/trace-search?" + span + "&service=apm-java")
+    for hit in page.get("items") or []:
+        if (hit.get("serviceCount") or 0) < 2:
+            continue
+        detail = c.get("/apm/traces/%s?%s" % (hit["traceId"], span))
+        spans = detail.get("spans") or []
+        by_id = {s.get("spanId"): s for s in spans}
+        for child in spans:
+            parent = by_id.get(child.get("parentSpanId"))
+            if not parent:
+                continue
+            if {parent.get("service"), child.get("service")} == {"apm-java", "apm-go"}:
+                return hit["traceId"]
+    return None
+
+
+def java_to_go_edge(c, span=None):
+    graph = c.get("/apm/service-map?" + (span or window()))
+    return any(edge.get("from", {}).get("name") == "apm-java" and edge.get("to", {}).get("name") == "apm-go"
+               for edge in graph.get("edges") or [])
+
+
+def trace_current(c, since):
+    if since is None:
+        return False
+    span = current_window(since)
+    return bool(cross_service_trace(c, span) and java_to_go_edge(c, span))
+
+
 def infra_current(c, since):
     if since is None:
         return False
@@ -476,7 +508,8 @@ def start():
     wait("a healthy private check", lambda: private_healthy(c, have[PRIVATE], agent_id, None if live and not enrolled else began), timeout=240, every=5)
     wait("an open incident", lambda: any(i["monitorId"] == have[FAILING]["id"] for i in incidents(c)), timeout=300, every=5)
     since = producers_since(containers())
-    for what, current in (("APM data", apm_current), ("infrastructure data", infra_current)):
+    for what, current in (("APM data", apm_current), ("cross-service trace", trace_current),
+                          ("infrastructure data", infra_current)):
         # A stopped producer ends the wait at once.
         wait(what, lambda: producers_since(containers()) != since or current(c, since), timeout=240, every=5)
         if since is None or producers_since(containers()) != since:
@@ -502,6 +535,7 @@ def status():
             ("agent", bool(agent) and agent["status"] == "online"),
             ("synthetic", SYNTHETIC in have and healthy(c, have[SYNTHETIC])),
             ("apm", apm_current(c, since)),
+            ("trace", trace_current(c, since)),
             ("infrastructure", infra_current(c, since))]
     for name, good in rows:
         print("  %-22s %s" % (name, "ok" if good else "missing"))
